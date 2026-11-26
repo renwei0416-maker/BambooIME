@@ -47,7 +47,11 @@ object WanxiangInstaller {
                 Timber.w("wanxiang: HTTP ${resp.code} for $url")
                 return@runCatching
             }
-            val total = resp.body?.contentLength() ?: 0L
+            // 对象存储走 chunked 时 body 的长度是 -1，但 header 里通常还有，
+            // 拿不到就只能显示「已下载多少」，别显示假百分比。
+            val total = resp.body?.contentLength()?.takeIf { it > 0 }
+                ?: resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0 }
+                ?: 0L
             dest.parentFile?.mkdirs()
             var done = 0L
             var lastNotify = 0L
@@ -66,6 +70,7 @@ object WanxiangInstaller {
                     }
                 }
             }
+            if (done > 0 && done != lastNotify) onProgress(done, total)
             ok = dest.length() > 0
         }.onFailure { Timber.w(it, "wanxiang: download failed") }
         ok

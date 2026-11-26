@@ -48,7 +48,7 @@ object SchemaPackStore {
     private const val MANIFEST = "pkg-manifest.json"
 
     /** 内置资产集合有变化时加一，让老安装重拷一次。 */
-    private const val STAMP = "1"
+    private const val STAMP = "4"
 
     @Volatile
     private var copying = false

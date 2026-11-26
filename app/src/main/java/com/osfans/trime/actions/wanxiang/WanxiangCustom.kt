@@ -10,7 +10,9 @@ import com.osfans.trime.actions.ids.idsConfigOrNull
 import com.osfans.trime.data.packaging.CustomSignature
 import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.data.packaging.SchemaPackageManager
+import com.osfans.trime.infer.NnlmModelPack
 import org.json.JSONObject
+import com.osfans.trime.util.appContext
 import timber.log.Timber
 import java.io.File
 import java.text.SimpleDateFormat
@@ -100,6 +102,15 @@ object WanxiangCustom {
 
     private const val HEADER = "# 由 BambooIME「万象拼音」设置页生成；块外内容会保留，块内每次重写。"
 
+    private const val SEC_ALGEBRA = "  # ── 编码方式（双拼 / 辅助码 / 键位） ──"
+    private const val SEC_CANDIDATE = "  # ── 候选窗 ──"
+    private const val SEC_IDS = "  # ── IDS 部件反查 ──"
+    private const val SEC_NNLM = "  # ── 长句重排（NNLM） ──"
+    private const val NNLM_MAX_SENTENCES = 6
+    private const val NNLM_SENTENCE_CUTOFF = 0.2
+
+    /** 开长句重排时一并写入的整句条数与截断阈值；关掉时这两行会被删掉，回到引擎默认的 1 条。 */
+
     /** 由本对象管理的 patch 子键；其余子键视为用户自定义，规范化时保留。 */
     private val MANAGED_KEYS =
         setOf(
@@ -108,6 +119,15 @@ object WanxiangCustom {
             "translator/enable_user_dict",
             "translator/contextual_suggestions",
             "schema_list",
+            "nnlm/enabled",
+            "nnlm/debug_log",
+            "nnlm/min_chars",
+            "nnlm/count",
+            "nnlm/margin",
+            "filters/+",
+            "translator/max_sentences",
+            "translator/sentence_cutoff_threshold",
+            "nnlm/model_kind",
         )
 
     /** 按包 + 布局决定用哪个方案。 */
@@ -185,14 +205,22 @@ object WanxiangCustom {
     ): String = buildString {
         appendLine(BEGIN)
         appendLine("patch:")
+        appendLine(SEC_ALGEBRA)
         appendLine("  speller/algebra:")
         appendLine("    __patch:")
         nodes.forEach { appendLine("      - $it") }
+        appendLine(SEC_CANDIDATE)
         appendLine("  menu/page_size: $pageSize")
         appendLine("  translator/contextual_suggestions: $contextual")
         if (ids != null) {
+            appendLine(SEC_IDS)
             IDS_ENGINE_LINES.forEach { appendLine(it) }
             appendIdsSection(ids) { appendLine(it) }
+        }
+        val nnlm = nnlmLines(ids != null)
+        if (nnlm.isNotEmpty()) {
+            appendLine(SEC_NNLM)
+            nnlm.forEach { appendLine(it) }
         }
         append(END)
     }
@@ -352,6 +380,67 @@ object WanxiangCustom {
         lines.subList(start, end).clear()
     }
 
+    /** 长句重排只在「开关打开 + 模型已安装」时才写进 custom，否则引擎加载空 filter 白跑。 */
+    private fun nnlmActive(): Boolean =
+        NnlmModelPack.enabled(appContext) && NnlmModelPack.anyInstalled(appContext)
+
+    /**
+     * 长句重排写在 custom 里的几行：filter **追加到 filters 末尾**。
+     * 去重由 uniquifier 先做，我们只把得分最高的那条挪到第一位、其余原序，
+     * 所以跑在 uniquifier 之后也照样生效（完全相同文本的重复项和顺序无关）；
+     * 这样就不用去数 uniquifier 的下标，Base/Pro/IDS/九键全走同一套。
+     * 再放开引擎的整句条数（`script_translator` 默认只造 1 条，重排就无从排起）。
+     */
+    private fun nnlmLines(hasIds: Boolean): List<String> = if (!nnlmActive()) {
+        emptyList()
+    } else {
+        // 固定追加到 filters 末尾（uniquifier 之后）：只改顺序，与去重顺序无关。
+        // `/+` 追加列表必须写成两行（标量会让 librime 报
+        // "trying to append string to non scalar" 并中断部署）。
+        val insert = listOf("  engine/filters/+:", "    - lua_filter@*bamboo_nnlm")
+        // 生成参数（与 NNLM 无关，但它们决定整句候选的条数，重排要靠它们）
+        val generation = listOf(
+            "  translator/max_sentences: $NNLM_MAX_SENTENCES",
+            "  translator/sentence_cutoff_threshold: $NNLM_SENTENCE_CUTOFF",
+        )
+        // NNLM 自身：N=取样个数、K=门槛、model_kind、debug_log（仅 debug 版）
+        val nnlm = listOf(
+            "  nnlm/enabled: true",
+            "  nnlm/count: ${NnlmModelPack.maxSentences(appContext)}",
+            "  nnlm/margin: ${NnlmModelPack.margin(appContext)}",
+            "  nnlm/min_chars: ${NnlmModelPack.minChars(appContext)}",
+            "  nnlm/model_kind: ${NnlmModelPack.modelKind(appContext)}",
+            "  nnlm/debug_log: ${com.osfans.trime.BuildConfig.DEBUG}",
+        )
+        nnlm + insert + generation
+    }
+
+
+    /** 清掉上一次写进去的整句重排三行；开关关掉或换方案时要能复原。 */
+    private fun MutableList<String>.dropNnlmLines() {
+        removeAll { line ->
+            val t = line.trimStart()
+            t.startsWith("engine/filters/+:") ||
+                t.startsWith("\"engine/filters/+\":") ||
+                t.startsWith("engine/filters/@before ") ||
+                t.startsWith("\"engine/filters/@before ") ||
+                t.contains("bamboo_nnlm") ||
+                t.contains("nnlm_filter@nnlm") ||
+                t.startsWith("filters/+:") ||
+                t.startsWith("\"filters/+\":") ||
+                t.startsWith("translator/max_sentences:") ||
+                t.startsWith("translator/sentence_cutoff_threshold:") ||
+                t.startsWith("nnlm/enabled:") ||
+                t.startsWith("nnlm/debug_log:") ||
+                t.startsWith("nnlm/min_chars:") ||
+                t.startsWith("nnlm/count:") ||
+                t.startsWith("nnlm/margin:") ||
+                t.startsWith("nnlm/model_kind:") ||
+                t.startsWith("- nnlm_filter@nnlm") ||
+                t.startsWith("# ── ")
+        }
+    }
+
     // ------------------------------------------------------------ 合并写入
 
     /** 取出现有托管块（含首尾标记行）。 */
@@ -380,6 +469,7 @@ object WanxiangCustom {
         // 部件反查：先整段清掉再按开关插回，避免反复「应用」堆叠出重复行。
         lines.removeAll { line -> IDS_ENGINE_PREFIXES.any { line.trimStart().startsWith(it) } }
         removeSection(lines, "ids_reverse")
+        lines.dropNnlmLines()
 
         val wanted =
             WanxiangPrefs.FUZZY_KEYS.filter { fuzzy.contains(it) }
@@ -410,6 +500,23 @@ object WanxiangCustom {
             }
             lines.addAll(at, added)
         }
+
+        val nnlm = nnlmLines(ids != null)
+        if (nnlm.isNotEmpty()) {
+            val end = lines.indexOfFirst { it.trim() == END }
+            val at = if (end >= 0) end else lines.size
+            lines.addAll(at, nnlm)
+        }
+
+        // 分组注释：每次重写都重新插一遍，跟着对应组走；模块关掉时连注释一起没了。
+        fun commentBefore(prefix: String, comment: String) {
+            val i = lines.indexOfFirst { it.trimStart().startsWith(prefix) }
+            if (i > 0 && !lines[i - 1].trimStart().startsWith("# ──")) lines.add(i, comment)
+        }
+        commentBefore("speller/algebra:", SEC_ALGEBRA)
+        commentBefore("menu/page_size:", SEC_CANDIDATE)
+        if (ids != null) commentBefore("engine/processors/@before 0: ids_reverse_processor", SEC_IDS)
+        if (nnlm.isNotEmpty()) commentBefore("nnlm/enabled:", SEC_NNLM)
 
         return lines.joinToString("\n")
     }

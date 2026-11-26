@@ -56,6 +56,8 @@ import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.daemon.RimeSession
 import com.osfans.trime.daemon.launchOnReady
 import com.osfans.trime.data.prefs.AppPrefs
+import com.osfans.trime.core.NnlmContext
+import com.osfans.trime.infer.NnlmModelPack
 import com.osfans.trime.data.prefs.PreferenceDelegate
 import com.osfans.trime.data.prefs.PreferenceDelegateProvider
 import com.osfans.trime.data.stats.InputStatsRepository
@@ -573,6 +575,32 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         handleCursorUpdate(newSelStart, newSelEnd, candidatesStart, candidatesEnd, cursorUpdateIndex)
         inputView?.updateSelection(newSelStart, newSelEnd)
         scheduleFloatingSyncInputUpdate()
+        refreshNnlmContext()
+    }
+
+    /**
+     * 把「光标前已上屏文本」交给 NNLM 长句重排当上下文。
+     *
+     * 只读、只写原生侧一个全局串；读不到（密码框、TYPE_NULL、应用不支持）就当没有上下文。
+     */
+    private fun refreshNnlmContext() {
+        val limit = NnlmModelPack.contextChars(this)
+        if (!NnlmModelPack.enabled(this) || limit <= 0) {
+            NnlmContext.clear()
+            return
+        }
+        val type = currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL
+        val readable = type and InputType.TYPE_MASK_CLASS != InputType.TYPE_NULL && !isPasswordInputType(type)
+        val text =
+            if (!readable) {
+                ""
+            } else {
+                runCatching { currentInputConnection?.getTextBeforeCursor(limit, 0)?.toString().orEmpty() }
+                    .getOrDefault("")
+            }
+        val tail = text.takeLast(limit)
+        NnlmContext.set(composingText, tail)
+        NnlmContext.pushEditorText(tail)
     }
 
     private fun handleCursorUpdate(
@@ -689,6 +717,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         BambooActions.onEditorStart(attribute, restarting)
         Timber.d("onStartInput: restarting=$restarting")
         val isNullType = attribute.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL
+        refreshNnlmContext()
         postRimeJob {
             if (restarting) {
                 // when input restarts in the same editor, clear previous composition
@@ -1089,6 +1118,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
+        // 长句重排需要「光标前的真实上文」：每次按键前刷新一次（读不到就为空）
+        runCatching { refreshNnlmContext() }
         if (onSearchKeyListener?.invoke(event) == true) return true
         hardwareStatusBar?.onKeyEvent(event)
         // BambooIME hook: 物理按键不经过 CommonKeyboardActionListener，这里补同一道判定。

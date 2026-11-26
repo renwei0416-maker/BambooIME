@@ -41,6 +41,15 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
     private val rime = RimeDaemon.createSession(javaClass.name)
     private var busy = false
 
+    /** 语法模型远端大小；0 = 还没探到（失败也保持 0，界面按「已下载」显示）。 */
+    private var gramRemoteSize = 0L
+
+    /** 是否已经探过一次，避免重建页面时反复请求。 */
+    private var gramProbed = false
+
+    /** 上次刷新进度行的时刻，用来限流（下载回调很密，别把主线程刷爆）。 */
+    private var lastProgressAt = 0L
+
     override fun onCreatePreferences(
         savedInstanceState: Bundle?,
         rootKey: String?,
@@ -132,6 +141,24 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
             }
             addBambooCategory("语法模型", "可选。有它长句更顺，没有也能正常打字") {
                 addRow(title = gramTitle(), summary = gramSummary()) { confirmGram() }
+            }
+        }
+        maybeProbeGram()
+    }
+
+    /**
+     * 进页面时探一次语法模型远端大小。只在「本地已有模型」时探 —— 没装的人
+     * 不需要知道远端多大，也别白花流量。探到了且与本地不一致就重建列表显示更新入口。
+     */
+    private fun maybeProbeGram() {
+        val f = gramFile()
+        if (gramProbed || !f.isFile) return
+        gramProbed = true
+        lifecycleScope.launch {
+            val remote = withContext(Dispatchers.IO) { WanxiangMirror.gramRemoteSize() }
+            if (remote > 0 && remote != f.length() && isAdded) {
+                gramRemoteSize = remote
+                rebuildPreferencesKeepingScroll { buildScreen() }
             }
         }
     }
@@ -254,17 +281,16 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
             val zip = File(requireContext().cacheDir, v.file)
             if (zip.isFile) zip.delete()
             toast("开始下载 ${v.title}")
+            lastProgressAt = 0L
             val ok = WanxiangMirror.downloadPack(v, zip) { done, total ->
-                if (total > 0) {
-                    val pct = (done * 100 / total).toInt()
-                    activity?.runOnUiThread { updateRow(v.title, "下载中 $pct%") }
-                }
+                paintProgress(v.title, done, total)
             }
             if (!ok) {
                 busy = false
                 toast("下载失败，检查网络后重试")
                 return@launch
             }
+            updateRow(v.title, "解包中…")
             val dir = SchemaPackStore.dir(SchemaPackStore.PRO_ID)
             dir.mkdirs()
             val count = WanxiangInstaller.install(zip, dir, v.id)
@@ -312,31 +338,72 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
         }
     }
 
+    /**
+     * 把「已下载 / 总量（百分比）」写到 [title] 那一行。
+     *
+     * [total] 可能为 0（服务器没给长度），这时只显示已下载量 —— 有数字在动，
+     * 用户就知道没卡住。200 ms 内重复调用只认第一次，避免每 256 KB 刷一次界面。
+     */
+    private fun paintProgress(title: String, done: Long, total: Long) {
+        val now = System.currentTimeMillis()
+        if (now - lastProgressAt < 200) return
+        lastProgressAt = now
+        val got = WanxiangVariants.sizeText(done)
+        val text =
+            if (total > 0) "下载中 $got / ${WanxiangVariants.sizeText(total)}（${done * 100 / total}%）"
+            else "下载中 $got"
+        activity?.runOnUiThread { updateRow(title, text) }
+    }
+
     // ---------------------------------------------------------------- 语法模型
 
     /** 语法模型跟当前生效的万象包走（librime 只从活动包目录读）。 */
     private fun gramFile(): File =
         File(SchemaPackStore.dir(WanxiangCustom.activePackage()), WanxiangVariants.GRAM_FILE)
 
-    private fun gramTitle(): String =
-        if (gramFile().isFile) "语法模型（已下载）" else "下载语法模型"
+    private fun gramTitle(): String = when {
+        !gramFile().isFile -> "下载语法模型"
+        gramHasUpdate() -> "语法模型（有新版本）"
+        else -> "语法模型（已下载）"
+    }
 
-    private fun gramSummary(): String =
-        if (gramFile().isFile) {
-            "${WanxiangVariants.sizeText(gramFile().length())} · 点击可删除"
+    /** 远端大小与本地不一致就认为有新版（语法模型没有版本号，只能比大小）。 */
+    private fun gramHasUpdate(): Boolean {
+        val f = gramFile()
+        return f.isFile && gramRemoteSize > 0 && gramRemoteSize != f.length()
+    }
+
+    private fun gramSummary(): String {
+        val f = gramFile()
+        if (!f.isFile) return "约 400 MB · 让长句更顺，可选"
+        val local = WanxiangVariants.sizeText(f.length())
+        return if (gramHasUpdate()) {
+            "$local · 有新版本 ${WanxiangVariants.sizeText(gramRemoteSize)} · 点击更新"
         } else {
-            "约 400 MB · 让长句更顺，可选"
+            "$local · 点击可删除"
         }
+    }
 
     private fun confirmGram() {
         if (gramFile().isFile) {
+            if (gramHasUpdate()) {
+                AlertDialog.Builder(requireContext())
+                    .setTitle("语法模型有新版本")
+                    .setMessage(
+                        "本地 ${WanxiangVariants.sizeText(gramFile().length())}，" +
+                            "远端 ${WanxiangVariants.sizeText(gramRemoteSize)}。" +
+                            "更新会重下整包（约 390 MB）。"
+                    )
+                    .setPositiveButton("更新") { _, _ -> downloadGram() }
+                    .setNeutralButton("删除") { _, _ -> deleteGram() }
+                    .setNegativeButton("取消", null)
+                    .show()
+                return
+            }
             AlertDialog.Builder(requireContext())
                 .setTitle("删除语法模型？")
                 .setMessage("删掉后长句联想会变差，随时可以再下。")
-                .setPositiveButton("删除") { _, _ ->
-                    gramFile().delete()
-                    rebuildPreferencesKeepingScroll { buildScreen() }
-                }
+                .setPositiveButton("删除") { _, _ -> deleteGram() }
                 .setNegativeButton("取消", null)
                 .show()
             return
@@ -349,6 +416,13 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
             .show()
     }
 
+    private fun deleteGram() {
+        runCatching { gramFile().delete() }
+        gramRemoteSize = 0L
+        gramProbed = false
+        rebuildPreferencesKeepingScroll { buildScreen() }
+    }
+
     private fun downloadGram() {
         if (busy) {
             toast("正在处理上一个任务")
@@ -358,12 +432,12 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
         lifecycleScope.launch {
             val dest = gramFile()
             dest.parentFile?.mkdirs()
+            val rowTitle = gramTitle()
             toast("开始下载语法模型")
+            lastProgressAt = 0L
             val ok = WanxiangMirror.downloadGram(dest) { done, total ->
-                if (total > 0) {
-                    val pct = (done * 100 / total).toInt()
-                    activity?.runOnUiThread { updateRow("下载语法模型", "下载中 $pct%") }
-                }
+                // 服务器没给长度时用探测到的远端大小兜底，这样更新也有百分比。
+                paintProgress(rowTitle, done, if (total > 0) total else gramRemoteSize)
             }
             busy = false
             if (!ok) {
@@ -371,6 +445,8 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
                 toast("下载失败，检查网络后重试")
                 return@launch
             }
+            gramRemoteSize = 0L
+            gramProbed = true
             toast("语法模型已就位，重新部署后生效")
             runCatching { RimeDaemon.restartRime(fullCheck = true) }
             rebuildPreferencesKeepingScroll { buildScreen() }

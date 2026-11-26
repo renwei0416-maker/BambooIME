@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -498,6 +499,18 @@ struct State {
   }
 };
 
+// 复制前缀状态（只拷已用到的位置），供同前缀的多个候选各自续算。
+void CopyStatePrefix(const State& src, State* dst) {
+  dst->n = src.n;
+  dst->x = src.x;
+  const size_t used = static_cast<size_t>(src.n) * kHeads * kHeadDim;
+  for (int l = 0; l < kLayers; ++l) {
+    const size_t off = static_cast<size_t>(l) * kMaxPos * kHeads * kHeadDim;
+    std::memcpy(&dst->k[off], &src.k[off], used * sizeof(float));
+    std::memcpy(&dst->v[off], &src.v[off], used * sizeof(float));
+  }
+}
+
 void Step(const Model& m, State* s, uint32_t tok) {
   std::vector<float> x(kD), h(kD), qkv(3 * kD), attn(kD), tmp(kD),
       mff(kFF);
@@ -583,23 +596,27 @@ float NextLogProb(const Model& m, const State* s, uint32_t tok) {
   const int idx = static_cast<int>(tok) < m.vocab_size
                       ? static_cast<int>(tok)
                       : m.vocab_size - 1;
+  // 单遍扫描词表 + 在线 softmax：不分配 logits 数组，只保留目标字与归一化项。
+  const float* x = s->x.data();
   float max_logit = -1e30f;
-  std::vector<float> logits(static_cast<size_t>(m.vocab_size));
+  double sum = 0.0;
+  float target = 0.0f;
   for (int t = 0; t < m.vocab_size; ++t) {
     const float* row = &m.wte[static_cast<size_t>(t) * kD];
-    float acc = 0;
-    for (int i = 0; i < kD; ++i) acc += row[i] * s->x[i];
-    logits[static_cast<size_t>(t)] = acc;
-    if (acc > max_logit) max_logit = acc;
+    float acc = 0.0f;
+    for (int i = 0; i < kD; ++i) acc += row[i] * x[i];
+    if (t == idx) target = acc;
+    if (acc > max_logit) {
+      sum = sum * std::exp(static_cast<double>(max_logit - acc)) + 1.0;
+      max_logit = acc;
+    } else {
+      sum += std::exp(static_cast<double>(acc - max_logit));
+    }
   }
-  double sum = 0;
-  for (int t = 0; t < m.vocab_size; ++t) {
-    sum += std::exp(static_cast<double>(logits[static_cast<size_t>(t)] -
-                                        max_logit));
-  }
-  const double lse = std::log(sum) + max_logit;
-  return static_cast<float>(logits[static_cast<size_t>(idx)] - lse);
+  const double lse = std::log(sum) + static_cast<double>(max_logit);
+  return static_cast<float>(static_cast<double>(target) - lse);
 }
+
 
 std::vector<uint32_t> ToTokens(const Model& m, const std::string& utf8) {
   std::vector<uint32_t> out;
@@ -669,29 +686,86 @@ const std::string& LastError() { return g_last_error; }
 
 int VocabSize(const Model* model) { return model ? model->vocab_size : 0; }
 
-float ScoreText(const Model* model, const std::string& context,
-                const std::string& text) {
-  if (!model || text.empty()) return 0.0f;
+bool ScoreMany(const Model* model, const std::string& context,
+               const std::vector<std::string>& texts,
+               std::vector<float>* scores) {
+  if (scores != nullptr) scores->assign(texts.size(), 0.0f);
+  if (!model || scores == nullptr || texts.empty()) return false;
+
+  std::vector<std::vector<uint32_t>> toks(texts.size());
+  size_t max_len = 0;
+  for (size_t i = 0; i < texts.size(); ++i) {
+    toks[i] = ToTokens(*model, texts[i]);
+    if (toks[i].empty()) return false;
+    if (toks[i].size() > max_len) max_len = toks[i].size();
+  }
+
   auto ctx_tokens = ToTokens(*model, context);
   if (static_cast<int>(ctx_tokens.size()) > kMaxContext) {
-    ctx_tokens.erase(ctx_tokens.begin(),
-                     ctx_tokens.end() - kMaxContext);
+    ctx_tokens.erase(ctx_tokens.begin(), ctx_tokens.end() - kMaxContext);
   }
-  auto text_tokens = ToTokens(*model, text);
-  std::vector<uint32_t> all = ctx_tokens;
-  all.insert(all.end(), text_tokens.begin(), text_tokens.end());
-  if (all.size() < 2 || all.size() > static_cast<size_t>(kMaxPos)) return 0.0f;
+  // 序列 = [BOS] + 上下文 + 候选文本；超长时先裁上下文，保留 BOS 与文本。
+  while (!ctx_tokens.empty() &&
+         ctx_tokens.size() + max_len + 1 > static_cast<size_t>(kMaxPos)) {
+    ctx_tokens.erase(ctx_tokens.begin());
+  }
+  if (ctx_tokens.size() + max_len + 1 > static_cast<size_t>(kMaxPos)) {
+    return false;
+  }
 
-  State s;
-  Step(*model, &s, all[0]);
-  float sum = 0.0f;
-  const size_t ctx_len = ctx_tokens.size();
-  for (size_t i = 1; i < all.size(); ++i) {
-    // 只累加候选文本本身的对数概率，上下文只作为条件。
-    if (i >= ctx_len) sum += NextLogProb(*model, &s, all[i]);
-    Step(*model, &s, all[i]);
+  // 前缀 = [BOS] + 上下文：同一批候选共享，只前向一次；
+  // 同一句话输入期间上文不变，还能跨按键复用（见 g_prefix）。
+  struct Prefix {
+    std::mutex mu;
+    const Model* model = nullptr;
+    std::string context;
+    State state;
+    bool ready = false;
+  };
+  static Prefix g_prefix;
+
+  State prefix;
+  bool hit = false;
+  {
+    std::lock_guard<std::mutex> lock(g_prefix.mu);
+    if (g_prefix.ready && g_prefix.model == model &&
+        g_prefix.context == context) {
+      CopyStatePrefix(g_prefix.state, &prefix);
+      hit = true;
+    }
   }
-  return sum;
+  if (!hit) {
+    Step(*model, &prefix, kBos);
+    for (uint32_t t : ctx_tokens) Step(*model, &prefix, t);
+    std::lock_guard<std::mutex> lock(g_prefix.mu);
+    g_prefix.model = model;
+    g_prefix.context = context;
+    CopyStatePrefix(prefix, &g_prefix.state);
+    g_prefix.ready = true;
+  }
+
+  for (size_t i = 0; i < texts.size(); ++i) {
+    State st;
+    CopyStatePrefix(prefix, &st);
+    float sum = 0.0f;
+    for (uint32_t tok : toks[i]) {
+      sum += NextLogProb(*model, &st, tok);
+      Step(*model, &st, tok);
+    }
+    (*scores)[i] = sum;
+  }
+  return true;
+}
+
+bool ScoreText(const Model* model, const std::string& context,
+               const std::string& text, float* score) {
+  if (score != nullptr) *score = 0.0f;
+  if (score == nullptr || text.empty()) return false;
+  std::vector<std::string> texts(1, text);
+  std::vector<float> scores;
+  if (!ScoreMany(model, context, texts, &scores)) return false;
+  *score = scores[0];
+  return true;
 }
 
 }  // namespace nnlm

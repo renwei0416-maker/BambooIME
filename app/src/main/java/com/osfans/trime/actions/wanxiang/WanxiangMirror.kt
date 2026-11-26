@@ -83,6 +83,45 @@ object WanxiangMirror {
             gramBase(host) + WanxiangVariants.GRAM_FILE
         }
 
+    /**
+     * 语法模型在源上的字节数（依次试 CNB / GitHub，第一个拿到就用；都失败返回 -1）。
+     *
+     * 语法模型的 tag 是固定的（GitHub `LTS`、CNB `model`），上游原地覆盖更新，
+     * 没有版本号可比，只能比大小。GitHub 的 release 资产会 302 到对象存储，
+     * HEAD 不一定带 Content-Length，所以再退一步用 `Range: bytes=0-0` 解 Content-Range。
+     */
+    suspend fun gramRemoteSize(): Long = withContext(Dispatchers.IO) {
+        for (host in listOf(Host.CNB, Host.GITHUB)) {
+            val size = remoteSize(gramBase(host) + WanxiangVariants.GRAM_FILE)
+            Timber.d("wanxiang: gram size %s = %s", host, size)
+            if (size > 0) return@withContext size
+        }
+        -1L
+    }
+
+    private fun remoteSize(url: String): Long {
+        runCatching {
+            val req = Request.Builder().url(url).head().build()
+            probeClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                    if (len > 0) return len
+                }
+            }
+        }
+        runCatching {
+            val req = Request.Builder().url(url).header("Range", "bytes=0-0").build()
+            probeClient.newCall(req).execute().use { resp ->
+                // 206 时总长在 Content-Range 的末段；服务器忽略 Range 回 200 时 Content-Length 就是全量。
+                val total = resp.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: -1L
+                if (total > 0) return total
+                val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                if (len > 1024) return len
+            }
+        }
+        return -1L
+    }
+
     private suspend fun tryHosts(
         probeFile: String,
         dest: File,

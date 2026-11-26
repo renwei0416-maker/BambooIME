@@ -8,8 +8,10 @@
 namespace {
 
 void rime_bamboo_nnlm_initialize() {
-  rime::Registry& r = rime::Registry::instance();
-  r.Register("nnlm_filter", new rime::Component<bamboo::nnlm::NnlmFilter>);
+  // 长句重排的候选排序已改由 lua filter（bamboo_nnlm.lua）承担。
+  // 这里**不再注册 nnlm_filter**：旧 custom 里若还残留 `nnlm_filter@nnlm`
+  // 接线，librime 只会 warn 然后跳过，不会把 C++ filter 拉进管线。
+  // 本模块现在只负责提供批量打分 C API：bamboo_nnlm_score_many()。
 }
 
 void rime_bamboo_nnlm_finalize() {}

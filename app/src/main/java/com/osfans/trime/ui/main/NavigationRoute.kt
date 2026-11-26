@@ -12,6 +12,7 @@ import androidx.navigation.fragment.fragment
 import com.osfans.trime.R
 import com.osfans.trime.ui.main.settings.AdvancedSettingsFragment
 import com.osfans.trime.ui.main.settings.BambooActionFragment
+import com.osfans.trime.ui.main.settings.AutoPairSettingsFragment
 import com.osfans.trime.ui.main.settings.BambooAppearanceFragment
 import com.osfans.trime.ui.main.settings.BambooTokensFragment
 import com.osfans.trime.ui.main.settings.WenquxingFragment
@@ -23,6 +24,7 @@ import com.osfans.trime.ui.main.settings.GeneralSettingsFragment
 import com.osfans.trime.ui.main.settings.HandwritingSettingsFragment
 import com.osfans.trime.ui.main.settings.GlossaryFragment
 import com.osfans.trime.ui.main.settings.InputEnhanceFragment
+import com.osfans.trime.ui.main.settings.NnlmSettingsFragment
 import com.osfans.trime.ui.main.settings.ThemeStyleFragment
 import com.osfans.trime.ui.main.settings.InputStatsFragment
 import com.osfans.trime.ui.main.settings.KeyboardSettingsFragment
@@ -88,6 +90,14 @@ sealed class NavigationRoute : Parcelable {
 
     @Serializable
     data object InputEnhance : NavigationRoute()
+
+    /** 候选重排（长句重排 / NNLM）独立设置页，入口在「输入增强」里。 */
+    @Serializable
+    data object Nnlm : NavigationRoute()
+
+    /** 成对符号自动补全独立设置页，入口在「输入增强」里。 */
+    @Serializable
+    data object AutoPair : NavigationRoute()
 
     @Serializable
     data object ThemeStyle : NavigationRoute()
@@ -219,6 +229,12 @@ data object IdsReverse : NavigationRoute()
             }
             fragment<HardwareKeyboardFragment, HardwareKeyboard> {
                 label = "外接键盘"
+            }
+            fragment<NnlmSettingsFragment, Nnlm> {
+                label = "候选重排"
+            }
+            fragment<AutoPairSettingsFragment, AutoPair> {
+                label = "成对符号自动补全"
             }
             fragment<InputEnhanceFragment, InputEnhance> {
                 label = "输入增强"

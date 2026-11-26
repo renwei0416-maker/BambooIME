@@ -23,7 +23,9 @@ import com.osfans.trime.data.clipboard.SyncClipboardManager
 import com.osfans.trime.data.db.ClipboardHelper
 import com.osfans.trime.data.db.SyncEntryType
 import com.osfans.trime.data.prefs.AppPrefs
+import com.osfans.trime.data.lua.LuaSeed
 import com.osfans.trime.data.theme.BambooThemeSeed
+import com.osfans.trime.core.NnlmContext
 import com.osfans.trime.data.theme.ColorManager
 import com.osfans.trime.actions.bamboo.BambooPrefs
 import com.osfans.trime.data.theme.ThemeManager
@@ -136,6 +138,9 @@ class TrimeApplication : Application() {
             val appPrefs = AppPrefs.initDefault(sharedPreferences)
             // 出厂主题（Gboard）+ 字体先铺到用户主题目录，必须在首次读取主题之前。
             BambooThemeSeed.ensure(this)
+            LuaSeed.ensure(this)
+            // 打开 native 侧 nnlm 日志开关（debug 版才真正写文件）。
+            runCatching { NnlmContext.warmUp() }
             ThemeManager.initNative()
             // 后台静默检查更新：启动 20 秒后跑一次，一天最多一次（UpdateCenter 内部判断）。
             coroutineScope.launch {
