@@ -313,9 +313,9 @@ class AutoPunctSettingsFragment : PaddingPreferenceFragment() {
     // 通用小工具（照 AutoPairSettingsFragment 的写法）
     // ═══════════════════════════════════════════════════════════
 
-    /** 「没打标点时，攒够多少字也补一次」——滑块 20–120 字，默认 40 字。 */
+    /** 「没打标点时，攒够多少字也补一次」——滑块 20–120 字，默认 [AutoPunctPrefs.DEFAULT_FALLBACK_HANZI]。 */
     private fun PreferenceCategory.addFallbackSlider(resetters: MutableList<() -> Unit>) {
-        val def = 40
+        val def = AutoPunctPrefs.DEFAULT_FALLBACK_HANZI
         val pref =
             ValueSliderPreference(requireContext()).apply {
                 key = "autopunct_fallback_hanzi"

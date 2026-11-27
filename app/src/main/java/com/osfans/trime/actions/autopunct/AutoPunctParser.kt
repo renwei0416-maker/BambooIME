@@ -13,11 +13,15 @@ package com.osfans.trime.actions.autopunct
 object AutoPunctParser {
     /** 句子被替换掉的那一段。 */
     data class Segment(
-        /** 交给模型的文本，也是要被替换掉的原文（已去掉首部空白）。 */
+        /** 只把这块交给模型：已去掉首尾空白，也去掉了用户手打的句末标点。 */
         val text: String,
-        /** text 的 UTF-16 长度，用于改写前的回读校验。 */
-        val charCount: Int,
-        /** text 的码点数，用于 deleteSurroundingText 与回退记账。 */
+        /** 用户手打的尾部右引号 / 右括号，模型返回后原样接回去。 */
+        val closers: String,
+        /** 用户手打的最后一个句末标点（模型漏标点时用来兜底），可能为空。 */
+        val lastEnder: String,
+        /** 真正要被替换掉的原文（text + 手打标点 + closers），用于改写前回读校验。 */
+        val raw: String,
+        /** raw 的码点数，用于 deleteSurroundingText 与回退记账。 */
         val codePoints: Int,
         /** 这次是「没打标点、攒够 N 个字」的兜底触发（调用方据此节流）。 */
         val fallback: Boolean = false,
@@ -29,11 +33,17 @@ object AutoPunctParser {
             '）', ')', '］', ']', '｝', '}',
         )
 
+    /** 句末标点：模型漏标点时用来兜底，避免整段没有收尾。 */
+    private val TERMINAL =
+        charArrayOf('。', '？', '！', '?', '!', '…', '～', '~', '；', ';', '：', ':', '\n')
+
     fun isHanzi(codePoint: Int): Boolean =
         codePoint in 0x3400..0x4DBF ||
             codePoint in 0x4E00..0x9FFF ||
             codePoint in 0xF900..0xFAFF ||
             codePoint in 0x20000..0x3FFFF
+
+    fun isTerminalPunct(c: Char): Boolean = c in TERMINAL
 
     fun hanziCount(text: CharSequence): Int {
         var i = 0
@@ -68,28 +78,20 @@ object AutoPunctParser {
         while (end > 0 && before[end - 1].isWhitespace()) end--
         if (end <= 0) return null
 
-        // 先把光标前那串「句尾符号」剥出来：右引号/右括号 + 段界字符。
-        // 注意：刚打完「。」时这一串就是它自己，若不先剥掉，下面的 while 会立刻命中
-        // 并算出 start == end，导致「打标点永远不触发、只有攒够 N 字兜底才生效」。
-        var tailStart = end
-        var sawEnder = false
-        while (tailStart > 0) {
-            val c = before[tailStart - 1]
-            if (c in CLOSING) {
-                tailStart--
-                continue
-            }
-            if (c in single) {
-                sawEnder = true
-                tailStart--
-                continue
-            }
-            break
-        }
+        // 1) 先把尾部的右引号 / 右括号剥出来，它们要原样接回模型输出后面。
+        var tailEnd = end
+        while (tailEnd > 0 && before[tailEnd - 1] in CLOSING) tailEnd--
+        val closers = before.substring(tailEnd, end)
 
-        // 再往前找上一个段界，它之后就是这一段的开头
+        // 2) 再剥掉用户手打的句末标点 —— 它们只用来判断「这句打完了」，不送模型。
+        var bodyEnd = tailEnd
+        while (bodyEnd > 0 && before[bodyEnd - 1] in single) bodyEnd--
+        val lastEnder =
+            if (bodyEnd < tailEnd) before.substring(bodyEnd, tailEnd).takeLast(1) else ""
+
+        // 3) 从正文末尾往前找上一个段界，它之后就是这一段的开头。
         var start = 0
-        var i = tailStart - 1
+        var i = bodyEnd - 1
         while (i >= 0) {
             if (before[i] in single) {
                 start = i + 1
@@ -97,28 +99,32 @@ object AutoPunctParser {
             }
             i--
         }
-        while (start < end && before[start].isWhitespace()) start++
-        if (start >= end) return null
+        while (start < bodyEnd && before[start].isWhitespace()) start++
+        if (start >= bodyEnd) return null
 
-        var text = before.substring(start, end)
-        if (hanziCount(text) > maxHanzi) text = tailByHanzi(text, maxHanzi)
+        var body = before.substring(start, bodyEnd)
+        if (hanziCount(body) > maxHanzi) body = tailByHanzi(body, maxHanzi)
 
-        val hanzi = hanziCount(text)
+        val hanzi = hanziCount(body)
         if (hanzi < minHanzi) return null
-        if (!mostlyHanzi(text)) return null
+        if (!mostlyHanzi(body)) return null
 
-        // 命中条件：光标前正好结束了一句（本次上屏带了段界字符）；
+        // 命中条件：光标前正好结束了一句（手打了段界字符）；
         // 否则只有「攒够 fallbackHanzi 个汉字还没打过标点」才兜底补一次。
         val hitByEnder =
-            sawEnder || (justCommitted.isNotEmpty() && justCommitted.any { it in single })
+            lastEnder.isNotEmpty() ||
+                (justCommitted.isNotEmpty() && justCommitted.any { it in single })
         if (!hitByEnder) {
             if (fallbackHanzi <= 0 || hanzi < fallbackHanzi) return null
         }
 
+        val raw = before.substring(start, end)
         return Segment(
-            text = text,
-            charCount = text.length,
-            codePoints = text.codePointCount(0, text.length),
+            text = body,
+            closers = closers,
+            lastEnder = lastEnder,
+            raw = raw,
+            codePoints = raw.codePointCount(0, raw.length),
             fallback = !hitByEnder,
         )
     }

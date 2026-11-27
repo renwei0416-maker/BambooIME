@@ -23,6 +23,9 @@ object AutoPunctPrefs {
     /** 默认段界：句末标点 + 换行。 */
     val DEFAULT_ENDERS: Set<String> = linkedSetOf("。", "？", "！", "?", "!", "\n")
 
+    /** 「≥N 汉字无标点」兜底的默认值。 */
+    const val DEFAULT_FALLBACK_HANZI = 60
+
     private var sp: SharedPreferences? = null
 
     fun init(context: Context) {
@@ -49,7 +52,7 @@ object AutoPunctPrefs {
 
     /** 0 = 关闭「≥N 汉字无标点」兜底。 */
     var fallbackHanzi: Int
-        get() = p().getInt(K_FALLBACK, 40)
+        get() = p().getInt(K_FALLBACK, DEFAULT_FALLBACK_HANZI)
         set(value) {
             p().edit().putInt(K_FALLBACK, value).apply()
         }
