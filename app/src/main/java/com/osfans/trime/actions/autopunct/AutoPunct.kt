@@ -41,6 +41,9 @@ object AutoPunct {
     private val busy = AtomicBoolean(false)
     private var lastHash = 0
 
+    /** 上次「攒够 N 字兜底」触发时，光标前的汉字总数；用于避免过阈值后每打一个字都跑模型。 */
+    private var lastFallbackHanzi = 0
+
     /** 由 [TrimeInputMethodService.commitText] 在末尾调用。不会抛异常。 */
     fun onCommitted(
         service: TrimeInputMethodService,
@@ -66,6 +69,13 @@ object AutoPunct {
                 maxHanzi = AutoPunctPrefs.maxHanzi,
                 fallbackHanzi = AutoPunctPrefs.fallbackHanzi,
             ) ?: return
+
+        if (segment.fallback) {
+            val total = AutoPunctParser.hanziCount(before)
+            val need = AutoPunctPrefs.fallbackHanzi
+            if (need > 0 && lastFallbackHanzi > 0 && total - lastFallbackHanzi < need) return
+            lastFallbackHanzi = total
+        }
 
         val hash = segment.text.hashCode()
         if (hash == lastHash) return

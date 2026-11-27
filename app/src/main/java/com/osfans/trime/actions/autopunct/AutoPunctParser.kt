@@ -19,6 +19,8 @@ object AutoPunctParser {
         val charCount: Int,
         /** text 的码点数，用于 deleteSurroundingText 与回退记账。 */
         val codePoints: Int,
+        /** 这次是「没打标点、攒够 N 个字」的兜底触发（调用方据此节流）。 */
+        val fallback: Boolean = false,
     )
 
     private val CLOSING =
@@ -66,11 +68,28 @@ object AutoPunctParser {
         while (end > 0 && before[end - 1].isWhitespace()) end--
         if (end <= 0) return null
 
-        // 句尾的引号、右括号属于这句话，往前吞掉再找段界
-        var i = end - 1
-        while (i >= 0 && before[i] in CLOSING) i--
+        // 先把光标前那串「句尾符号」剥出来：右引号/右括号 + 段界字符。
+        // 注意：刚打完「。」时这一串就是它自己，若不先剥掉，下面的 while 会立刻命中
+        // 并算出 start == end，导致「打标点永远不触发、只有攒够 N 字兜底才生效」。
+        var tailStart = end
+        var sawEnder = false
+        while (tailStart > 0) {
+            val c = before[tailStart - 1]
+            if (c in CLOSING) {
+                tailStart--
+                continue
+            }
+            if (c in single) {
+                sawEnder = true
+                tailStart--
+                continue
+            }
+            break
+        }
 
+        // 再往前找上一个段界，它之后就是这一段的开头
         var start = 0
+        var i = tailStart - 1
         while (i >= 0) {
             if (before[i] in single) {
                 start = i + 1
@@ -88,12 +107,20 @@ object AutoPunctParser {
         if (hanzi < minHanzi) return null
         if (!mostlyHanzi(text)) return null
 
-        val hitByCommitted = justCommitted.isNotEmpty() && justCommitted.any { it in single }
-        if (!hitByCommitted) {
+        // 命中条件：光标前正好结束了一句（本次上屏带了段界字符）；
+        // 否则只有「攒够 fallbackHanzi 个汉字还没打过标点」才兜底补一次。
+        val hitByEnder =
+            sawEnder || (justCommitted.isNotEmpty() && justCommitted.any { it in single })
+        if (!hitByEnder) {
             if (fallbackHanzi <= 0 || hanzi < fallbackHanzi) return null
         }
 
-        return Segment(text, text.length, text.codePointCount(0, text.length))
+        return Segment(
+            text = text,
+            charCount = text.length,
+            codePoints = text.codePointCount(0, text.length),
+            fallback = !hitByEnder,
+        )
     }
 
     private fun tailByHanzi(text: String, max: Int): String {

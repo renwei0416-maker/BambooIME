@@ -82,6 +82,7 @@ class AutoPunctSettingsFragment : PaddingPreferenceFragment() {
                         if (it && !PunctModelActions.isInstalled(requireContext())) promptDownloadModel()
                     }
                     addEnders()
+                    addFallbackSlider(resetters)
                     addModelRows()
                 }
 
@@ -311,6 +312,40 @@ class AutoPunctSettingsFragment : PaddingPreferenceFragment() {
     // ═══════════════════════════════════════════════════════════
     // 通用小工具（照 AutoPairSettingsFragment 的写法）
     // ═══════════════════════════════════════════════════════════
+
+    /** 「没打标点时，攒够多少字也补一次」——滑块 20–120 字，默认 40 字。 */
+    private fun PreferenceCategory.addFallbackSlider(resetters: MutableList<() -> Unit>) {
+        val def = 40
+        val pref =
+            ValueSliderPreference(requireContext()).apply {
+                key = "autopunct_fallback_hanzi"
+                description = "没打标点时，累计这么多字也补一次标点"
+                unit = " 字"
+                defaultValue = def
+                min = 20
+                max = 120
+                seekBarIncrement = 1
+                showSeekBarValue = true
+                isIconSpaceReserved = false
+                isPersistent = false
+                value = AutoPunctPrefs.fallbackHanzi.coerceIn(min, max)
+                setOnPreferenceChangeListener { _, newValue ->
+                    AutoPunctPrefs.fallbackHanzi = (newValue as Int).coerceIn(min, max)
+                    true
+                }
+                onRestore = {
+                    value = def
+                    AutoPunctPrefs.fallbackHanzi = def
+                }
+                refreshSummary()
+            }
+        addPreference(pref)
+        resetters.add {
+            AutoPunctPrefs.fallbackHanzi = def
+            pref.value = def
+            pref.refreshSummary()
+        }
+    }
 
     private fun PreferenceScreen.addRestoreAll(resetters: MutableList<() -> Unit>) {
         addPreference(
