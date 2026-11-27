@@ -13,6 +13,7 @@ import com.osfans.trime.R
 import com.osfans.trime.ui.main.settings.AdvancedSettingsFragment
 import com.osfans.trime.ui.main.settings.BambooActionFragment
 import com.osfans.trime.ui.main.settings.AutoPairSettingsFragment
+import com.osfans.trime.ui.main.settings.AutoPunctSettingsFragment
 import com.osfans.trime.ui.main.settings.BambooAppearanceFragment
 import com.osfans.trime.ui.main.settings.BambooTokensFragment
 import com.osfans.trime.ui.main.settings.WenquxingFragment
@@ -98,6 +99,10 @@ sealed class NavigationRoute : Parcelable {
     /** 成对符号自动补全独立设置页，入口在「输入增强」里。 */
     @Serializable
     data object AutoPair : NavigationRoute()
+
+    /** 自动标点独立设置页，入口在「输入增强」里。 */
+    @Serializable
+    data object AutoPunctPage : NavigationRoute()
 
     @Serializable
     data object ThemeStyle : NavigationRoute()
@@ -235,6 +240,9 @@ data object IdsReverse : NavigationRoute()
             }
             fragment<AutoPairSettingsFragment, AutoPair> {
                 label = "成对符号自动补全"
+            }
+            fragment<AutoPunctSettingsFragment, AutoPunctPage> {
+                label = "自动标点"
             }
             fragment<InputEnhanceFragment, InputEnhance> {
                 label = "输入增强"

@@ -868,6 +868,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         cursorComposingText = ""
         InputFeedbackManager.textCommitSpeak(committed)
         scheduleFloatingSyncInputUpdate()
+        // 「自动标点」：每次上屏都过一遍段界判定，命中才异步重写这一段（不命中时开销可忽略）
+        runCatching { com.osfans.trime.actions.autopunct.AutoPunct.onCommitted(this, committed) }
     }
 
     /**

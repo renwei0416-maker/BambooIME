@@ -52,6 +52,12 @@ class InputEnhanceFragment : PaddingPreferenceFragment() {
                         "打左半边自动补右半边，光标停在中间",
                         R.drawable.ic_baseline_text_fields_24,
                     ) { findNavController().navigateWithAnim(NavigationRoute.AutoPair) }
+
+                    addPreference(
+                        "自动标点",
+                        "每写完一句自动补标点 · 需要标点模型（约 72 MB）",
+                        R.drawable.ic_baseline_text_fields_24,
+                    ) { findNavController().navigateWithAnim(NavigationRoute.AutoPunctPage) }
                 }
             }
     }
