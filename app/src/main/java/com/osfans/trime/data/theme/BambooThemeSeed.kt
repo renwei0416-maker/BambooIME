@@ -40,6 +40,9 @@ object BambooThemeSeed {
     /** 每套主题私有的键位库目录名（`lib/<目录>/`）。 */
     private const val LIB_DIR = "lib"
 
+    /** 整套主题共用的背景图目录（backgrounds/<主题子目录>/ 下的键帽图，如 Gmk）。 */
+    private const val BACKGROUND_DIR = "backgrounds"
+
     private const val ADOPTED = ".bamboo-theme-default"
 
     /** 出厂主题（= 文件名去掉 `.lua`）。 */
@@ -85,6 +88,7 @@ object BambooThemeSeed {
             copyTree(context, "$ASSET_ROOT/$LIB_DIR/$libDirName", File(themesDir, "$LIB_DIR/$libDirName"), overwrite = true)
         }
         copyTree(context, "$ASSET_ROOT/$FONT_DIR", fontsDir, overwrite = true)
+        copyTree(context, "$ASSET_ROOT/$BACKGROUND_DIR", File(themesDir, BACKGROUND_DIR), overwrite = true)
         Timber.d("BambooThemeSeed: 已全部覆盖")
     }
 
@@ -101,6 +105,7 @@ object BambooThemeSeed {
             copyTree(context, "$ASSET_ROOT/$LIB_DIR/$libDirName", lib, overwrite = false)
         }
         copyTree(context, "$ASSET_ROOT/$FONT_DIR", fontsDir, overwrite = false)
+        copyTree(context, "$ASSET_ROOT/$BACKGROUND_DIR", File(themesDir, BACKGROUND_DIR), overwrite = false)
 
         adoptDefaultThemeOnce(themesDir)
     }

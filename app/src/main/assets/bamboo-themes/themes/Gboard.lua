@@ -241,6 +241,7 @@ local theme = theme {
     settings = safe_require("gboard.layouts.settings"),                         -- 设置与导航
     qijian = safe_require("gboard.layouts.gboard_45keys_4pai"),                  -- Gboard 45 键四排
     wanxiang_pro = safe_require("gboard.layouts.gboard_45keys"),   -- 万象拼音PRO 主键盘（普通 45 键，无韵母提示）
+        wanxiang    = safe_require("gboard.layouts.gboard_45keys"),    -- 万象拼音 BASE/T9 共用：与 26 键同布局
     xiaohe = safe_require("gboard.layouts.gboard_45keys_flypy"),   -- 小鹤辅助码提示版（用切换键弹窗里的「鹤」进入）
     wanxiang_18key = safe_require("gboard.layouts.gboard_37keys_zrm"),    -- Gboard 18 键
     wanxiang_14key = safe_require("gboard.layouts.14keys"),

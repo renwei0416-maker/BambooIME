@@ -77,6 +77,7 @@ class BoardWindowManager {
             Timber.d("Skip attaching $window")
             return
         }
+        Timber.d("board: attach %s from %s", window, currentWindow)
         val newView =
             if (window is ResidentWindow) {
                 cachedResidentWindows[window.key]?.second ?: window

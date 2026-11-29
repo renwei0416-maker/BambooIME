@@ -26,6 +26,7 @@ import com.osfans.trime.ui.main.settings.HandwritingSettingsFragment
 import com.osfans.trime.ui.main.settings.GlossaryFragment
 import com.osfans.trime.ui.main.settings.InputEnhanceFragment
 import com.osfans.trime.ui.main.settings.NnlmSettingsFragment
+import com.osfans.trime.ui.main.settings.PracticeSettingsFragment
 import com.osfans.trime.ui.main.settings.ThemeStyleFragment
 import com.osfans.trime.ui.main.settings.InputStatsFragment
 import com.osfans.trime.ui.main.settings.KeyboardSettingsFragment
@@ -95,6 +96,10 @@ sealed class NavigationRoute : Parcelable {
     /** 候选重排（长句重排 / NNLM）独立设置页，入口在「输入增强」里。 */
     @Serializable
     data object Nnlm : NavigationRoute()
+
+    /** 打字练习（Keyboard 上方练习条，独立于文曲星 / 外语学习）。 */
+    @Serializable
+    data object Practice : NavigationRoute()
 
     /** 成对符号自动补全独立设置页，入口在「输入增强」里。 */
     @Serializable
@@ -237,6 +242,10 @@ data object IdsReverse : NavigationRoute()
             }
             fragment<NnlmSettingsFragment, Nnlm> {
                 label = "候选重排"
+            }
+
+            fragment<PracticeSettingsFragment, Practice> {
+                label = "打字练习"
             }
             fragment<AutoPairSettingsFragment, AutoPair> {
                 label = "成对符号自动补全"

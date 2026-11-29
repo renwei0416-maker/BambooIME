@@ -340,6 +340,7 @@ local theme = theme {
     settings         = safe_require("cjn.layouts.settings"),          -- 设置菜单布局
     qijian           = safe_require("cjn.layouts.45keys_4pai"),   -- 出彩·渐暖 45 键四排
     wanxiang_pro = safe_require("cjn.layouts.45keys"),   -- 万象拼音PRO 主键盘（普通 45 键，无韵母提示）
+        wanxiang    = safe_require("cjn.layouts.45keys"),    -- 万象拼音 BASE/T9 共用：与 26 键同布局
     xiaohe = safe_require("cjn.layouts.45keys_flypy"),   -- 小鹤辅助码提示版（用切换键弹窗里的「鹤」进入）
     wanxiang_18key = safe_require("cjn.layouts.37keys_zrm"),    -- 出彩 18 键
     wanxiang_14key = safe_require("cjn.layouts.14keys"),

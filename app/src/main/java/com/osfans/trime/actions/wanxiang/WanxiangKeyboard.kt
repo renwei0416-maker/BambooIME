@@ -53,6 +53,12 @@ object WanxiangKeyboard {
     /** 借用型键盘：切过去只是临时用一下（打数字/符号/计算），不记。 */
     private val TRANSIENT = setOf("number", "settings", "editor", "calculator")
 
+    /**
+     * 临时键盘（设置与导航 / 数字 / 编辑器 / 计算器）不该被当成「上次用的键盘」恢复。
+     * 例如用户是在「设置与导航」键盘里点「设置」去做部署的，恢复时不能把设置面板当目标键盘。
+     */
+    fun isTransient(keyboardId: String): Boolean = keyboardId in TRANSIENT
+
     /** 用户主动切到某个键盘后记下来；借用型键盘、相对指令、空 id 不记。 */
     fun rememberKeyboard(keyboardId: String) {
         if (!WanxiangPrefs.isReady()) return

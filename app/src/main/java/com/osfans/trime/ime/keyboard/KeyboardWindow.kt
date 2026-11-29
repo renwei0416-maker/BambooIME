@@ -146,10 +146,17 @@ class KeyboardWindow :
         keyboardView.addOnLayoutChangeListener(onKeyboardViewLayoutChangeListener)
 
         restoreKeyboardSourceMap()
-        // 使用记忆的键盘ID，否则根据方案匹配
-        val targetKeyboardId = initializeKeyboardId.takeIf {
-            it.isNotEmpty() && presetKeyboardIds.contains(it)
-        } ?: ".default"
+        // 键盘恢复优先级（B+D 方案，见 docs/KEYBOARD_RESTORE_ORDER.md）：
+        //   ① 主题里显式选中的键盘：preset_keys.lua 的 select = "<id>" → rime 选项 _keyboard_<id>
+        //   ② 记忆里的键盘ID —— 跳过 settings / number / editor / calculator 这些临时键盘
+        //   ③ ".default"：交给 evalKeyboard → smartMatchKeyboard，先按「方案名 = 键盘名」命中
+        //      （主题里 wanxiang / wanxiang_t9 / wanxiang_pro 都有同名键盘），再退到主题默认布局
+        // 注意：不再在 onAttached 里按 WanxiangPrefs.layout 强切，避免三套记忆互相覆盖。
+        val targetKeyboardId = themeSelectedKeyboardId()
+            ?: initializeKeyboardId.takeIf {
+                it.isNotEmpty() && !WanxiangKeyboard.isTransient(it) && presetKeyboardIds.contains(it)
+            }
+            ?: ".default"
 
         attachKeyboard(evalKeyboard(targetKeyboardId))
         return keyboardView
@@ -321,30 +328,35 @@ class KeyboardWindow :
         val layout = WanxiangPrefs.layout
         val target = WanxiangKeyboard.keyboardIdOf(schemaId, layout) ?: return null
         if (target !in presetKeyboardIds) {
-            BambooLog.wx.d("restore", "skip: $target not in theme (${presetKeyboardIds.size} ids)")
-            return null
+            // 主题里没有这个 id 时，既不能「什么都不做」（调用方会退回 .default），
+            // 也不能让调用方去猜 —— 直接保持当前键盘，避免 26/T9 之间来回跳。
+            BambooLog.wx.d(
+                "restore",
+                "fallback: $target not in theme (${presetKeyboardIds.size} ids), keep $currentKeyboardId",
+            )
+            return currentKeyboardId.takeIf { it in presetKeyboardIds }
         }
         return target
     }
 
-    /** onAttached 用：这一步没有别的切换在排队，可以直接切。 */
-    private fun restoreWanxiangKeyboard() {
-        val target = wanxiangKeyboardIdOrNull() ?: return
-        if (target == currentKeyboardId) {
-            BambooLog.wx.d("restore", "skip: already $target")
-            return
-        }
-        BambooLog.wx.d("restore", "attach -> $target (was $currentKeyboardId)")
-        switchKeyboard(target, fromUser = false)
-    }
-
-    private fun smartMatchKeyboard(): String {
+    /**
+     * 主题里显式选中的键盘。
+     *
+     * 主题 preset_keys.lua 里 `select = "<键盘id>"` 会打开 rime 运行时选项 `_keyboard_<id>`；
+     * 这里据此还原。返回 null 表示主题没有选中任何键盘（或选项已被部署/重启重置）。
+     */
+    private fun themeSelectedKeyboardId(): String? {
         for (id in presetKeyboardIds) {
             if (id == "default" || id.startsWith(".")) continue
             val option = "_keyboard_$id"
             val enabled = runCatching { rime.run { getRuntimeOption(option) } }.getOrDefault(false)
             if (enabled) return id
         }
+        return null
+    }
+
+    private fun smartMatchKeyboard(): String {
+        themeSelectedKeyboardId()?.let { return it }
 
         // 主题的布局中包含方案id，直接采用
         val currentSchema = rime.run { statusCached }.schemaId
@@ -422,7 +434,14 @@ class KeyboardWindow :
         // 别的布局（例如 18 键）时，从数字 / 符号面板返回不能悄悄把他换回默认布局。
         // keyboardSourceMap 记着「当前这个面板是从哪个键盘进来的」，此时以用户的选择为准。
         val sourceKeyboard = keyboardSourceMap[currentKeyboardId]
+        // 显式 id（用户在面板里点的、动作里写死的键盘名）一律以调用方为准。
+        // 只有 "." 点命令 / 空串这类「没指定具体键盘」的调用，才允许用
+        // keyboardSourceMap 回退到「进面板之前的那个键盘」。
+        // 否则点 T9 时 smartMatchKeyboard() 恰好也返回 wanxiang_t9，
+        // 会被误判成「主题默认键盘」而改回上一个键盘（表现为点了没反应）。
+        val explicitId = id.isNotEmpty() && !id.startsWith(".")
         if (
+            !explicitId &&
             !sourceKeyboard.isNullOrEmpty() &&
             sourceKeyboard != final &&
             final == smartMatchKeyboard() &&
@@ -620,7 +639,10 @@ class KeyboardWindow :
     }
 
     override fun onRimeSchemaUpdated(schema: SchemaItem) {
-        switchKeyboard(wanxiangKeyboardIdOrNull() ?: ".default")
+        // 算不出目标键盘时保持原样。以前这里硬切 ".default"，它会和 onAttached 里的
+        // restoreWanxiangKeyboard() 互相覆盖，表现为「切不到 / 两个键盘来回跳」。
+        val target = wanxiangKeyboardIdOrNull() ?: return
+        switchKeyboard(target)
     }
 
     override fun onRimeOptionUpdated(value: RimeMessage.OptionMessage.Data) {
@@ -678,7 +700,13 @@ class KeyboardWindow :
                 onBackClick = { switchKeyboard(".previous") },
             )
         }
-        restoreWanxiangKeyboard()
+        // 这里不再按 WanxiangPrefs.layout 强行切键盘（D：只认一个来源）。
+        // 键盘变化只发生在这三处：
+        //   · 用户手动切（switchKeyboard fromUser = true）
+        //   · 主题 select 选项变化（onRimeOptionUpdated 的 _keyboard_* 分支）
+        //   · 方案真的变了（onRimeSchemaUpdated）
+        // 旧的 restoreWanxiangKeyboard() 会和 onCreateView 的恢复顺序互相覆盖，
+        // 表现为「26 键 ↔ 设置与导航」来回跳、始终落不到 T9。
     }
 
     override fun onDetached() {

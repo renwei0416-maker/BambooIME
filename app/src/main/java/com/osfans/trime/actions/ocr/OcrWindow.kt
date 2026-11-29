@@ -2116,7 +2116,7 @@ class OcrWindow : BoardWindow.BarBoardWindow() {
             return
         }
         runCatching {
-            // 用 Key 重载：拿到的永远是「当前这套依赖」里缓存的键盘窗口
+            // 返回上一层（没有上一层就回键盘）
             windowManager.attachWindow(KeyboardWindow)
         }.onFailure {
             Timber.w(it, "ocr: leave failed")

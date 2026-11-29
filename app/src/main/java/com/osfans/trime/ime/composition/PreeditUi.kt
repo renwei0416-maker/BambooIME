@@ -44,6 +44,7 @@ import com.osfans.trime.data.theme.FontManager
 import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.ime.segments.PieceTokenizer
 import com.osfans.trime.ime.core.TrimeInputMethodService
+import com.osfans.trime.actions.practice.PracticeTipsView
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
@@ -161,6 +162,11 @@ open class PreeditUi(
             refreshTips()
         }
 
+    /** 打字练习条；创建失败时为 null，不影响提示块。 */
+    private val practiceTips: PracticeTipsView? by lazy {
+        runCatching { PracticeTipsView(ctx) }.getOrNull()
+    }
+
     override val root =
         object : LinearLayout(ctx) {
             override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = false
@@ -185,6 +191,7 @@ open class PreeditUi(
                 add(preedit, lParams(wrapContent, wrapContent))
                 add(wqTips, lParams(matchParent, wrapContent))
                 add(glTips, lParams(matchParent, wrapContent))
+                practiceTips?.let { add(it, lParams(matchParent, wrapContent)) }
             }
         }
 
@@ -247,9 +254,11 @@ open class PreeditUi(
             !wqHit && runCatching { GlossaryTips.entries().isEmpty() }.getOrDefault(true)
         wqTips.refresh(here && wqHit, noContent)
         glTips.refresh(here && !wqHit, noContent)
+        practiceTips?.refresh()
         visible = preedit.visibility == View.VISIBLE ||
             wqTips.visibility == View.VISIBLE ||
-            glTips.visibility == View.VISIBLE
+            glTips.visibility == View.VISIBLE ||
+            practiceTips?.visibility == View.VISIBLE
         syncTouchable()
     }
 
@@ -268,7 +277,8 @@ open class PreeditUi(
      * 整个窗口上半区并进触摸区（rect.top = 0），高度怎么变都盖得住。
      */
     private fun syncTouchable() {
-        val any = wqTips.visibility == View.VISIBLE || glTips.visibility == View.VISIBLE
+        val any = wqTips.visibility == View.VISIBLE || glTips.visibility == View.VISIBLE ||
+            practiceTips?.visibility == View.VISIBLE
         val active = tipsShownHere()
         val before = tipsTouchable
         val me = "owner=" + tipsOwner + " @" + Integer.toHexString(System.identityHashCode(this))

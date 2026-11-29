@@ -196,6 +196,9 @@ class MainFragment : PaddingPreferenceFragment() {
                 addPreference("输入增强", "成对符号自动补全    神经模型候选重排", R.drawable.ic_baseline_spellcheck_24) {
                     findNavController().navigateWithAnim(NavigationRoute.InputEnhance)
                 }
+                addPreference("打字练习", "双拼 / 辅助码打字练习，键盘上方答题条", R.drawable.ic_baseline_tune_24) {
+                    findNavController().navigateWithAnim(NavigationRoute.Practice)
+                }
                 addPreference("主题编辑", "可视化改当前主题的配色、尺寸与字号，改完能导出给别的用户", R.drawable.ic_baseline_color_lens_24) {
                     findNavController().navigateWithAnim(NavigationRoute.ThemeStyle)
                 }

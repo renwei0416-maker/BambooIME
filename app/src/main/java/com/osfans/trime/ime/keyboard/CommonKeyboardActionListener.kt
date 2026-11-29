@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.osfans.trime.R
 import com.osfans.trime.actions.bamboo.BambooActions
+import com.osfans.trime.actions.practice.PracticeGate
 import com.osfans.trime.actions.bamboo.BambooTokens
 import com.osfans.trime.core.KeyModifier
 import com.osfans.trime.core.KeyModifiers
@@ -666,6 +667,12 @@ class CommonKeyboardActionListener {
                     // 苍竹：回退触发码 / AI 模式。刻意放在 processKey 之前——
                     // 这样终结键（`/`、`;`）既不进 rime 的组合，也不会被回放上屏。
                     if (runCatching { BambooActions.handleKey(service, this, keyEventCode, m) }.getOrDefault(false)) {
+                        shouldReleaseKey = true
+                        return@postKeyJob
+                    }
+
+                    // 打字练习：开启时把字母/退格/空格/回车吃掉，不进 rime、不上屏。
+                    if (runCatching { PracticeGate.handleKey(service, keyEventCode, m) }.getOrDefault(false)) {
                         shouldReleaseKey = true
                         return@postKeyJob
                     }

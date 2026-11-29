@@ -293,3 +293,43 @@ Lua 能否用 `Component.Translator(env.engine, "wanxiang", "translator")` + `qu
   Lua 里必须 cache（key = `input + schema + 选项位`），编辑 ≤1/2、生成码 ≤48、纠错候选 ≤5，超时即放弃。
 - 待定 4 项：只 Base 还是含 Pro 辅码；是否 auto；纠错候选是否在注释里打「纠错」标记；是否用触摸坐标。
 
+---
+
+## 13. 「外语学习」提示块展开后按钮点不动（2026-11-28 记为确切 bug）
+
+### 13.1 现象与复现
+
+- 打开「外语学习」，打字出现学习条 → 点一条命中项展开 → 右下角「收起」与左侧「全部上屏」**点击无响应**；
+  折叠态（未展开）一切正常，候选本身能点、能上屏。
+- 已确认：**正式版 3.9.5（`com.bambooime`，versionCode 2026112701）同样复现**，
+  与「双拼练习」模块无关（该模块代码已 `git stash`，未并入，且 debug 与正式版代码同为 `f50995bf`）。
+
+### 13.2 已核对的代码线索
+
+文件：`repo/app/src/main/java/com/osfans/trime/ime/composition/PreeditUi.kt`、
+`repo/app/src/main/java/com/osfans/trime/ime/core/InputView.kt`
+
+1. 触摸区靠静态开关：`PreeditUi.syncTouchable()` 里
+   `any = wqTips.visibility == VISIBLE || glTips.visibility == VISIBLE`，
+   且有 `if (any == tipsTouchable) return` 早退；`InputView.getInputTouchRegion()` 里
+   `if (PreeditUi.tipsTouchable) rect.top = 0` 才把「窗口上半区」并入可触摸区。
+2. 每次翻转都 `TrimeInputMethodService.current?.updateInputViewShown()`，
+   窗口重算期间（≥1 帧）的点击会丢。
+3. 展开后高度由 `glTips` 内容撑高；若 `layoutParams.height` 或 `onMeasure` 有上限，
+   会出现「画出来了但不在 touchable region 内」的区域。
+
+### 13.3 下次修的顺序（先取证再改）
+
+1. 展开态打印 `getInputTouchRegion()` 的实际 rect 与两个按钮的 `getGlobalVisibleRect`，
+   先判断「按钮不在 rect 内」还是「在 rect 内但被吞」；
+2. 若不在 rect 内 → 查 `tipsTouchable` 在折叠→展开时是否真的翻成 true（可能被早退吃掉）；
+3. 若在 rect 内 → 查 `glTips` 内部 `scroller/column` 的裁剪与 `OnTouchListener`；
+4. 备选修法（任选，优先第 1 个）：
+   - 把「收起 / 全部上屏」提到 `PreeditUi.root` 层（独立按钮区），不放在可滚动的 `glTips` 内；
+   - 给这两个按钮加 `OnTouchListener` 直接命中（绕过父级拦截）；
+   - 展开时强制 `updateInputViewShown()` 后再 `post` 一帧刷新 touchable region。
+
+### 13.4 工作量与风险
+
+- 取证 0.5 天，修 0.5–1 天（大概率是 1 或 4）。
+- 风险：`getInputTouchRegion` 改动会影响文曲星、外语学习、OCR 卡片三处触摸区，需一并回归。

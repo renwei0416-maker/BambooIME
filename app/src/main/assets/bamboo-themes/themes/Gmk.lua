@@ -207,6 +207,7 @@ local theme_tbl = theme {
     wanxiang_18key = safe_require("gmk.layouts.37keys_zrm"),    -- Gmk 18 键
     wanxiang_14key = safe_require("gmk.layouts.14keys"),
     wanxiang_pro = safe_require("gmk.layouts.45keys"),   -- 万象拼音PRO 主键盘（普通 45 键，无韵母提示）
+        wanxiang    = safe_require("gmk.layouts.45keys"),    -- 万象拼音 BASE/T9 共用：与 26 键同布局
     xiaohe = safe_require("gmk.layouts.45keys_flypy"),   -- 小鹤辅助码提示版（用切换键弹窗里的「鹤」进入）
     wanxiang_english = safe_require("gmk.layouts.english"),
     number           = safe_require("gmk.layouts.number"),

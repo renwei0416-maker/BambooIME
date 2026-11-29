@@ -1864,7 +1864,7 @@ class HandwritingWindow : BoardWindow.BarBoardWindow() {
         resetHandwritingState()
         runCatching {
             if (this::panel.isInitialized) hidePanel()
-            // 用 Key 重载：这样拿到的永远是「当前这套依赖」里缓存的那个键盘窗口
+            // 返回上一层（没有上一层就回键盘）
             windowManager.attachWindow(KeyboardWindow)
         }.onFailure {
             BambooLog.hw.w("life", "leaveToKeyboard failed", it)

@@ -28,6 +28,8 @@ import com.osfans.trime.actions.glossary.GlossaryPrefs
 import com.osfans.trime.actions.handwriting.HandwritingWindow
 import com.osfans.trime.actions.ocr.OcrWindow
 import com.osfans.trime.actions.ocr.ThemeContrast
+import com.osfans.trime.actions.practice.PracticeGate
+import com.osfans.trime.actions.practice.PracticePrefs
 import com.osfans.trime.data.packaging.PackageSchemaList
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.packaging.SchemaPackStore
@@ -93,13 +95,22 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
         return created
     }
 
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** 面板开着时别人改了练习开关，这里跟着重建一次格子状态。 */
+    private val panelPrefWatcher: (String) -> Unit = {
+        if (active) mainHandler.post { runCatching { rebuild() } }
+    }
+
     override fun onAttached() {
         active = true
         rebuild()
+        runCatching { PracticePrefs.addWatcher(panelPrefWatcher) }
     }
 
     override fun onDetached() {
         active = false
+        runCatching { PracticePrefs.removeWatcher(panelPrefWatcher) }
     }
 
     override fun toString(): String = "KeyPanelWindow"
@@ -270,6 +281,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
         baseTab?.let { styleTab(it, currentSchema == SCHEMA_BASE, baseInstalled) }
         proTab?.let { styleTab(it, currentSchema == SCHEMA_PRO, proInstalled) }
 
+        runCatching { PracticePrefs.init(context) }
         box.removeAllViews()
         val current = keyboard()?.currentId.orEmpty()
 
@@ -303,6 +315,14 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                 "num_row",
             ),
                 Cell("ashotball", "截图浮球", if (ShotBallPrefs.enabled) "已开启" else "", "cmd_monitor_screenshot", Kind.ACTION, "shot_ball"),
+                Cell(
+                    "apractice",
+                    "打字练习",
+                    if (PracticePrefs.enabled) "已开启" else "",
+                    "cmd_pencil",
+                    Kind.ACTION,
+                    "practice",
+                ),
             )
 
         // 每行最多 4 个：多了自动换行，绝不挤成 5 个一行
@@ -322,7 +342,8 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
             }
         for (cell in cells) {
             row.addView(
-                cellView(cell, cell.kind == Kind.KEYBOARD && cell.arg == current),
+                cellView(cell, (cell.kind == Kind.KEYBOARD && kbCellActive(cell.arg, current)) ||
+                    (cell.arg == "practice" && PracticePrefs.enabled)),
                 LinearLayout.LayoutParams(0, dp(58), 1f).apply {
                     setMargins(dp(2), dp(2), dp(2), dp(2))
                 },
@@ -434,9 +455,13 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                     toast("当前主题里没有这个键盘")
                     return
                 }
-                leaveToKeyboard()
+                // 点键盘格：先切 id，再把键盘挂上去。
+                // 以前只 switchKeyboard 不 attach —— 面板还在屏幕上时代码「切了」，屏幕却没变。
                 runCatching { KeyboardWindow.instance?.switchKeyboard(target, fromUser = true) }
                     .onFailure { Timber.w(it, "key panel: switchKeyboard failed") }
+                active = false
+                runCatching { windowManager.attachWindow(KeyboardWindow) }
+                    .onFailure { Timber.w(it, "key panel: attach keyboard failed") }
             }
             Kind.ACTION -> {
                 when (item.arg) {
@@ -480,6 +505,11 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                     "glossary" -> {
                         GlossaryPrefs.enabled = !GlossaryPrefs.enabled
                         toast(if (GlossaryPrefs.enabled) "已开启外语学习" else "已关闭外语学习")
+                        rebuild()
+                    }
+                    "practice" -> {
+                        PracticeGate.dispatch(PracticeGate.Action.TOGGLE_ENABLED, context)
+                        toast(if (PracticePrefs.enabled) "打字练习已开启" else "打字练习已关闭")
                         rebuild()
                     }
                     else -> toast("还没接这个入口")
@@ -556,10 +586,22 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
         }
 
     /** 键盘 id → 显示名；认不出就直接显示 id，绝不假装成我们的键盘。 */
+    /**
+     * 键盘格子是否算「当前选中」。
+     *
+     * 26 键在主题里有两种合法 id：`default`（主题默认键盘）与 `wanxiang`
+     * （方案名同名键盘，B+D 之后主方案 `wanxiang` 会解析成这个 id）。
+     * 两者是同一个 45 键布局，打勾时互认，避免「顶栏显示 wanxiang、26 键却没打勾」。
+     */
+    private fun kbCellActive(arg: String, current: String): Boolean =
+        arg == current ||
+            (arg == "default" && current == "wanxiang") ||
+            (arg == "wanxiang" && current == "default")
+
     private fun keyboardLabel(id: String): String =
         when (id) {
             "" -> "未显示键盘"
-            "default" -> "26 键"
+            "default", "wanxiang" -> "26 键"
             "wanxiang_t9" -> "九宫格"
             "wanxiang_18key" -> "18 键"
             "wanxiang_14key" -> "14 键"
@@ -637,8 +679,9 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
 
     private fun leaveToKeyboard() {
         active = false
+        // 返回上一层（没有上一层就回键盘），由 BoardWindowManager 统一处理
         runCatching { windowManager.attachWindow(KeyboardWindow) }
-            .onFailure { Timber.w(it, "key panel: back to keyboard failed") }
+            .onFailure { Timber.w(it, "key panel: back failed") }
     }
 
     private fun dp(v: Int): Int = (v * density).toInt()

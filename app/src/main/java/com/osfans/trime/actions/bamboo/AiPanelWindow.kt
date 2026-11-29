@@ -545,7 +545,7 @@ class AiPanelWindow : BoardWindow.BarBoardWindow() {
     private fun leaveToKeyboard() {
         active = false
         runCatching { windowManager.attachWindow(KeyboardWindow) }
-            .onFailure { Timber.w(it, "ai panel: back to keyboard failed") }
+            .onFailure { Timber.w(it, "ai panel: back failed") }
     }
 
     /**
