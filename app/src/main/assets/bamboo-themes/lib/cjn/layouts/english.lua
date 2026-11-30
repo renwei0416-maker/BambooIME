@@ -5,6 +5,6 @@ local keyboard = merge(safe_require("cjn.layouts.45keys"), keyboard {
   reset_ascii_mode = true,    -- 每次进入都重新按上面的 ascii_mode 设定
 })
 
-safe_require("cjn.keyboard_switch").apply(keyboard, "KeyboardEnglish")
+safe_require("cjn.keyboard_switch").apply_back(keyboard)
 
 return keyboard

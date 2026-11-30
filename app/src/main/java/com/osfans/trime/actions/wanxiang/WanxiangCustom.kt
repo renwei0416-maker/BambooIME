@@ -45,6 +45,12 @@ object WanxiangCustom {
     private const val PRO_CUSTOM = "wanxiang_pro.custom.yaml"
     private const val DEFAULT_CUSTOM = "default.custom.yaml"
 
+    // ---- 方案快照：切换 T9/Base/Pro 时各自恢复「最后一次部署该方案」的 custom 全文 ----
+    private fun snapshotDir(): File =
+        File(appContext.filesDir, "wanxiang-snapshots").apply { mkdirs() }
+
+    private fun snapshotFile(schema: String): File = File(snapshotDir(), "$schema.yaml")
+
     /** 当前该往哪个包写：活动包是 Pro 就写 Pro，否则按 Base。 */
     /** 当前活动包**如果**是我们的 Base/Pro 就返回它，否则 null（分项设置只在这种情况可写）。 */
     fun currentPackage(): String? {
@@ -547,6 +553,7 @@ object WanxiangCustom {
                 renderCustomBlock(algebraNodes(pkgId), pageSize, contextual, ids)
             }
         writeManaged(file, mergeBlock(base, fuzzy, pageSize, contextual, ids))
+        captureSnapshot(pkgId)
         true
     }.getOrElse {
         Timber.w(it, "wanxiang: applySettings failed")
@@ -764,8 +771,62 @@ object WanxiangCustom {
             }.onFailure { Timber.w(it, "wanxiang: write custom of $pkgId failed") }
                 .isSuccess && writeSchemaList(pkgId)
 
-        if (ok) WanxiangPrefs.appliedSignature = WanxiangPrefs.signature()
+        if (ok) {
+            WanxiangPrefs.appliedSignature = WanxiangPrefs.signature()
+            captureSnapshot(pkgId)
+        }
         return ok
+    }
+
+    /** 部署写盘成功后，把该方案当前 custom 全文存成快照（切换时恢复用）。 */
+    private fun captureSnapshot(pkgId: String) {
+        runCatching {
+            val schema = schemaOf(pkgId, WanxiangPrefs.layout)
+            val custom = File(SchemaPackStore.dir(pkgId), customFileOf(pkgId))
+            if (custom.isFile) custom.copyTo(snapshotFile(schema), overwrite = true)
+        }.onFailure { Timber.w(it, "wanxiang: capture snapshot $pkgId failed") }
+    }
+
+    /**
+     * 切到 [schema] 前调用：把该方案「最后一次部署」的 custom 全文原样拷回。
+     *
+     * - 有快照 → 原样覆盖（内容相同则跳过，避免每次切换都备份）；
+     * - 九键从没部署过（没快照）→ 现场生成一份「全拼默认」写盘并顺手存成快照，
+     *   保证九键不会被 Base 留下的双拼 patch 卡死；
+     * - Base/Pro 没快照 → 保持现状（Pro 没快照时 switchSchema 里的 isInstalled 检查已先拦住）。
+     */
+    fun restoreSnapshot(schema: String) {
+        runCatching {
+            val pkg =
+                if (schema == SCHEMA_PRO_26) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
+            val target = File(SchemaPackStore.dir(pkg), customFileOf(pkg))
+            val snap = snapshotFile(schema)
+            when {
+                snap.isFile -> {
+                    val content = snap.readText()
+                    if (target.isFile && target.readText() == content) return@runCatching
+                    backup(target, "switch")
+                    target.writeText(content)
+                }
+                schema == SCHEMA_BASE_T9 -> {
+                    writeManaged(
+                        target,
+                        renderCustomBlock(
+                            nodes = algebraNodes(
+                                pkgId = pkg,
+                                fuzzy = emptySet(),
+                                encode = WanxiangPrefs.ENCODE_QUANPIN,
+                                scheme = WanxiangPrefs.SCHEMES.first(),
+                                aux = WanxiangPrefs.AUX_NONE,
+                                layout = WanxiangPrefs.LAYOUT_26,
+                            ),
+                            pageSize = WanxiangPrefs.pageSize,
+                        ),
+                    )
+                    target.copyTo(snap, overwrite = true)
+                }
+            }
+        }.onFailure { Timber.w(it, "wanxiang: restore snapshot $schema failed") }
     }
 
     /**

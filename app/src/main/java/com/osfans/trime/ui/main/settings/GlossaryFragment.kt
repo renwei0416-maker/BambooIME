@@ -106,7 +106,7 @@ class GlossaryFragment : PaddingPreferenceFragment() {
                             },
                         entries = arrayOf("始终显示候选项", "只显示命中项"),
                         currentIndex = GlossaryPrefs.displayMode,
-                        defaultIndex = GlossaryPrefs.MODE_ALWAYS,
+                        defaultIndex = GlossaryPrefs.MODE_HITS_ONLY,
                         resetters = resetters,
                     ) { idx ->
                         GlossaryPrefs.displayMode = idx

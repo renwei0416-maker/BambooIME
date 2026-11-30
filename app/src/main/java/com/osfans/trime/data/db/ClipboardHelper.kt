@@ -149,6 +149,7 @@ object ClipboardHelper :
         if (favoritesOnly) return false
         return when (tab) {
             ClipboardTab.All -> true
+            ClipboardTab.Favorites -> source == ClipboardSource.All
             ClipboardTab.Image -> source == ClipboardSource.All
             else -> false
         }
@@ -173,6 +174,7 @@ object ClipboardHelper :
                 clbDao.entriesBySource(DatabaseBean.SOURCE_LOCAL)
             tab == ClipboardTab.All && source == ClipboardSource.Remote ->
                 clbDao.entriesBySource(DatabaseBean.SOURCE_REMOTE)
+            tab == ClipboardTab.Favorites && source == ClipboardSource.All -> clbDao.favoriteEntries()
             tab == ClipboardTab.Image && source == ClipboardSource.All -> clbDao.mediaEntries()
             else -> null
         }
@@ -198,6 +200,13 @@ object ClipboardHelper :
         source: ClipboardSource,
         skipPinned: Boolean = true,
     ) {
+        // 收藏页的「清空」= 取消收藏（unpin），条目留在剪贴历史里，不删。
+        if (tab == ClipboardTab.Favorites) {
+            val ids = filteredEntries(tab, favoritesOnly, source).map { it.id }
+            if (ids.isEmpty()) return
+            ids.forEach { clbDao.updatePinned(it, false) }
+            return
+        }
         val ids = filteredEntries(tab, favoritesOnly, source)
             .filter { !skipPinned || !it.pinned }
             .map { it.id }

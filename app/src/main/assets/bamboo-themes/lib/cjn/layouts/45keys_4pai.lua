@@ -167,7 +167,7 @@ local keyboard = keyboard {
         -- /斜杠按键 S.slash模板；上滑输出单引号'；hint灯泡图标；下滑HideSymbols：关掉按键右上角符号与顶部小图标；左滑HintSwitch：开关按键底部hint助记提示；单引号放大1.5倍加粗
         key(merge(S.slash, key { click = "/", label_symbol = { { text = "'", bold = true, scale = 1.5 } }, swipe_up = "'", hint = { { text = "ic@lightbulb-outline" } }, swipe_down = "HideSymbols", swipe_left = "HintSwitch" })),
         -- 模式切换 S.switch模板；单击ModeSwitch；长按弹出切换键盘布局：英文/18键/9键；hint网页图标；下滑IMESwitch切换Rime输入方案
-        key(merge(S.switch, key { click = "ModeSwitch" or "KeyboardEnglish", label_symbol = { { text = "ic@keyboard-settings-outline" } }, popup = KS.popup_for("Keyboard45key4pai"), hint = { { text = "ic@web" } }, swipe_down = "IMESwitch" })),
+        key(merge(S.switch, key { click = "KeyboardEnglish", label_symbol = { { text = "ic@keyboard-settings-outline" } }, long_click = "BambooKeyPanel", hint = { { text = "ic@web" } }, swipe_down = "IMESwitch" })),
         -- 回车键 S.enter模板；label使用enter_labels，根据上下文自动切换图标（搜索/发送/完成）；单击Enter；宽度0.15
         key(merge(S.enter, key { swipe_up = "AI", swipe_right = "ClipboardAI", label = { { text = "enter_labels" } }, click = "Enter", width = 0.15 }))
       }

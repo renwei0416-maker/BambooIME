@@ -78,7 +78,7 @@ object GlossaryPrefs {
     /** 一次只学一门语言；只加载 lang 匹配的词库包。 */
     /** 显示模式，见 [MODE_ALWAYS] / [MODE_HITS_ONLY]。 */
     var displayMode: Int
-        get() = p().getInt("display_mode", MODE_ALWAYS).coerceIn(0, 1)
+        get() = p().getInt("display_mode", MODE_HITS_ONLY).coerceIn(0, 1)
         set(value) = p().edit().putInt("display_mode", value.coerceIn(0, 1)).apply()
 
     var lang: String
@@ -208,6 +208,7 @@ object GlossaryPrefs {
     fun resetToDefault() {
         p().edit()
             .putBoolean("enabled", false)
+            .putInt("display_mode", MODE_HITS_ONLY)
             .putString("lang", LANG_EN)
             .putInt("tips_max", 4)
             .putInt("sense_count", 5)

@@ -279,22 +279,20 @@ open class PreeditUi(
     private fun syncTouchable() {
         val any = wqTips.visibility == View.VISIBLE || glTips.visibility == View.VISIBLE ||
             practiceTips?.visibility == View.VISIBLE
-        val active = tipsShownHere()
+        // 每个实例只维护自己的槽位，互不覆盖；最终值 = 任一实例可见。
+        // 旧实现按「本实例 any」直接覆盖共享布尔：切换可见性的那一帧里，
+        // 一个实例 any=false 会把另一个还 VISIBLE 的实例盖掉——提示块还在、
+        // 触摸区却关了，于是穿透给下面的 App（表现为「块还在，却点不动」）。
+        val myId = System.identityHashCode(this)
+        if (any) visibleHosts.add(myId) else visibleHosts.remove(myId)
+        val should = visibleHosts.isNotEmpty()
         val before = tipsTouchable
-        val me = "owner=" + tipsOwner + " @" + Integer.toHexString(System.identityHashCode(this))
-        // 非活动的那个实例只能把触摸区打开，不能写回 false。
-        // 两个实例各 refresh 一轮就会 true/false 互相覆盖，抖动期间手指按下的那一下
-        // 会被系统判成点到下面的 App（表现为「块还在，却点不动、穿透」）。
-        if (!active && !any) {
-            BambooLog.tips.d("tips", "touchable skip inactive any=false before=" + before + " " + me)
-            return
-        }
-        if (any == tipsTouchable) return
-        tipsTouchable = any
+        if (should == before) return
+        tipsTouchable = should
         BambooLog.tips.d(
             "tips",
-            "touchable active=" + active + " any=" + any + " before=" + before +
-                " after=" + tipsTouchable + " " + me,
+            "touchable owner=" + tipsOwner + " any=" + any + " hosts=" + visibleHosts.size +
+                " before=" + before + " after=" + should,
         )
         runCatching { TrimeInputMethodService.current?.updateInputViewShown() }
     }
@@ -2002,69 +2000,7 @@ open class PreeditUi(
                 isFocusable = false
             }
 
-        private var downRawY = 0f
-        private var downAt = 0L
-        private var moved = false
 
-        /** 抬手兜底命中用的条目下标（-1 = 不在条目上）。 */
-        private var downIndex = -1
-
-        /**
-         * 命中判定：把每一条当成一个普通按钮——
-         * 按下的点落在哪条 View 的 top..bottom 之间，就是哪一条。
-         * 只有「几乎没移动」才算点击，移动超过 12dp 视为滑动，交给 ScrollView。
-         */
-        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawY = ev.rawY
-                    downAt = System.currentTimeMillis()
-                    moved = false
-                    downIndex = hitIndexAt(ev.rawY)
-                    BambooLog.tips.d(
-                        "tips",
-                        "gl down rawY=" + ev.rawY.toInt() + " idx=" + downIndex +
-                            " scrollY=" + scroller.scrollY + " childH=" + column.height +
-                            " viewH=" + scroller.height + " scrollerKids=" + scroller.childCount,
-                    )
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    if (!moved && kotlin.math.abs(ev.rawY - downRawY) > ctx.dp(TAP_SLOP_DP)) {
-                        moved = true
-                        // 诊断：确认拖动事件真的到了、ScrollView 当前的滚动位置是多少
-                        BambooLog.tips.d(
-                            "tips",
-                            "gl move dy=" + (ev.rawY - downRawY).toInt() +
-                                " scrollY=" + scroller.scrollY +
-                                " scrollable=" + scroller.canScrollVertically(1) +
-                                " childH=" + column.height + " viewH=" + scroller.height,
-                        )
-                    }
-                }
-
-            }
-            val handled = super.dispatchTouchEvent(ev)
-            if (ev.actionMasked == MotionEvent.ACTION_UP) {
-                // 诊断抬手：handled=false 说明没有子 View 消费，moved=true 时兜底会被跳过。
-                BambooLog.tips.d(
-                    "tips",
-                    "gl up handled=" + handled + " moved=" + moved +
-                        " dy=" + (ev.rawY - downRawY).toInt() + " idx=" + downIndex +
-                        " scrollY=" + scroller.scrollY,
-                )
-            }
-            // 子 View（按钮、词块）没有消费这次抬手时兜底：按 DOWN 记下的条目展开。
-            if (ev.actionMasked == MotionEvent.ACTION_UP && !handled && !moved) {
-                val quick = System.currentTimeMillis() - downAt < 600L
-                if (quick && downIndex >= 0 && expandedIndex < 0) {
-                    BambooLog.tips.d("tips", "tap fallback idx=" + downIndex)
-                    activate(downIndex)
-                    return true
-                }
-            }
-            return handled
-        }
 
         /**
          * 「全部上屏 / 撤回上屏」两态。
@@ -2169,23 +2105,6 @@ open class PreeditUi(
         private fun resetCommitAll() {
             if (undoLength == 0) return
             setUndo(0)
-        }
-
-        @Suppress("unused")
-
-        /** 屏幕绝对 y → 条目下标（-1 = 不在条目上）。 */
-        private fun hitIndexAt(rawY: Float): Int {
-            val loc = IntArray(2)
-            var index = 0
-            for (n in 0 until column.childCount) {
-                val child = column.getChildAt(n)
-                if (child.tag == null) continue
-                child.getLocationOnScreen(loc)
-                val top = loc[1].toFloat()
-                if (rawY >= top && rawY < top + child.height) return index
-                index++
-            }
-            return -1
         }
 
         private fun activate(idx: Int) {
@@ -2406,6 +2325,9 @@ open class PreeditUi(
         @Volatile
         var tipsTouchable: Boolean = false
             private set
+
+        /** 每个宿主实例一个槽位：本实例的提示块可见就 add、不可见就 remove。 */
+        private val visibleHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
         private const val MIN_SCALE = 0.4f
         private const val MAX_SCALE = 2f

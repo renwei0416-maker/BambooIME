@@ -3,16 +3,17 @@ local S = safe_require("dev.key_style_shared") -- 按键样式
 local keyboard = keyboard {
   name = "数字布局",
   author = "Carlson24(鹤衔春雪)",
-  ascii_mode = false,
+  ascii_mode = true,
+  reset_ascii_mode = true,
   label_transform = "NONE",
   lock = false,
   rows = {
     row {
       keys = {
         key(merge(S.crust, { click = "+", long_click = "%" })),
-        key { click = "7" },
-        key { click = "8" },
-        key { click = "9" },
+        key { click = "1" },
+        key { click = "2" },
+        key { click = "3" },
         key(merge(S.crust, { click = "*", long_click = "×" }))
       }
     },
@@ -28,9 +29,9 @@ local keyboard = keyboard {
     row {
       keys = {
         key(merge(S.crust, { click = "Paren", long_click = "Bracket" })),
-        key { click = "1" },
-        key { click = "2" },
-        key { click = "3" },
+        key { click = "7" },
+        key { click = "8" },
+        key { click = "9" },
         key(merge(S.crust, { click = "BackSpace", key_text_size = 23 }))
       }
     },

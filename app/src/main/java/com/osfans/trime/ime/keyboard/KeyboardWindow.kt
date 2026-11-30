@@ -258,6 +258,14 @@ class KeyboardWindow :
             newSidebarController,
         )
 
+        // 切换键盘会重建 KeyboardView，而 showKeySymbols/showKeyHints 这两个实例字段
+        // 只在 Rime 选项「变化」时才会被改写；新建的 view 必须在这里按当前选项
+        // 重新初始化一次，否则下滑/左滑隐藏的符号、助记会在切键盘或进出面板后重现。
+        view.showKeySymbols =
+            !runCatching { rime.run { getRuntimeOption("_hide_key_symbol") } }.getOrDefault(false)
+        view.showKeyHints =
+            !runCatching { rime.run { getRuntimeOption("_hide_key_hint") } }.getOrDefault(false)
+
         if (currentKeyboard == null) {
             cachedKeyboards[target] = keyboard to view
             keyboard.lastAsciiMode = keyboard.asciiMode
@@ -491,7 +499,7 @@ class KeyboardWindow :
                 }
             }
             // 保存上一个键盘ID，用于来源键盘回退（如果不是返回类操作且不是重新弹出则记录）
-            if (to.isNotEmpty() && to !in setOf(".previous", ".last_lock")) {
+            if (to.isNotEmpty() && to !in setOf(".previous", ".last_lock") && !WanxiangKeyboard.isTransient(currentKeyboardId)) {
                 keyboardSourceMap[target] = currentKeyboardId
                 persistKeyboardSourceMap()
             }

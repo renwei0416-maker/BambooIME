@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 
 <!--
   ~ SPDX-FileCopyrightText: 2015 - 2025 Rime community
@@ -297,6 +297,7 @@
     <string name="clipboard_empty_hint">複製一些文字以開始。</string>
     <string name="clipboard_category_all">全部</string>
     <string name="clipboard_category_favorites">收藏</string>
+    <string name="clipboard_tab_favorites">收藏</string>
     <string name="clipboard_category_local">本地</string>
     <string name="clipboard_category_media">媒體</string>
     <string name="clipboard_category_remote">遠端</string>
@@ -315,6 +316,9 @@
     <string name="delete_all_pinned_items">刪除所有項（含釘選項）</string>
     <string name="add_to_favorites">新增到收藏</string>
     <string name="remove_from_favorites">取消收藏</string>
+    <string name="clipboard_unpin_all">取消全部收藏</string>
+    <string name="clipboard_ask_unpin_all">取消所有收藏標記？條目仍保留在剪貼歷史中。</string>
+    <string name="clipboard_unpin_all_done">已取消收藏</string>
     <string name="view_image">檢視圖片</string>
     <string name="open_link">開啟連結</string>
     <string name="split_words">分詞</string>

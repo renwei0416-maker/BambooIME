@@ -1,24 +1,24 @@
 {
-  "versionName": "3.9.6",
-  "versionCode": 2026112901,
-  "publishedAt": "2026-11-29",
-  "notes": "新增「打字练习」：在输入法里练双拼和辅助码，键盘上方出题、照着打编码、答对自动跳下一题；修复 T9/18/14/26 键切换与功能面板返回的 bug；配套主题包 themes-3.6.3.zip。",
+  "versionName": "3.9.7",
+  "versionCode": 2026113001,
+  "publishedAt": "2026-11-30",
+  "notes": "新增剪贴板「收藏」页签；修复主题数字面板（数字直接上屏、123/456/789 排列）、主键盘单击切英文键盘、外语学习提示块点击命中、隐藏按键符号切键盘后保持、外语学习默认只显示命中项；配套主题包 themes-3.6.4.zip。",
   "apk": {
-    "name": "com.bambooime-3.9.6-arm64-v8a-release.apk",
-    "size": 89145552,
-    "sha256": "cb9fba7b0632adedda6383fc25ada2461d15b235f62ad921ca277c9ce8603121",
+    "name": "com.bambooime-3.9.7-arm64-v8a-release.apk",
+    "size": 89152413,
+    "sha256": "7b1bb66c4a1c6970dec73dcdc73f23745999c34d210ba918e14f085f082669fa",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v3.9.6/com.bambooime-3.9.6-arm64-v8a-release.apk",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v3.9.6/com.bambooime-3.9.6-arm64-v8a-release.apk"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v3.9.7/com.bambooime-3.9.7-arm64-v8a-release.apk",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v3.9.7/com.bambooime-3.9.7-arm64-v8a-release.apk"
     ]
   },
   "themes": {
-    "name": "themes-3.6.3.zip",
-    "size": 14613495,
-    "sha256": "43c3a240c16302484b1e3924bf0579b6e24fd824f8f81a23879d316b4e443195",
+    "name": "themes-3.6.4.zip",
+    "size": 14615389,
+    "sha256": "7864e99cc19edd028a397c48a79f078c45ae5e07b22cb9f13f60b32756d64a6c",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v3.9.6/themes-3.6.3.zip",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v3.9.6/themes-3.6.3.zip"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v3.9.7/themes-3.6.4.zip",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v3.9.7/themes-3.6.4.zip"
     ]
   },
   "nnlm": {

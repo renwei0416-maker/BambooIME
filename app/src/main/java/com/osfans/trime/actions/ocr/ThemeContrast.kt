@@ -43,6 +43,43 @@ object ThemeContrast {
     }
 
     /**
+     * 面板按钮底色的反差兜底。
+     *
+     * 主题的 `key_back_color` 和面板 `back_color` 可能非常接近（低对比度主题），
+     * 按钮方块就「融」进面板里。这里在两者反差不足时，把按钮色朝「更深」或「更亮」
+     * 方向逐级调，直到与面板底色达到 [minRatio] 的对比度；达到后原样返回。
+     *
+     * 方向随面板底色的明暗走：面板偏亮就把按钮调深，面板偏暗就把按钮调亮，
+     * 这样浅色主题和深色主题都能拉开轮廓。
+     */
+    fun distinctFrom(back: Int, candidate: Int, minRatio: Double = 1.25): Int {
+        if (ratio(candidate, back) >= minRatio) return candidate
+        val backLum = luminance(back)
+        val darken = backLum > 0.45
+        var c = candidate
+        repeat(16) {
+            c = if (darken) {
+                Color.rgb(
+                    (Color.red(c) * 0.90).toInt(),
+                    (Color.green(c) * 0.90).toInt(),
+                    (Color.blue(c) * 0.90).toInt(),
+                )
+            } else {
+                Color.rgb(
+                    (Color.red(c) + (255 - Color.red(c)) * 0.10).toInt(),
+                    (Color.green(c) + (255 - Color.green(c)) * 0.10).toInt(),
+                    (Color.blue(c) + (255 - Color.blue(c)) * 0.10).toInt(),
+                )
+            }
+            if (ratio(c, back) >= minRatio) return c
+        }
+        // 极端情况：退回与面板底色反差最大的黑/白
+        val black = 0xFF000000.toInt()
+        val white = 0xFFFFFFFF.toInt()
+        return if (ratio(back, black) >= ratio(back, white)) black else white
+    }
+
+    /**
      * 半透明底色的可读性兜底。
      *
      * 底色带 alpha 时真正的对比度取决于背后是什么（照片、壁纸、App 界面都可能），

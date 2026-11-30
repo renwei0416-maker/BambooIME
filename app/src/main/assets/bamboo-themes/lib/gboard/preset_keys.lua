@@ -84,7 +84,8 @@ KeyboardXiaohe     = { label = "鹤", popup_label = "'ic@bird'", send = "Eisu_to
   Keyboard18key      = { label = "18", popup_label = "18", send = "Eisu_toggle", select = "wanxiang_18key" },          -- 万象 18 键
   Keyboard14key      = { label = "14", popup_label = "14", send = "Eisu_toggle", select = "wanxiang_14key" },          -- 万象 14 键
   Keyboard9key       = { label = "T9", popup_label = "T9", send = "Eisu_toggle", select = "wanxiang_t9" },             -- 万象 9 键
-  KeyboardEnglish    = { label = "英", popup_label = "", send = "Eisu_toggle", select = "wanxiang_english" },        -- 万象英文
+  KeyboardPrevious = { toggle = "ascii_mode", states = { "\u{F830}", "\u{F831}" },  label = "中", send = "Eisu_toggle", select = ".previous" },
+  KeyboardEnglish    = { toggle = "ascii_mode", states = { "\u{F830}", "\u{F831}" },  label = "英", popup_label = "", send = "Eisu_toggle", select = "wanxiang_english" },        -- 万象英文
   KeyboardMain       = { label = "45", popup_label = "45", send = "Eisu_toggle", select = "default" },                       -- 回到主键盘（preset_keyboards.default，Gboard 风格 45 键）
   -- 手写板（BambooIME 1.1.0 起）：label 是弹窗里显示的名字；text 必须留成 "Handwriting"，
   -- App 侧就是靠这个字符串认出"要打开手写板"，而不是当成文字上屏。

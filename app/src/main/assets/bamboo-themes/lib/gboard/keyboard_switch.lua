@@ -53,4 +53,70 @@ function KS.apply(kb, self_name)
   return kb
 end
 
+--- english keyboard: switch key -> previous keyboard, long press -> key panel
+--- rebuild rows/keys so the shared 45keys table is never modified
+function KS.apply_back(kb)
+  if not kb or not kb.rows then
+    return kb
+  end
+  local newRows = {}
+  for i = 1, #kb.rows do
+    local r = kb.rows[i]
+    local newKeys = {}
+    for j = 1, #r.keys do
+      local k = r.keys[j]
+      if k and k.click == "ModeSwitch" then
+        local nk = {}
+        for kk, vv in pairs(k) do
+          if kk ~= "popup" then nk[kk] = vv end
+        end
+        nk.click = "KeyboardPrevious"
+        nk.long_click = "BambooKeyPanel"
+        newKeys[j] = nk
+      else
+        newKeys[j] = k
+      end
+    end
+    local nr = {}
+    for kk, vv in pairs(r) do
+      if kk ~= "keys" then nr[kk] = vv end
+    end
+    nr.keys = newKeys
+    newRows[i] = nr
+  end
+  kb.rows = newRows
+  return kb
+end
+--- 45keys_flypy: 把继承自 45keys_hint 的 KeyboardEnglish 切换键改回 ModeSwitch
+--- (builds new rows/keys, never mutates the shared 45keys_hint table)
+function KS.revert_switch(kb)
+  if not kb or not kb.rows then
+    return kb
+  end
+  local newRows = {}
+  for i = 1, #kb.rows do
+    local r = kb.rows[i]
+    local newKeys = {}
+    for j = 1, #r.keys do
+      local k = r.keys[j]
+      if k and k.click == "KeyboardEnglish" then
+        local nk = {}
+        for kk, vv in pairs(k) do nk[kk] = vv end
+        nk.click = "ModeSwitch"
+        newKeys[j] = nk
+      else
+        newKeys[j] = k
+      end
+    end
+    local nr = {}
+    for kk, vv in pairs(r) do
+      if kk ~= "keys" then nr[kk] = vv end
+    end
+    nr.keys = newKeys
+    newRows[i] = nr
+  end
+  kb.rows = newRows
+  return kb
+end
+
 return KS

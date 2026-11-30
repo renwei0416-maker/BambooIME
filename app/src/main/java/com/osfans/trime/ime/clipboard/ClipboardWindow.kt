@@ -508,13 +508,19 @@ class ClipboardWindow(
     }
 
     private fun showDeleteAllConfirm() {
+        val isFavorites = currentTab == ClipboardTab.Favorites
         val dialog = android.app.AlertDialog.Builder(context)
-            .setTitle(R.string.delete_all)
-            .setMessage(R.string.ask_to_delete_all)
+            .setTitle(if (isFavorites) R.string.clipboard_unpin_all else R.string.delete_all)
+            .setMessage(if (isFavorites) R.string.clipboard_ask_unpin_all else R.string.ask_to_delete_all)
             .setPositiveButton(R.string.ok) { _, _ ->
                 service.lifecycleScope.launch {
                     ClipboardHelper.deleteAllMatching(currentTab, favoritesOnly, sourceFilter, skipPinned = true)
-                    Toast.makeText(context, context.getString(R.string.delete_all_done), Toast.LENGTH_SHORT).show()
+                    Toast
+                        .makeText(
+                            context,
+                            context.getString(if (isFavorites) R.string.clipboard_unpin_all_done else R.string.delete_all_done),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                 }
             }
             .setNegativeButton(R.string.cancel, null)
@@ -669,6 +675,7 @@ class ClipboardWindow(
 /** 旧入口（剪贴板窗口带分类打开）映射到新的内容页签。 */
 private fun ClipboardCategory?.toInitialTab(): ClipboardTab = when (this) {
     ClipboardCategory.Media -> ClipboardTab.Image
+    ClipboardCategory.Favorites -> ClipboardTab.Favorites
     else -> ClipboardTab.All
 }
 

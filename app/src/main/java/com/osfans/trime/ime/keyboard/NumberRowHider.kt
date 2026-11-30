@@ -30,13 +30,25 @@ object NumberRowHider {
         if (rows.size <= 1) return Result(config, 1f)
         if (!isNumericRow(rows.first())) return Result(config, 1f)
         val kept = rows.drop(1)
+        // 按「数字行实际高度」缩总高，而不是按行数比：
+        // 数字行有自定义 height 时，剩余行保持原高、总高只矮掉数字行这一截；
+        // 数字行未定义高度（均分）时，退化为行数比，与原逻辑一致。
+        val definedHeightSum = rows.sumOf { it.height.toDouble() }.toFloat().coerceAtMost(1f)
+        val undefinedCount = rows.count { it.height == 0f }
+        val perUndefinedHeight = if (undefinedCount > 0) {
+            (1f - definedHeightSum) / undefinedCount
+        } else {
+            0f
+        }
+        val removedHeight = rows.first().height.takeIf { it > 0f } ?: perUndefinedHeight
+        val scale = (1f - removedHeight).coerceIn(0.01f, 1f)
         return Result(
             config.copy(
                 rows = kept,
                 // 自动行高原本指向某一行；删掉首行后索引全错位，直接关掉最安全
                 autoHeightIndex = -1,
             ),
-            kept.size.toFloat() / rows.size.toFloat(),
+            scale,
         )
     }
 

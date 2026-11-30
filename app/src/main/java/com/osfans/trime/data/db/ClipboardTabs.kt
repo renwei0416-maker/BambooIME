@@ -16,6 +16,7 @@ import com.osfans.trime.R
  */
 enum class ClipboardTab(@StringRes val titleRes: Int) {
     All(R.string.clipboard_tab_all),
+    Favorites(R.string.clipboard_tab_favorites),
     Text(R.string.clipboard_tab_text),
     Link(R.string.clipboard_tab_link),
     Phone(R.string.clipboard_tab_phone),
@@ -51,6 +52,7 @@ object ClipboardTabFilter {
 
     fun matches(bean: DatabaseBean, tab: ClipboardTab): Boolean {
         if (tab == ClipboardTab.All) return true
+        if (tab == ClipboardTab.Favorites) return bean.pinned
         if (bean.isUriEntry()) return tab == ClipboardTab.Image
         val raw = bean.text
         if (raw.isBlank()) return false
@@ -61,7 +63,6 @@ object ClipboardTabFilter {
             ClipboardTab.Email -> emailPattern.containsMatchIn(raw)
             ClipboardTab.Phone -> phoneOf(raw) != null
             ClipboardTab.Address -> addressPattern.containsMatchIn(raw)
-            else -> true
         }
     }
 

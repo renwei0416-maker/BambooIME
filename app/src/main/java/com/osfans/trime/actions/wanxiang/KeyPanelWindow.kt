@@ -127,7 +127,12 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                 .getOrDefault(fallback)
 
         colorBack = color("back_color", 0xFF202420.toInt())
-        colorKeyBg = color("key_back_color", 0xFF2B302B.toInt())
+        // 按钮底色：主题 key_back_color；低对比度主题下与面板底色太接近，按反差自动调深/调亮
+        colorKeyBg =
+            ThemeContrast.distinctFrom(
+                colorBack,
+                color("key_back_color", 0xFF2B302B.toInt()),
+            )
         colorKeyText =
             ThemeContrast.readableOn(colorKeyBg, color("key_text_color", 0xFFF2F0E8.toInt()))
         colorSub =
@@ -538,6 +543,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
         toast("正在切到 $schema，部署中…")
         runCatching {
             SchemaPackageManager.setActivePackageId(pkg)
+            WanxiangCustom.restoreSnapshot(schema)
             if (!PackageSchemaList.write(pkg, listOf(schema))) {
                 toast("写方案列表失败：检查 Documents 目录是否可写")
                 return

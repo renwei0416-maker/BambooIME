@@ -56,7 +56,7 @@ local keyboard = keyboard {
         key(merge(S.symbol, key { click = "KeyboardNumber", label_symbol = { { text = "ic@calculator-variant" } }, popup = { "BambooSymbol", "Calculator", "ThemeReload", "Deploy" }, has_menu = "Tab", width = 0.15 })),
         key(merge(S.slash, key { click = "/", label_symbol = { { text = "[" } }, swipe_up = "[", hint = { { text = "ic@list-box-outline" } }, swipe_down = "SchemeList", swipe_left = "HideSymbols", width = 0.13 })),
         key(merge(S.space, key { label = { { text = "␣" } }, click = "Space", long_click = "VoiceAi", swipe_down = "LiquidEmoji", key_text_offset_y = 1 })),
-        key(merge(S.switch, key { click = "ModeSwitch", label_symbol = { { text = "]" } }, swipe_up = "]", popup = KS.popup_for("Keyboard9key"), hint = { { text = "ic@web" } }, swipe_down = "IMESwitch", width = 0.13 })),
+        key(merge(S.switch, key { click = "KeyboardEnglish", label_symbol = { { text = "]" } }, swipe_up = "]", long_click = "BambooKeyPanel", hint = { { text = "ic@web" } }, swipe_down = "IMESwitch", width = 0.13 })),
         key(merge(S.enter, key { swipe_up = "AI", swipe_right = "ClipboardAI", label = { { text = "enter_labels" } }, click = "Enter", width = 0.15 }))
       }
     }

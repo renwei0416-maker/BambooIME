@@ -155,5 +155,7 @@ local keyboard = keyboard(merge(safe_require("gboard.layouts.gboard_45keys_hint"
 }))
 
 
-safe_require("gboard.keyboard_switch").apply(keyboard, "KeyboardXiaohe")  -- 切换弹窗排除自身（鹤）
+local KS = safe_require("gboard.keyboard_switch")
+KS.revert_switch(keyboard)  -- 小鹤切换键改回 ModeSwitch（只切中英，不切键盘）
+KS.apply(keyboard, "KeyboardXiaohe")  -- 切换弹窗排除自身（鹤）
 return keyboard -- 输出补丁完成后的布局对象，在NekoCatppuccin.lua的preset_keyboards注册即可切换
