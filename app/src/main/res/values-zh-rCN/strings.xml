@@ -710,6 +710,8 @@
     <string name="voice_recorrect_summary">停顿后复核一次，更准一些；更吃内存、要稍等一下</string>
     <string name="voice_finalize_zh">整句定稿（说完整句再定稿）</string>
     <string name="voice_finalize_zh_summary">只对中文；需要先装 SenseVoice 或 X-ASR</string>
+    <string name="voice_wx_streaming">流式输入</string>
+    <string name="voice_wx_streaming_summary">边说边出字；打开后识别会较慢（边说边解码），关闭则松手后一次出完整结果。</string>
     <string name="multi_model_pack_progress">下载中 %1$d%%</string>
     <string name="multi_model_pack_import_hint">长按可导入或删除</string>
     <string name="multi_model_manage">模型包</string>

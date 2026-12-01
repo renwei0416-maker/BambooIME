@@ -1,21 +1,20 @@
 /*
  * BambooIME — WeChat offline speech client.
  *
- * 一次「按住说话」= 一次会话。会话内部按 **自然停顿分段**：每段攒够语音后整段送进模型
- * 做一次整段解码（reset -> push -> finish），把各段结果按顺序拼起来，松手时只提交一遍
- * 最终文本。这是 CyIME 对非流式模型的做法，也是我们这条链路不再「滚窗 + commit() 硬截断」
- * 之后不再在接缝处吞字的原因。
+ * 一次「按住说话」= 一次会话。微信模型走 **整段流式**：采集块直接连续 `push` 进 native
+ * 的 Stream（不 reset、不切段），native 自己按 PREV/BLK/POST 带前文 commit；松手后补
+ * 200 ms 静音再 `finish()` 一次——20 s 内是整段重解（最准），超了 native 自动退回
+ * 「已定稿块 + 尾部」。其它多模型（MultiModelRecognizer 只支持整段解码）保留按停顿分段。
  *
- * 为什么不用「一边说一边解」的滚窗：我们的模型是 40 层 attention、100 Hz、非流式，
- * 只能靠 PREV/BLK/POST 滑窗 + 找连续两个 blank 硬切；切点落在词中间就必然缺字，
- * 参数调不掉。分段解码把「切」交给停顿（人说话本来就在那里断开），段内完整上下文。
+ * 为什么不再在 Kotlin 层切段：切段会让每段 `reset` 丢掉段间上下文，且每段各自
+ * `finish` 整段重解，长句被切成 8 s 的小段后接缝处就是漏字来源。native 的 Stream 本身
+ * 就是流式设计（带前文 commit + overlap 去重），直接把整段交给它最准。
  *
- * 代价：段内不再实时出字，停顿后才出（Sherpa 是流式模型所以能实时）。可接受。
+ * 代价：微信路径不再「停顿后出字」，整段说完才出（多模型仍按段出字）。可接受。
  *
  * 生命周期（全部在 IO 调度器）：
- *   permission -> load（模型 native 侧缓存）-> record loop（只喂分段器，不碰 native）
- *     -> 每闭合一段：worker 里 reset/push/finish，把该段文字追加进 composing
- *     -> 松手：读净录音缓冲 -> 补 200 ms 静音 -> flush 最后一段 -> 等 worker 排空
+ *   permission -> load（模型 native 侧缓存）-> record loop 连续 push
+ *     -> 松手：读净录音缓冲 -> 补 200 ms 静音 -> finish 整段
  *     -> 撤回 composing 里那份预览 -> VoiceAi.handleFinal 提交唯一一份
  *
  * 下一轮 `join()` 上一轮的 job，两轮永不重叠；`sessionId` 变更则作废旧轮的提交。
@@ -67,7 +66,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 object WxSpeechClient {
 
@@ -115,9 +113,6 @@ object WxSpeechClient {
     /** multi 模式下 [WxAsrInfer] 的句柄不用，用这个哨兵表示「引擎已就绪」。 */
     private const val MULTI_HANDLE = 1L
 
-    /** 单段解码的超时下限；实际取 max(它, 段长 × 3)。 */
-    private const val SEGMENT_TIMEOUT_MIN_MS = 4_000
-
     private val isHolding = AtomicBoolean(false)
 
     /** 每次按住 +1；旧会话的最终文本会被丢弃，不会重复上屏。 */
@@ -159,6 +154,8 @@ object WxSpeechClient {
         val previous = audioJob
         isHolding.set(true)
         lastEmittedText = ""
+        // 新会话开始：作废上一轮可能还在排队的预览。
+        previewGen.incrementAndGet()
 
         audioJob = service.lifecycleScope.launch(Dispatchers.IO) {
             // Never overlap two utterances: the previous one may still be decoding its tail.
@@ -171,6 +168,8 @@ object WxSpeechClient {
     /** Button released: stop reading, the session coroutine drains and finishes. */
     fun stopHoldSession() {
         if (!isHolding.getAndSet(false)) return
+        // 松手即让排队中的预览作废：否则结果提交后，队列里晚到的 setComposingText 会把草稿再写回去。
+        previewGen.incrementAndGet()
         // NOTE: the recorder is *not* stopped here. runSession drains the remaining buffer
         // first (see drainTail); stopping it now would drop the last few hundred ms.
     }
@@ -191,6 +190,9 @@ object WxSpeechClient {
     }
 
     // ------------------------------------------------ 边说边出字（MULTI）
+
+    /** 预览代次：按住/松手都递增，异步写输入框前用它判断这次预览是否已作废。 */
+    private val previewGen = java.util.concurrent.atomic.AtomicInteger(0)
 
     /** 同一时刻最多一个推测解，和正式解抢 native 会崩（CyIME 也是这么收的）。 */
     private val previewBusy = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -216,6 +218,10 @@ object WxSpeechClient {
             return
         }
 
+        // 每轮按住说话都重建解码流（模型缓存复用）：不复位的话 finish() 会把上一句
+        // 一起解出来——上游 voicekey 的 nativeReset 文档就是这么要求的。
+        WxAsrInfer.reset(h)
+
         val record = openRecord(chunkBytes)
         if (record == null) {
             withContext(Dispatchers.Main) { VoiceOverlayUiBridge.onDone?.invoke() }
@@ -223,11 +229,15 @@ object WxSpeechClient {
         }
         audioRecord = record
 
-        val segments = Channel<Segment>(Channel.UNLIMITED)
+        // 微信模型：整段连续喂 native（不 reset、不切段），松手 finish 一次；其它多模型
+        // （MultiModelRecognizer 只支持整段解码）保留按停顿分段。
+        val multi = multiMode()
+        val segments = if (multi) Channel<Segment>(Channel.UNLIMITED) else null
         val parts = ArrayList<String>()
         var segCount = 0
         var segCostMs = 0L
         var accepted = false // 第一段有过文字后用于决定要不要在段间补空格
+        var wholeText = "" // 微信路径：整段识别结果
 
         val pcm = ShortArray(chunkSamples)
         var peak = 0
@@ -239,12 +249,12 @@ object WxSpeechClient {
         val totalBegin = SystemClock.uptimeMillis()
 
         coroutineScope {
-            val worker = launch(Dispatchers.Default) {
+            val worker = if (multi) launch(Dispatchers.Default) {
                 var lastSegmentTail = ""
-                for (seg in segments) {
+                for (seg in segments!!) {
                     if (myId != sessionId.get()) continue
                     val begin = SystemClock.uptimeMillis()
-                    val raw = decodeSegment(h, seg.data)
+                    val raw = MultiModelRecognizer.decode(seg.data)
                     val text = sanitizeSegment(seg, raw, lastSegmentTail) ?: continue
                     lastSegmentTail = text
                     segCostMs += SystemClock.uptimeMillis() - begin
@@ -262,9 +272,33 @@ object WxSpeechClient {
                         runCatching { service.currentInputConnection?.setComposingText("$shown  ···", 1) }
                     }
                 }
-            }
+            } else null
 
-            val segmenter = Segmenter { seg -> runCatching { segments.trySend(seg) } }
+            // 微信路径：采集与解码解耦。采集线程只 read + 入队；native push/partial 全部在
+            // 这个协程里串行执行（lib.rs 的 Handle 无锁，必须单线程）。这样 partial 再慢也
+            // 只影响预览刷新，不会拖慢 record.read 导致 AudioRecord 溢出丢音。
+            val wxQueue = if (!multi) Channel<ShortArray>(Channel.UNLIMITED) else null
+            // 流式预览开关：打开时边说边出字；关闭时只 push，松手后一次出整段结果。
+            val streaming = AppPrefs.defaultInstance().voiceInput.voiceWxStreaming.getValue()
+            // 松手后剩余队列只 push、不再做 partial 预览（预览已无意义，收尾更快）。
+            val previewStopped = java.util.concurrent.atomic.AtomicBoolean(false)
+            val wxWorker = if (!multi) launch(Dispatchers.Default) {
+                var lastPreviewAt = 0L
+                for (data in wxQueue!!) {
+                    WxAsrInfer.push(h, data)
+                    if (streaming && !previewStopped.get()) {
+                        // 预览降频：每 1 秒最多一次。每块（480ms）都做 partial 会吃满 CPU、
+                        // 让队列积压，拖慢松手后的收尾；每秒一次对预览观感几乎无损。
+                        val now = System.currentTimeMillis()
+                        if (now - lastPreviewAt >= 1_000L) {
+                            lastPreviewAt = now
+                            previewWx(service, h, myId)
+                        }
+                    }
+                }
+            } else null
+
+            val segmenter = if (multi) Segmenter { seg -> runCatching { segments!!.trySend(seg) } } else null
 
             try {
                 record.startRecording()
@@ -285,36 +319,81 @@ object WxSpeechClient {
                         startedOverlay = true
                         withContext(Dispatchers.Main) { VoiceOverlayUiBridge.onRecordingStarted?.invoke() }
                     }
-                    withContext(Dispatchers.Main) {
+                    // 波形刷新异步发（不阻塞采集）；丢一帧无所谓。
+                    service.lifecycleScope.launch(Dispatchers.Main) {
                         VoiceOverlayUiBridge.onAmplitude?.invoke((amp / 32767f).coerceIn(0f, 1f))
                     }
 
-                    segmenter.feed(pcm, n)
-                    maybePreview(service, myId, segmenter, parts)
+                    if (multi) {
+                        segmenter!!.feed(pcm, n)
+                        maybePreview(service, myId, segmenter, parts)
+                    } else {
+                        // 微信：只入队，不在这里碰 native（push/partial 交给 wxWorker 串行）。
+                        wxQueue!!.trySend(pcm.copyOf(n))
+                    }
                 }
 
+                // 停止采集：先让解码协程把队列里已收到的音频 push 完，再读净录音缓冲。
+                if (!multi) {
+                    previewStopped.set(true) // 松手后只 push、不再预览
+                    wxQueue!!.close()
+                    wxWorker!!.join()
+                }
                 // 读净录音缓冲：这些是用户真的说出来的音，丢掉就是「结尾缺字」。
-                drainSamples = drainTail(record, pcm, myId, segmenter)
+                drainSamples = if (multi) {
+                    drainTail(record, pcm, myId, segmenter!!)
+                } else {
+                    drainWx(record, pcm, h, myId)
+                }
                 audioMs += (drainSamples * 1000 / SAMPLE_RATE).toInt()
                 capturedSamples += drainSamples
 
-                // 最后一段补齐收尾静音后送出。
-                segmenter.flush(ShortArray(SAMPLE_RATE * TAIL_SILENCE_MS / 1000))
+                if (multi) {
+                    // 最后一段补齐收尾静音后送出。
+                    segmenter!!.flush(ShortArray(SAMPLE_RATE * TAIL_SILENCE_MS / 1000))
+                } else {
+                    // 微信：补 200 ms 静音让最后一帧完整，然后整段 finish 一次。
+                    WxAsrInfer.push(h, ShortArray(SAMPLE_RATE * TAIL_SILENCE_MS / 1000))
+                    val begin = SystemClock.uptimeMillis()
+                    // 不设超时：native 同步解完整段（≤20 s）才返回；超时丢结果会只剩预览残片。
+                    // 上游 voicekey 的 finish() 也是同步调用、不设时限。
+                    wholeText = withContext(Dispatchers.Default) { WxAsrInfer.finish(h) }.trim()
+                    segCostMs += SystemClock.uptimeMillis() - begin
+                    segCount = 1
+                }
             } catch (_: Throwable) {
                 // 录音被拆掉（路由变化 / 权限撤销）：仍然走正常收尾，尽量保住已识别的部分。
-                runCatching { segmenter.flush(ShortArray(SAMPLE_RATE * TAIL_SILENCE_MS / 1000)) }
+                if (multi) {
+                    runCatching { segmenter!!.flush(ShortArray(SAMPLE_RATE * TAIL_SILENCE_MS / 1000)) }
+                } else {
+                    // 先停解码协程，避免 finish 和它并发访问无锁 Handle。
+                    previewStopped.set(true)
+                    runCatching { wxQueue!!.close() }
+                    wxWorker!!.join()
+                    runCatching {
+                        WxAsrInfer.push(h, ShortArray(SAMPLE_RATE * TAIL_SILENCE_MS / 1000))
+                        // 同样不设超时：让 native 解完再返回。
+                        wholeText = withContext(Dispatchers.Default) { WxAsrInfer.finish(h) }.trim()
+                    }
+                }
             } finally {
                 runCatching { record.stop() }
                 runCatching { record.release() }
                 audioRecord = null
+                if (!multi) {
+                    previewStopped.set(true)
+                    runCatching { wxQueue!!.close() }
+                    wxWorker!!.join()
+                }
             }
 
-            segments.close()
-            worker.join()
+            segments?.close()
+            worker?.join()
         }
 
         val current = myId == sessionId.get()
-        val text = punctuateIfNeeded(service, joinParts(parts))
+        val raw = if (multi) joinParts(parts) else wholeText
+        val text = if (multi) punctuateIfNeeded(service, raw) else applyPunctuationPolicy(raw)
         val discard = voicedMs < MIN_SPEECH_MS && text.isEmpty()
 
         withContext(Dispatchers.Main) {
@@ -345,25 +424,21 @@ object WxSpeechClient {
     }
 
     /**
-     * 一段音频一次整段解码：`reset` 清掉上一段的帧缓存，`push` 喂完，`finish` 出整段文字。
-     * 走的是模型原生 `finish()`（`FinalMode::Whole`），段长上限 8 s 远小于 `WHOLE_MAX`，
-     * 不会退化成按块硬切。
+     * 微信路径：把录音缓冲里已录未读的样本直接连续喂给 native（不切段）。
+     * 和 [drainTail] 一样，这些是用户真正说出来的音，丢掉就是「结尾缺字」。
      */
-    private suspend fun decodeSegment(h: Long, seg: ShortArray): String {
-        if (multiMode()) return MultiModelRecognizer.decode(seg)
-        WxAsrInfer.reset(h)
-        val step = SAMPLE_RATE / 2 // 0.5 s
-        var off = 0
-        while (off < seg.size) {
-            val n = min(step, seg.size - off)
-            val chunk = if (n == seg.size) seg else seg.copyOfRange(off, off + n)
-            WxAsrInfer.push(h, chunk)
-            off += n
+    private fun drainWx(record: AudioRecord, buffer: ShortArray, h: Long, myId: Int): Long {
+        if (myId != sessionId.get()) return 0
+        val deadline = SystemClock.uptimeMillis() + DRAIN_MAX_MS
+        val step = min(buffer.size, SAMPLE_RATE / 10) // 100 ms slices so we can stop in time
+        var total = 0L
+        while (SystemClock.uptimeMillis() < deadline) {
+            val n = runCatching { record.read(buffer, 0, step) }.getOrDefault(-1)
+            if (n <= 0) break
+            WxAsrInfer.push(h, buffer.copyOfRange(0, n))
+            total += n
         }
-        val timeout = max(SEGMENT_TIMEOUT_MIN_MS, seg.size * 1000 / SAMPLE_RATE * 3).toLong()
-        return withTimeoutOrNull(timeout) {
-            withContext(Dispatchers.Default) { WxAsrInfer.finish(h) }
-        }.orEmpty().trim()
+        return total
     }
 
     /** 英文段之间补空格；中文（或标点开头）不补。 */
@@ -552,6 +627,27 @@ object WxSpeechClient {
             } finally {
                 previewBusy.set(false)
             }
+        }
+    }
+
+    /**
+     * 微信路径「边说边出字」：每攒够 300ms 新音频读一次引擎的整段草稿 [WxAsrInfer.partial]，
+     * 写进 composing 区做预览。不进回退账本、不改 finish 逻辑；松手仍由 finish() 整段做唯一提交。
+     */
+    private fun previewWx(service: TrimeInputMethodService, h: Long, myId: Int) {
+        if (myId != sessionId.get() || !isHolding.get()) return
+        // fresh() 是距上次 partial() 的新增特征帧数（10ms/帧）：攒够 300ms 再取一次草稿，避免频繁刷新。
+        val fresh = runCatching { WxAsrInfer.fresh(h) }.getOrDefault(0)
+        if (fresh < 30) return
+        val draft = runCatching { WxAsrInfer.partial(h).trim() }.getOrDefault("")
+        val shown = withoutCjkSpaces(draft)
+        if (shown.isEmpty() || shown == lastEmittedText) return
+        val gen = previewGen.get()
+        service.lifecycleScope.launch(Dispatchers.Main) {
+            // 排队期间可能已经松手/开始新一轮：代次变了就不再写草稿，也不记 lastEmittedText。
+            if (myId != sessionId.get() || gen != previewGen.get()) return@launch
+            lastEmittedText = shown
+            runCatching { service.currentInputConnection?.setComposingText("$shown  ···", 1) }
         }
     }
 
@@ -793,6 +889,8 @@ object WxAsrLog {
 
     @Synchronized
     fun append(ctx: Context, line: String) {
+        // 正式包不写日志：与 BambooLog 同一编译期开关（debug=true，release=false）。
+        if (!BuildConfig.BAMBOO_LOG_TO_FILE) return
         runCatching {
             val f = resolveFile(ctx)
             f.parentFile?.mkdirs()

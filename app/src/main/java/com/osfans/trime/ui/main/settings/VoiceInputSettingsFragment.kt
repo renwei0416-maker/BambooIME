@@ -666,6 +666,7 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
             "voice_model_delete",
         ).forEach { key -> cachedScreen?.findPreference<Preference>(key)?.isVisible = sherpa }
         listOf(
+            AppPrefs.VoiceInput.VOICE_WX_STREAMING,
             "wx_pack_download",
             "wx_pack_import",
             "wx_pack_delete",
@@ -678,6 +679,7 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
             AppPrefs.VoiceInput.VOICE_RECORRECT_ZH,
             AppPrefs.VoiceInput.VOICE_RECORRECT_EN,
             AppPrefs.VoiceInput.VOICE_FINALIZE_ZH,
+            AppPrefs.VoiceInput.VOICE_PAUSE_SPACE,
             "mm_pack_paraformer",
         "mm_pack_sensevoice",
         "mm_pack_xasr",

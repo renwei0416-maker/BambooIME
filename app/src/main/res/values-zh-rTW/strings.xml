@@ -153,6 +153,8 @@
     <string name="profile_and_synchronization">配置與同步</string>
     <string name="virtual_keyboard">虛擬鍵盤</string>
     <string name="voice_input">語音輸入</string>
+    <string name="voice_wx_streaming">串流輸入</string>
+    <string name="voice_wx_streaming_summary">邊說邊出字；開啟後辨識會較慢（邊說邊解碼），關閉則放開後一次出完整結果。</string>
     <string name="input_statistics">輸入統計</string>
     <string name="input_statistics_summary">在本機記錄鍵盤與語音輸入統計，不連網、不上傳</string>
     <string name="stats_keyboard_category">鍵盤輸入</string>

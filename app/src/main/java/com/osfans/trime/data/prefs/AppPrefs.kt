@@ -203,6 +203,7 @@ class AppPrefs(
             const val VOICE_RECORRECT_ZH = "voice_recorrect_zh"
             const val VOICE_RECORRECT_EN = "voice_recorrect_en"
             const val VOICE_FINALIZE_ZH = "voice_finalize_zh"
+            const val VOICE_WX_STREAMING = "voice_wx_streaming"
         }
 
         enum class VoiceAnimationStyle(override val stringRes: Int) : PreferenceDelegateEnum {
@@ -343,6 +344,14 @@ class AppPrefs(
             VOICE_FINALIZE_ZH,
             false,
             R.string.voice_finalize_zh_summary,
+        )
+
+        /** 微信流式预览：打开时边说边出字；关闭时只在松手后一次出整段结果。 */
+        val voiceWxStreaming = switch(
+            R.string.voice_wx_streaming,
+            VOICE_WX_STREAMING,
+            true,
+            R.string.voice_wx_streaming_summary,
         )
 
     }

@@ -63,6 +63,7 @@ object WxAsrInfer {
     }
 
     /** Loads the model; returns 0 when it failed (see [error]). */
+    @Synchronized
     fun load(dir: File): Long {
         if (!ensureLoaded()) return 0L
         return try {
@@ -80,6 +81,7 @@ object WxAsrInfer {
      * `Stream` keeps the feature cache, the committed-block cursor and the stabilizer, so
      * reusing it would make the next `finish()` decode the previous sentence again.
      */
+    @Synchronized
     fun reset(handle: Long) {
         if (handle == 0L) return
         try {
@@ -90,6 +92,7 @@ object WxAsrInfer {
     }
 
     /** Applies decode tuning; pass 0 frames / -1 policy to keep the defaults. */
+    @Synchronized
     fun config(handle: Long, wholeMaxFrames: Int, policy: Int) {
         if (handle == 0L) return
         try {
@@ -99,19 +102,24 @@ object WxAsrInfer {
         }
     }
 
+    @Synchronized
     fun push(handle: Long, pcm: ShortArray) {
         if (handle == 0L || pcm.isEmpty()) return
         nativePush(handle, pcm)
     }
 
+    @Synchronized
     fun fresh(handle: Long): Int = if (handle == 0L) 0 else nativeFresh(handle)
 
+    @Synchronized
     fun partial(handle: Long): String =
         if (handle == 0L) "" else (nativePartial(handle) ?: "")
 
+    @Synchronized
     fun finish(handle: Long): String =
         if (handle == 0L) "" else (nativeFinish(handle) ?: "")
 
+    @Synchronized
     fun release(handle: Long) {
         if (handle == 0L) return
         try {

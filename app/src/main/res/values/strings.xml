@@ -714,6 +714,8 @@
     <string name="voice_recorrect_summary">Re-checks after each pause: a bit more accurate, more memory and a short wait</string>
     <string name="voice_finalize_zh">Finalize the whole sentence</string>
     <string name="voice_finalize_zh_summary">Chinese only; needs SenseVoice or X-ASR installed</string>
+    <string name="voice_wx_streaming">Streaming input</string>
+    <string name="voice_wx_streaming_summary">Show text while speaking; the final result is slower when on (decodes while talking). Off = one complete result after you release.</string>
     <string name="multi_model_pack_progress">下载中 %1$d%%</string>
     <string name="multi_model_pack_import_hint">长按可导入或删除</string>
     <string name="multi_model_manage">Model packages</string>
