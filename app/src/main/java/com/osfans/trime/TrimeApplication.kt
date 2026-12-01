@@ -31,6 +31,7 @@ import com.osfans.trime.actions.bamboo.BambooPrefs
 import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.update.UpdateCenter
 import com.osfans.trime.ime.clipboard.ScreenshotClipboardWatcher
+import com.osfans.trime.link.MultiModelRecognizer
 import com.osfans.trime.link.SherpaSpeechClient
 import com.osfans.trime.link.WxSpeechClient
 import com.osfans.trime.actions.ocr.OcrRecognizer
@@ -191,8 +192,14 @@ class TrimeApplication : Application() {
                 release = {
                     SherpaSpeechClient.releaseEngineForMemoryPressure()
                     WxSpeechClient.releaseEngineForMemoryPressure()
+                    // 「其它多模型」（Paraformer / SenseVoice）的识别会话由本类独立持有，
+                    // 前面两个客户端放不掉它，必须单独释放。
+                    MultiModelRecognizer.release()
                 },
-                loaded = { SherpaSpeechClient.isEngineLoaded() || WxSpeechClient.isEngineLoaded() },
+                loaded = {
+                    SherpaSpeechClient.isEngineLoaded() || WxSpeechClient.isEngineLoaded() ||
+                        MultiModelRecognizer.isLoaded()
+                },
                 pinned = { MemoryPrefs.voicePinned },
             ),
         )

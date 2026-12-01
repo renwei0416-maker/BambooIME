@@ -1438,9 +1438,16 @@ class HandwritingWindow : BoardWindow.BarBoardWindow() {
             return
         }
         if (HandwritingPrefs.showPinyin) HanziPinyin.load(service)
-        if (modelLoaded || HandwritingRecognizer.isReady) {
+        if (HandwritingRecognizer.isReady) {
             modelLoaded = true
             return
+        }
+        // 推理会话可能已被「空闲后释放」或息屏回收，但 modelLoaded 还停在 true。
+        // 只信这个实例缓存的话，这里会直接 return、永远不会再加载，
+        // 表现为释放后进手写板一直提示「手写模型未就绪」。
+        if (modelLoaded) {
+            modelLoaded = false
+            BambooLog.hw.d("model", "session released elsewhere; reload")
         }
         val version = HandwritingPrefs.activeVersion
         service.lifecycleScope.launch {

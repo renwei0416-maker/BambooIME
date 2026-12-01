@@ -57,6 +57,9 @@ object MultiModelRecognizer {
 
     fun isReady(context: Context): Boolean = currentSpec(context) != null
 
+    /** 推理会话是否已经建好（释放后为 false；与 [isReady] 的「模型是否装好」区分）。 */
+    fun isLoaded(): Boolean = recognizer != null || punctuator != null
+
     /**
      * 确保识别器就绪；模型包没装或加载失败返回 false。
      * 换模型（设置里改了主模型）时会自动重建。

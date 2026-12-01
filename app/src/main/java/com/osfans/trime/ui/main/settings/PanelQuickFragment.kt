@@ -69,7 +69,7 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
             )
         }
 
-        screen.addBambooCategory("面板", "长按「切换键盘」那个键弹什么") {}
+        screen.addBambooCategory("面板", "长按「切换键」弹什么；主题显式绑定长按时以主题为准") {}
         screen.addPreference(
             BambooSwitch(context).apply {
                 key = "panel_long_press"
@@ -77,9 +77,10 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
                 isChecked = WanxiangPrefs.panelOnLongPress
                 summary =
                     if (WanxiangPrefs.panelOnLongPress) {
-                        "开（默认）＝长按中英键弹「键盘与方案」；单击仍是切中英"
+                        "开＝长按中英键弹「键盘与方案」，单击仍切中英；" +
+                            "四排七键 / 辅助码提示 / 小鹤 已固定长按开面板，不受此开关影响"
                     } else {
-                        "关＝长按还弹主题自带的那排键盘"
+                        "关＝长按弹主题自带的那排键盘；四排七键 / 辅助码提示 / 小鹤 仍固定开面板"
                     }
                 isIconSpaceReserved = false
                 setOnPreferenceChangeListener { _, newValue ->
