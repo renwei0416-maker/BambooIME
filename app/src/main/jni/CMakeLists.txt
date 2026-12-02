@@ -35,9 +35,8 @@ option(WITH_GTEST "Use googletest" OFF)
 option(WITH_UNWIND "Enable libunwind support" OFF)
 # Force-disable unwind for NDK r29 compatibility.
 set(WITH_UNWIND none CACHE STRING "" FORCE)
-add_subdirectory(librime/deps/glog)
-target_compile_options(
-  glog_internal PRIVATE "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=.")
+# librime 1.18.0 起内置 deps/spdlog 子模块并由 librime 自己的 CMakeLists 引入，
+# 不再单独 add_subdirectory(librime/deps/glog)。
 
 # enable compress for leveldb
 option(SNAPPY_BUILD_TESTS "" OFF)
