@@ -4,17 +4,23 @@
   "publishedAt": "2026-12-02",
   "notes": "预编辑游标改 UTF-16（中文/扩展汉字/emoji 边缘更准）；键盘底部边距适配手势导航栏；输入引擎升级 librime 1.18 + spdlog。配套主题包 themes-3.6.4.zip。",
   "apk": {
-    "version": 2026120201,
-    "versionName": "4.0.0",
-    "url": "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.0/com.bambooime-4.0.0-arm64-v8a-release.apk",
+    "name": "com.bambooime-4.0.0-arm64-v8a-release.apk",
+    "size": 89186117,
     "sha256": "33545df2e41a13f62657437a4f64eeaa4b42502a3b714082064664f301deac6c",
-    "bytes": 89186117
+    "urls": [
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.0/com.bambooime-4.0.0-arm64-v8a-release.apk",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.0/com.bambooime-4.0.0-arm64-v8a-release.apk"
+    ]
   },
   "themes": {
     "version": "3.6.4",
-    "url": "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.0/themes-3.6.4.zip",
+    "name": "themes-3.6.4.zip",
+    "size": 14615389,
     "sha256": "7864e99cc19edd028a397c48a79f078c45ae5e07b22cb9f13f60b32756d64a6c",
-    "bytes": 14615389
+    "urls": [
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.0/themes-3.6.4.zip",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.0/themes-3.6.4.zip"
+    ]
   },
   "nnlm": {
     "name": "nnlm.bin",
