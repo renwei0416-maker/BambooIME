@@ -1,0 +1,11 @@
+{
+    "uniqueId": "fmtlib/fmt",
+    "artifactVersion": "11.0.2",
+    "description": "A modern formatting library for C++.",
+    "name": "fmtlib/fmt",
+    "website": "https://github.com/fmtlib/fmt",
+    "tag": "native",
+    "licenses": [
+        "MIT"
+    ]
+}

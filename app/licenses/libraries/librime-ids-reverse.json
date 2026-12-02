@@ -1,0 +1,11 @@
+{
+    "uniqueId": "Carlson24/librime-ids-reverse",
+    "artifactVersion": "1.0.0",
+    "description": "Ideographic Description Sequence reverse lookup for librime.",
+    "name": "Carlson24/librime-ids-reverse",
+    "website": "https://github.com/Carlson24/librime-ids-reverse",
+    "tag": "native",
+    "licenses": [
+        "GPL-3.0"
+    ]
+}

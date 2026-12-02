@@ -1,0 +1,11 @@
+{
+    "uniqueId": "lotem/librime-octagram",
+    "artifactVersion": "1.0.0",
+    "description": "Octagram language model for librime.",
+    "name": "lotem/librime-octagram",
+    "website": "https://github.com/lotem/librime-octagram",
+    "tag": "native",
+    "licenses": [
+        "GPL-3.0"
+    ]
+}

@@ -1,0 +1,11 @@
+{
+    "uniqueId": "starwing/luautf8",
+    "artifactVersion": "0.1.6",
+    "description": "A UTF-8 module for Lua 5.1/5.2/5.3/5.4.",
+    "name": "starwing/luautf8",
+    "website": "https://github.com/starwing/luautf8",
+    "tag": "native",
+    "licenses": [
+        "MIT"
+    ]
+}

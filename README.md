@@ -747,12 +747,42 @@ Rime 引擎的全部能力都在：多方案（万象、小鹤双拼等）、用
 
 ## 上游与许可
 
-本项目的输入能力来自这三个上游，按 GPL-3.0 发布，与上游一致：
+本项目是 [同文输入法 Trime](https://github.com/osfans/trime) 的衍生分支，宿主分支为
+[灵韵输入法 LyraIME](https://github.com/Carlson24/LyraIME)，输入引擎来自
+[Rime / librime](https://github.com/rime/librime)。以上三者按 GPL-3.0 发布，本项目沿用同一许可。
 
-- [Rime](https://github.com/rime/librime) —— 输入法引擎；
-- [同文输入法 Trime](https://github.com/osfans/trime) —— 键盘界面体系；
-- [灵韵输入法 LyraIME](https://github.com/Carlson24/LyraIME) —— 本项目的宿主分支。
+### 代码与依赖
 
-上面这些之外的功能（回退、AI 发送、手写板、拍照识字、符号面板、符号补全、剪贴板增强、外接键盘、文曲星、外语学习、外观）是本项目自己加的。
+- **输入引擎**：librime 及插件 librime-lua、librime-octagram、librime-calculator、
+  librime-ids-reverse、librime-user-predict（GPL-3.0 等），以及自有插件 bamboo-nnlm；
+- **基础库**：OpenCC（Apache-2.0）、Boost（BSL-1.0）、leveldb / snappy / marisa-trie
+  （BSD / MIT）、yaml-cpp（MIT）、Lua（MIT）、SQLite（公有领域）、spdlog / fmt（MIT）；
+- **推理运行时**：onnxruntime（MIT）、sherpa-onnx（Apache-2.0）；
+- **Android 层**：Kotlin、AndroidX、Material Components、OkHttp（Apache-2.0）。
 
-3.0.0 起内置的万象拼音方案包来自 [amzxyz/rime-wanxiang](https://github.com/amzxyz/rime-wanxiang)（CC-BY-4.0），只做打包与设置写入，不改词库内容；方案包的许可见应用内「万象拼音 → 说明」与发布页。
+各库的完整许可文本见 `app/licenses/libraries/` 与应用内「关于 → 开源软件许可」。
+
+### 模型与数据
+
+- **手写模型** `ochwpro.onnx`：来自 Trime 系手写识别；内置 v1.1 在本项目微调过 100 个常用字，
+  v1.0 为上游原始版（可下载）；
+- **语音识别**：
+  - 微信离线识别来自 [J3n5en/voicekey](https://github.com/J3n5en/voicekey)（经作者同意引入），
+    模型为腾讯资源包，首次使用时从官方 CDN 下载，不随仓库分发；
+  - Sherpa 语音使用 SenseVoice / Paraformer / X-ASR 模型（用于停顿出字、边说边出字与整句校正）；
+- **语法模型**：`bamboo_nnlm.lua` 及配套模型，本项目微调；
+- **文曲星**：唐诗宋词等诗词名句数据；
+- **外语学习**：英语 / 日语词典数据；
+- **打字节题库**：字频数据，本项目整理；
+- **主题字体**：三支字体。
+
+### 万象拼音
+
+3.0.0 起内置的万象拼音方案包来自 [amzxyz/rime-wanxiang](https://github.com/amzxyz/rime-wanxiang)
+（CC-BY-4.0），只做打包与设置写入，不改词库内容；许可见应用内「万象拼音 → 说明」与发布页。
+
+### 本项目新增
+
+上面这些之外的功能（回退、AI 发送、语音发 AI、手写板、拍照识字、截图、符号面板、符号补全、
+剪贴板增强、外接键盘、文曲星、外语学习、打字练习、外观与主题编辑）是本项目自己加的，
+版权归 BambooIME 维护者，按 GPL-3.0-or-later 发布。

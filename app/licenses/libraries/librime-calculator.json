@@ -1,0 +1,11 @@
+{
+    "uniqueId": "Carlson24/librime-calculator",
+    "artifactVersion": "1.0.0",
+    "description": "Calculator plugin for librime.",
+    "name": "Carlson24/librime-calculator",
+    "website": "https://github.com/Carlson24/librime-calculator",
+    "tag": "native",
+    "licenses": [
+        "GPL-3.0"
+    ]
+}

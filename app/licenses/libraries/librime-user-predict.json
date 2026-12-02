@@ -1,0 +1,11 @@
+{
+    "uniqueId": "Carlson24/librime-user-predict",
+    "artifactVersion": "1.0.0",
+    "description": "User dictionary prediction for librime.",
+    "name": "Carlson24/librime-user-predict",
+    "website": "https://github.com/Carlson24/librime-user-predict",
+    "tag": "native",
+    "licenses": [
+        "GPL-3.0"
+    ]
+}

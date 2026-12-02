@@ -1,0 +1,11 @@
+{
+    "uniqueId": "lua/lua",
+    "artifactVersion": "5.5.0",
+    "description": "The Lua programming language.",
+    "name": "lua/lua",
+    "website": "https://www.lua.org/",
+    "tag": "native",
+    "licenses": [
+        "MIT"
+    ]
+}

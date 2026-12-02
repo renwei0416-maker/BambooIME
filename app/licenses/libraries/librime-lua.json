@@ -1,0 +1,11 @@
+{
+    "uniqueId": "hchunhui/librime-lua",
+    "artifactVersion": "1.0.0",
+    "description": "Lua scripting for librime.",
+    "name": "hchunhui/librime-lua",
+    "website": "https://github.com/hchunhui/librime-lua",
+    "tag": "native",
+    "licenses": [
+        "GPL-3.0"
+    ]
+}
