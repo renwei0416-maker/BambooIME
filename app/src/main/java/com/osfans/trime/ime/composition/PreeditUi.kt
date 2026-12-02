@@ -204,19 +204,36 @@ open class PreeditUi(
         return (color and 0x00FFFFFF) or (a shl 24)
     }
 
-    private fun CompositionProto.toSpannedString() = buildSpannedString {
-        if (!preedit.isNullOrEmpty()) {
-            append(preedit)
-            setSpan(ForegroundColorSpan(highlightTextColor), selStart, selEnd, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
-        }
-    }
-
     var visible = false
         private set
 
     fun update(composition: CompositionProto) {
-        val hasPreedit = composition.length > 0
-        preedit.text = composition.toSpannedString()
+        val preeditText = composition.preedit.orEmpty()
+        val hasPreedit = composition.length > 0 && preeditText.isNotEmpty()
+        val selStart = preeditText.alignToCodePointBoundary(composition.selStart)
+        val selEnd = preeditText.alignToCodePointBoundary(composition.selEnd).coerceAtLeast(selStart)
+        val string = buildSpannedString {
+            append(preeditText)
+            if (selEnd > selStart) {
+                setSpan(
+                    ForegroundColorSpan(highlightTextColor),
+                    selStart,
+                    selEnd,
+                    Spanned.SPAN_INCLUSIVE_EXCLUSIVE,
+                )
+            }
+        }
+        val cursorPos = preeditText.alignToCodePointBoundary(composition.cursorPos)
+        val stringWithCursor = if (cursorPos == 0 || cursorPos == string.length) {
+            string
+        } else {
+            // 预编辑和光标拆成两个字符串再拼接：librime 按 UTF-16 码元给偏移，直接拿它切代理对会异常
+            buildSpannedString {
+                append(string, 0, cursorPos)
+                append(string, cursorPos, string.length)
+            }
+        }
+        preedit.text = stringWithCursor
         preedit.visibility = if (hasPreedit) View.VISIBLE else View.GONE
         // 引擎每给一次组合，文曲星都跟着重算一句
         runCatching { WenquxingTips.onComposition(composition.preedit, composition.commitTextPreview) }
@@ -2391,4 +2408,19 @@ open class PreeditUi(
     private const val COLLAPSE_W_DP = 60
         private const val COLLAPSE_H_DP = 26
     }
+}
+
+/**
+ * 把 UTF-16 码元偏移对齐到码点边界。
+ *
+ * 预编辑里可能有扩展平面字符（占两个 UTF-16 码元，即代理对）。librime 给的
+ * length/cursor_pos/sel_start/sel_end 是 UTF-16 码元偏移，如果落在一个代理对的
+ * 中间，`setSpan` 会抛 `IndexOutOfBoundsException`，`subSequence` 也会切出半个字符。
+ * 放到低代理项一侧（向前对齐）即可保证不越界。
+ */
+internal fun CharSequence.alignToCodePointBoundary(offset: Int): Int {
+    if (offset <= 0) return 0
+    val aligned = offset.coerceAtMost(length)
+    if (aligned < 1 || !Character.isHighSurrogate(this[aligned - 1])) return aligned
+    return aligned - 1
 }

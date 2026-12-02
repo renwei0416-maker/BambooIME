@@ -1031,11 +1031,24 @@ class InputView(
         inputBar.view.setPadding(sidePadding, 0, sidePadding, 0)
     }
 
-    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+    /** 最近一次拿到的导航栏底部 inset（px），供 applyBottomPaddingMargin 在未派发 insets 时复用。 */
+    private var lastNavBarBottomInsetPx = 0
+
+    private fun applyBottomPaddingMargin() {
         bottomPaddingSpace.updateLayoutParams<LayoutParams> {
-            bottomMargin = getNavBarBottomInset(insets)
+            bottomMargin = if (isEffectiveFloating) 0 else lastNavBarBottomInsetPx
         }
+    }
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        lastNavBarBottomInsetPx = getNavBarBottomInset(insets)
+        applyBottomPaddingMargin()
         return insets
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyBottomPaddingMargin()
     }
 
     fun startInput(
@@ -1044,6 +1057,12 @@ class InputView(
     ) {
         updateEnterKeyLabel(info)
         broadcaster.onStartInput(info)
+        // 浮动键盘底边距保持 0；非浮动在 onApplyWindowInsets 里按导航栏 inset 处理
+        if (isEffectiveFloating) {
+            bottomPaddingSpace.updateLayoutParams<LayoutParams> {
+                bottomMargin = 0
+            }
+        }
         // 截图界面点「识字」时把图放在交接位里，窗口一回来就直接进识字面板的相册识图，
         // 用户看到的是「截图关掉 → 识字面板已经在了」，不用再点一次「拍」。
         ShotCapture.takePendingOcr()?.let { pending ->

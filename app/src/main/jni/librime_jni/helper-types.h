@@ -3,6 +3,7 @@
 #include <rime_api.h>
 #include <utf8.h>
 
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -72,8 +73,21 @@ class MenuProto {
   std::vector<std::string> selectLabels;
 };
 
-static inline int distance(const char* start, const char* end) {
-  return static_cast<int>(utf8::unchecked::distance(start, end));
+// trime 的预编辑属性（length/cursor_pos/sel_start/sel_end）以 UTF-16 码元计
+// （RimeProto.kt 与 PreeditUi 按下标操作），这里必须和 utf8::distance 的码点数区分开：
+// 二者对 BMP 内字符相等，对扩展平面字符（如 U+26B99）会差 1，直接用码点数会错位。
+static inline int utf16_distance(const char* start, const char* end) {
+  // 不依赖 utf8cpp 的 unchecked::count（不同版本接口不一致），直接按首字节判断码点长度：
+  // 4 字节 UTF-8 = 扩展平面码点（U+10000 以上），在 UTF-16 里占 2 个码元；其余占 1 个。
+  int utf16_length = 0;
+  for (const char* p = start; p < end;) {
+    unsigned char c = static_cast<unsigned char>(*p);
+    int len = (c < 0x80) ? 1 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : 4;
+    if (p + len > end) break;  // 防御：不完整的序列到此为止
+    utf16_length += (len == 4) ? 2 : 1;
+    p += len;
+  }
+  return utf16_length;
 }
 
 class ContextProto {
@@ -92,10 +106,10 @@ class ContextProto {
     if (context->composition.length > 0) {
       auto& c = context->composition;
       auto t = c.preedit;
-      composition.length = distance(t, t + c.length);
-      composition.cursorPos = distance(t, t + c.cursor_pos);
-      composition.selStart = distance(t, t + c.sel_start);
-      composition.selEnd = distance(t, t + c.sel_end);
+      composition.length = utf16_distance(t, t + c.length);
+      composition.cursorPos = utf16_distance(t, t + c.cursor_pos);
+      composition.selStart = utf16_distance(t, t + c.sel_start);
+      composition.selEnd = utf16_distance(t, t + c.sel_end);
       composition.preedit = t;
       if (context->commit_text_preview) {
         composition.commitTextPreview = context->commit_text_preview;

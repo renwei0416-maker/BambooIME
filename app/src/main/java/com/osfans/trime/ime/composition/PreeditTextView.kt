@@ -28,8 +28,9 @@ constructor(
         val y = event.y
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                lastTapOffset = getOffsetForPosition(x, y)
-                val bytes = text.substring(0, lastTapOffset).toByteArray()
+                val textString = text.toString()
+                lastTapOffset = textString.alignToCodePointBoundary(getOffsetForPosition(x, y))
+                val bytes = textString.substring(0, lastTapOffset).toByteArray(Charsets.UTF_8)
                 newCursorPos = bytes.size
                 return true
             }

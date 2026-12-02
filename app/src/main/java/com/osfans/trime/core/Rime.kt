@@ -404,12 +404,22 @@ class Rime :
         handleRimeMessage(8, arrayOf(status))
     }
 
+    /**
+     * 取前 [count] 个 Unicode 码点（字符）。
+     *
+     * 不能用 `take(count)`：Kotlin 的 `take` 按 UTF-16 码元计，扩展平面汉字（如 U+26B99）
+     * 在 Kotlin 里占两个 char，`take(2)` 只会取到它的第一个代理项，形成半个字符。
+     */
+    private fun String.takeCodePoints(count: Int): String =
+        offsetByCodePoints(0, count.coerceAtMost(codePointCount(0, length)))
+            .let { end -> substring(0, end) }
+
     private fun computeAsciiTips(status: StatusProto): String = if (status.isAsciiMode) {
         "En"
     } else if (status.schemaName.isNotEmpty() &&
         !status.schemaName.startsWith('.')
     ) {
-        status.schemaName.take(2)
+        status.schemaName.takeCodePoints(2)
     } else {
         ""
     }
