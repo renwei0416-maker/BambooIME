@@ -7,6 +7,8 @@ package com.osfans.trime.core
 
 import com.osfans.trime.BuildConfig
 import com.osfans.trime.actions.glossary.GlossaryDecorator
+import com.osfans.trime.actions.phrase.PhraseDecorator
+import com.osfans.trime.actions.phrase.PhrasePrefs
 import com.osfans.trime.data.base.DataManager
 import com.osfans.trime.actions.wanxiang.WanxiangCustom
 import com.osfans.trime.actions.wanxiang.WanxiangPrefs
@@ -185,15 +187,36 @@ class Rime :
     }
 
     override suspend fun selectCandidate(idx: Int, global: Boolean): Boolean = withRimeContext {
-        selectRimeCandidate(idx, global).also { emitResponse() }
+        val phraseCount = if (PhraseDecorator.isActive()) PhraseDecorator.injectedCount else 0
+        val phrase = if (idx in 0 until phraseCount) PhraseDecorator.phraseTextAt(idx) else null
+        if (phrase != null) {
+            commitPhrase(phrase, null)
+            true
+        } else {
+            selectRimeCandidate(if (phraseCount > 0) idx - phraseCount else idx, global)
+                .also { emitResponse() }
+        }
     }
 
     override suspend fun highlightCandidate(idx: Int, global: Boolean): Boolean = withRimeContext {
-        highlightRimeCandidate(idx, global).also { emitResponse() }
+        if (PhraseDecorator.isActive() && PhraseDecorator.onHighlightRequested(idx)) {
+            emitResponse()
+            true
+        } else {
+            val phraseCount = if (PhraseDecorator.isActive()) PhraseDecorator.injectedCount else 0
+            highlightRimeCandidate(if (phraseCount > 0) idx - phraseCount else idx, global)
+                .also { emitResponse() }
+        }
     }
 
     override suspend fun deleteCandidate(idx: Int, global: Boolean): Boolean = withRimeContext {
-        deleteRimeCandidate(idx, global).also { emitResponse() }
+        val phraseCount = if (PhraseDecorator.isActive()) PhraseDecorator.injectedCount else 0
+        if (idx in 0 until phraseCount) {
+            true
+        } else {
+            deleteRimeCandidate(if (phraseCount > 0) idx - phraseCount else idx, global)
+                .also { emitResponse() }
+        }
     }
 
     override suspend fun changeCandidatePage(backward: Boolean): Boolean = withRimeContext {
@@ -259,16 +282,24 @@ class Rime :
     }
 
     override suspend fun commitComposition(appendText: String?): Boolean = withRimeContext {
-        val committed = commitRimeComposition()
-        if (committed || !appendText.isNullOrEmpty()) {
-            val commit = getRimeCommit()
-            val text = buildString {
-                append(commit.text.orEmpty())
-                append(appendText.orEmpty())
+        val phraseCount = if (PhraseDecorator.isActive()) PhraseDecorator.injectedCount else 0
+        val highlighted = PhraseDecorator.highlighted()
+        val phrase = if (highlighted in 0 until phraseCount) PhraseDecorator.phraseTextAt(highlighted) else null
+        if (phrase != null) {
+            commitPhrase(phrase, appendText)
+            true
+        } else {
+            val committed = commitRimeComposition()
+            if (committed || !appendText.isNullOrEmpty()) {
+                val commit = getRimeCommit()
+                val text = buildString {
+                    append(commit.text.orEmpty())
+                    append(appendText.orEmpty())
+                }
+                emitResponse { CommitProto(text) }
             }
-            emitResponse { CommitProto(text) }
+            committed
         }
-        committed
     }
 
     override suspend fun clearComposition() = withRimeContext {
@@ -368,8 +399,48 @@ class Rime :
         )
     }
 
+    /**
+     * 自定义短语的按键接管：数字键选候选、空格/回车默认上屏。
+     * 只有「当前候选里插了短语」时才可能返回 true，其余一律透传给 rime。
+     */
+    private fun handlePhraseKey(value: Int): Boolean {
+        if (!PhraseDecorator.isActive()) return false
+        val phraseCount = PhraseDecorator.injectedCount
+        // 数字键 1..9：显示下标 = 数字 - 1
+        if (value in '1'.code..'9'.code) {
+            val display = value - '1'.code
+            val phrase = PhraseDecorator.phraseTextAt(display)
+            if (phrase != null) {
+                commitPhrase(phrase, null)
+                return true
+            }
+            selectRimeCandidate(display - phraseCount, false).also { emitResponse() }
+            return true
+        }
+        // 空格 / 回车：高亮在短语区就上屏短语，否则交给 rime 正常提交
+        if (value == ' '.code || value == 0x0d || value == 0x0a) {
+            val highlighted = PhraseDecorator.highlighted()
+            val phrase = if (highlighted in 0 until phraseCount) PhraseDecorator.phraseTextAt(highlighted) else null
+            if (phrase != null) {
+                commitPhrase(phrase, null)
+                return true
+            }
+        }
+        return false
+    }
+
+    /** 上屏一条自定义短语：清掉组句，再走正常的 commit 消息通道（编辑器那边无感知）。 */
+    private fun commitPhrase(text: String, appendText: String?) {
+        clearRimeComposition()
+        PhraseDecorator.clear()
+        val out = text + appendText.orEmpty()
+        emitResponse { CommitProto(out) }
+    }
+
     private fun processKeyInner(value: Int, modifiers: Int, isVirtual: Boolean): Boolean {
         lastAsciiTipsText = asciiTipsText
+        // 自定义短语：数字键/空格/回车在交给 rime 之前先看是不是在选短语。
+        if (handlePhraseKey(value)) return true
         val handled = processRimeKey(value, modifiers)
         emitResponseFast()
         if (!handled) {
@@ -726,9 +797,17 @@ class Rime :
                         Timber.e(it, "glossary: decorate call failed")
                         message
                     }
-            Timber.d("Handling $decorated")
-            rimeMessageHandlers.forEach { it.invoke(decorated) }
-            messageFlow_.tryEmit(decorated)
+            // 自定义短语：在消息进 UI 之前把命中的短语插到最前面。
+            // 没启用、没命中、不是第一页时原样返回同一个对象，行为与不加这个模块一致。
+            val decoratedPhrase =
+                runCatching { PhraseDecorator.decorate(decorated) }
+                    .getOrElse {
+                        Timber.e(it, "phrase: decorate call failed")
+                        decorated
+                    }
+            Timber.d("Handling $decoratedPhrase")
+            rimeMessageHandlers.forEach { it.invoke(decoratedPhrase) }
+            messageFlow_.tryEmit(decoratedPhrase)
         }
 
         @JvmStatic

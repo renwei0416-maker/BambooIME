@@ -38,7 +38,7 @@ object NnlmModelPack {
     private const val KEY_CONTEXT_CHARS = "context_chars"
     private const val KEY_MODEL_KIND = "model_kind"
 
-    /** 整句候选条数默认值（写进方案 `translator/max_sentences`）。 */
+    /** 打分条数默认值（写进 `nnlm/count`；生成条数 `translator/max_sentences` 固定 6、不读这里）。 */
     const val DEFAULT_MAX_SENTENCES = 6
 
     /** 整句候选阈值默认值，按「十分之一」存：2 = 0.2。 */
@@ -47,10 +47,10 @@ object NnlmModelPack {
     const val DEFAULT_MIN_CHARS = 3
 
     /** 读取上文的档位（字）：0 = 不读。 */
-    val CONTEXT_CHARS = listOf(0, 8, 16, 24)
+    val CONTEXT_CHARS = listOf(0, 8, 16, 24, 30)
 
-    /** 默认读光标前 24 个字。 */
-    const val DEFAULT_CONTEXT_CHARS = 24
+    /** 默认读光标前 30 个字。 */
+    const val DEFAULT_CONTEXT_CHARS = 30
 
     private const val BUFFER = 256 * 1024
 
@@ -324,8 +324,13 @@ object NnlmModelPack {
     }
 
     // ---- 换位门槛（margin，单位 nats）----
+    /** 短句门槛（首条 3 字及以下）：默认 8，保守。 */
     const val DEFAULT_MARGIN = 8
     const val KEY_MARGIN = "nnlm_margin"
+
+    /** 长句门槛（首条 5 字及以上）：默认 3，长句上下文足、模型更可靠。 */
+    const val DEFAULT_MARGIN_LONG = 3
+    const val KEY_MARGIN_LONG = "nnlm_margin_long"
 
     fun margin(context: Context): Int = sp(context).getInt(KEY_MARGIN, DEFAULT_MARGIN).coerceIn(0, 20)
 
@@ -334,6 +339,16 @@ object NnlmModelPack {
         value: Int,
     ) {
         sp(context).edit().putInt(KEY_MARGIN, value.coerceIn(0, 20)).apply()
+    }
+
+    fun marginLong(context: Context): Int =
+        sp(context).getInt(KEY_MARGIN_LONG, DEFAULT_MARGIN_LONG).coerceIn(0, 20)
+
+    fun setMarginLong(
+        context: Context,
+        value: Int,
+    ) {
+        sp(context).edit().putInt(KEY_MARGIN_LONG, value.coerceIn(0, 20)).apply()
     }
 
     private fun sp(context: Context) = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)

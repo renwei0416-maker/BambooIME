@@ -112,10 +112,9 @@ object WanxiangCustom {
     private const val SEC_CANDIDATE = "  # ── 候选窗 ──"
     private const val SEC_IDS = "  # ── IDS 部件反查 ──"
     private const val SEC_NNLM = "  # ── 长句重排（NNLM） ──"
-    private const val NNLM_MAX_SENTENCES = 6
     private const val NNLM_SENTENCE_CUTOFF = 0.2
 
-    /** 开长句重排时一并写入的整句条数与截断阈值；关掉时这两行会被删掉，回到引擎默认的 1 条。 */
+    /** 开长句重排时一并写入的整句截断阈值；条数读设置页的 N（translator/max_sentences）。关掉时这两行会被删掉，回到引擎默认的 1 条。 */
 
     /** 由本对象管理的 patch 子键；其余子键视为用户自定义，规范化时保留。 */
     private val MANAGED_KEYS =
@@ -130,6 +129,7 @@ object WanxiangCustom {
             "nnlm/min_chars",
             "nnlm/count",
             "nnlm/margin",
+            "nnlm/margin_long",
             "filters/+",
             "translator/max_sentences",
             "translator/sentence_cutoff_threshold",
@@ -404,9 +404,11 @@ object WanxiangCustom {
         // `/+` 追加列表必须写成两行（标量会让 librime 报
         // "trying to append string to non scalar" 并中断部署）。
         val insert = listOf("  engine/filters/+:", "    - lua_filter@*bamboo_nnlm")
-        // 生成参数（与 NNLM 无关，但它们决定整句候选的条数，重排要靠它们）
+        // 生成参数（与 NNLM 无关，但它们决定整句候选的条数，重排要靠它们）。
+        // 固定 6：不改引擎生成条数（用户要求不干扰 rime 候选生成）；
+        // nnlm/count 仍读设置页 N（默认 9），实际取 min(6, N)。
         val generation = listOf(
-            "  translator/max_sentences: $NNLM_MAX_SENTENCES",
+            "  translator/max_sentences: 6",
             "  translator/sentence_cutoff_threshold: $NNLM_SENTENCE_CUTOFF",
         )
         // NNLM 自身：N=取样个数、K=门槛、model_kind、debug_log（仅 debug 版）
@@ -414,6 +416,7 @@ object WanxiangCustom {
             "  nnlm/enabled: true",
             "  nnlm/count: ${NnlmModelPack.maxSentences(appContext)}",
             "  nnlm/margin: ${NnlmModelPack.margin(appContext)}",
+            "  nnlm/margin_long: ${NnlmModelPack.marginLong(appContext)}",
             "  nnlm/min_chars: ${NnlmModelPack.minChars(appContext)}",
             "  nnlm/model_kind: ${NnlmModelPack.modelKind(appContext)}",
             "  nnlm/debug_log: ${com.osfans.trime.BuildConfig.DEBUG}",
@@ -441,6 +444,7 @@ object WanxiangCustom {
                 t.startsWith("nnlm/min_chars:") ||
                 t.startsWith("nnlm/count:") ||
                 t.startsWith("nnlm/margin:") ||
+                t.startsWith("nnlm/margin_long:") ||
                 t.startsWith("nnlm/model_kind:") ||
                 t.startsWith("- nnlm_filter@nnlm") ||
                 t.startsWith("# ── ")

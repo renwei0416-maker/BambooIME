@@ -144,10 +144,13 @@ local function build_order(input, env)
    end
 
    local K = cfg_int(env, "nnlm/min_chars", 3)
-   local N = cfg_int(env, "nnlm/count", 6)
+   local N = cfg_int(env, "nnlm/count", 9)
    local kind = cfg_str(env, "nnlm/model_kind", "auto")
    local MARGIN = cfg_int(env, "nnlm/margin", 8)
    if MARGIN < 0 then MARGIN = 0 elseif MARGIN > 20 then MARGIN = 20 end
+   -- 长句门槛：长句上下文更足，模型判断更可靠，门槛比短句低（默认 3 nats）
+   local MARGIN_LONG = cfg_int(env, "nnlm/margin_long", 3)
+   if MARGIN_LONG < 0 then MARGIN_LONG = 0 elseif MARGIN_LONG > 20 then MARGIN_LONG = 20 end
    local ctx = context_text(env)
    if N < 1 then N = 1 end
    if N > total then N = total end
@@ -199,30 +202,39 @@ local function build_order(input, env)
       return cands
    end
 
-   -- 两道护栏：恒定门槛（nnlm/margin，默认 8 nats）决定是否换位；再按候选自带 quality 加权，只有总分超过第一名才换位
-   local WEIGHT = 1.5
+   -- 第二高分只用于日志观测（防抖逻辑已去掉）
+   local second = nil
+   for k = 1, #scores do
+      local v = scores[k]
+      if k ~= best and type(v) == "number" and (not second or v > second) then
+         second = v
+      end
+   end
+
+   -- 唯一护栏：字数自适应门槛决定是否换位，模型主导（rime 质量分只记录，不参与判定）。
    local lead = 0.0
    if type(scores[1]) == "number" and type(best_score) == "number" then
       lead = best_score - scores[1]
    end
-   local need_lead = MARGIN + 0.0
-   local best_idx = idx[best]
-   local q1 = tonumber(cands[1].quality) or 0.0
-   local qb = tonumber(cands[best_idx].quality) or 0.0
-   local gain = (qb - q1) + WEIGHT * lead
+   -- 门槛随字数自适应：短句保守（3 字及以下用 MARGIN），长句放开（5 字及以上用 MARGIN_LONG），4 字取中间
+   local need_lead
+   if l0 <= 3 then
+      need_lead = MARGIN + 0.0
+   elseif l0 >= 5 then
+      need_lead = MARGIN_LONG + 0.0
+   else
+      need_lead = ((MARGIN + MARGIN_LONG) / 2) + 0.0
+   end
    local qs = {}
    for i = 1, total do
       qs[i] = string.format("%.3f", tonumber(cands[i].quality) or 0.0)
    end
-   head = head .. " margin=" .. MARGIN .. " qs=" .. table.concat(qs, ",")
-   head = head .. string.format(" lead=%.3f need=%.3f q1=%.3f qb=%.3f gain=%.3f",
-                                lead, need_lead, q1, qb, gain)
+   head = head .. " margin=" .. MARGIN .. "/" .. MARGIN_LONG
+          " qs=" .. table.concat(qs, ",")
+   head = head .. string.format(" lead=%.3f need=%.3f second=%.3f",
+                                lead, need_lead, second or -999.0)
    if lead < need_lead then
       nlog(head .. " moved=0 (lead<need)")
-      return cands
-   end
-   if gain <= 0 then
-      nlog(head .. " moved=0 (gain<=0)")
       return cands
    end
 

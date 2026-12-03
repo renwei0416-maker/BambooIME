@@ -26,6 +26,7 @@ import com.osfans.trime.ui.main.settings.HandwritingSettingsFragment
 import com.osfans.trime.ui.main.settings.GlossaryFragment
 import com.osfans.trime.ui.main.settings.InputEnhanceFragment
 import com.osfans.trime.ui.main.settings.NnlmSettingsFragment
+import com.osfans.trime.ui.main.settings.PhraseSettingsFragment
 import com.osfans.trime.ui.main.settings.PracticeSettingsFragment
 import com.osfans.trime.ui.main.settings.ThemeStyleFragment
 import com.osfans.trime.ui.main.settings.InputStatsFragment
@@ -114,6 +115,10 @@ sealed class NavigationRoute : Parcelable {
 
     @Serializable
     data object Glossary : NavigationRoute()
+
+    /** 自定义短语：程序目录里的 TSV，命中时排在候选第一位。 */
+    @Serializable
+    data object Phrase : NavigationRoute()
 
     @Serializable
     data object VoiceAi : NavigationRoute()
@@ -261,6 +266,9 @@ data object IdsReverse : NavigationRoute()
             }
             fragment<GlossaryFragment, Glossary> {
                 label = "外语学习"
+            }
+            fragment<PhraseSettingsFragment, Phrase> {
+                label = "自定义短语"
             }
             fragment<PanelQuickFragment, PanelQuick> {
                 label = "其它扩展功能设置"

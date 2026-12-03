@@ -322,7 +322,6 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
                             else -> {
                                 val keyCode = it.value.keyCode
                                 if (keyCode != KeyEvent.KEYCODE_UNKNOWN) {
-                                    // 确认卡片接管时，退格/回车改到卡片里，不发给目标 App
                                     if (OcrCard.isActive && keyCode == KeyEvent.KEYCODE_DEL) {
                                         OcrCard.backspace()
                                         return@msg
@@ -813,7 +812,6 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     fun commitText(text: String) {
         // 任何上屏（空格、回车、点候选、我们自己的键）都要把文曲星提示清掉
         runCatching { com.osfans.trime.actions.wenquxing.WenquxingTips.clear() }
-        // 确认卡片接管时，文本先写进卡片（「上屏」按钮会临时 bypass）
         if (OcrCard.isActive && !OcrCard.bypass) {
             OcrCard.append(text)
             return

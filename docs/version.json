@@ -1,15 +1,15 @@
 {
-  "versionName": "4.0.0",
-  "versionCode": 2026120201,
-  "publishedAt": "2026-12-02",
-  "notes": "预编辑游标改 UTF-16（中文/扩展汉字/emoji 边缘更准）；键盘底部边距适配手势导航栏；输入引擎升级 librime 1.18 + spdlog。配套主题包 themes-3.6.4.zip。",
+  "versionName": "4.0.1",
+  "versionCode": 2026120301,
+  "publishedAt": "2026-12-03",
+  "notes": "新增「自定义短语」：编码命中排候选第一位，零候选也能出，rime 无候选时支持前缀匹配；设置页可添加/修改/删除/导入导出/清除全部，键盘「键盘与方案 → 添加短语」直接拉起表单，对话框跟随键盘主题。长句重排去掉质量否决、更易生效。配套主题包 themes-3.6.4.zip。",
   "apk": {
-    "name": "com.bambooime-4.0.0-arm64-v8a-release.apk",
-    "size": 89186117,
-    "sha256": "33545df2e41a13f62657437a4f64eeaa4b42502a3b714082064664f301deac6c",
+    "name": "com.bambooime-4.0.1-arm64-v8a-release.apk",
+    "size": 89217214,
+    "sha256": "704e0a865ae8895f43d98af1f29f01dbe8dba3436c5f0345b15a745108dd99e1",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.0/com.bambooime-4.0.0-arm64-v8a-release.apk",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.0/com.bambooime-4.0.0-arm64-v8a-release.apk"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.1/com.bambooime-4.0.1-arm64-v8a-release.apk",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.1/com.bambooime-4.0.1-arm64-v8a-release.apk"
     ]
   },
   "themes": {
@@ -18,8 +18,8 @@
     "size": 14615389,
     "sha256": "7864e99cc19edd028a397c48a79f078c45ae5e07b22cb9f13f60b32756d64a6c",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.0/themes-3.6.4.zip",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.0/themes-3.6.4.zip"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.1/themes-3.6.4.zip",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.1/themes-3.6.4.zip"
     ]
   },
   "nnlm": {
@@ -31,5 +31,5 @@
       "https://github.com/renwei0416-maker/BambooIME/releases/download/nnlm-model-2026-11/nnlm.bin"
     ]
   },
-  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.0.0"
+  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.0.1"
 }

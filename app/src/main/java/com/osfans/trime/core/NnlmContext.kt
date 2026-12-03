@@ -24,13 +24,28 @@ object NnlmContext {
 
     private var lastStatus: String? = null
     private var debugInited = false
+    private var debugWarned = false
 
-    /** 只在这个进程第一次调用时把「是否 debug 构建」告诉 native（决定要不要写 nnlm.log）。 */
+    /**
+     * 只在**成功**时置位：native 还没就绪时失败，下一次按键/上屏会再试，直到日志真的打开。
+     *
+     * 早先是先置位再 runCatching，一次失败（例如 App 启动早期 librime 还没加载）
+     * 就让 nnlm.log 整个进程都不生成（见 HANDOFF §7 已知问题）。
+     */
     private fun ensureDebugFlag() {
         if (debugInited) return
-        debugInited = true
-        runCatching { setDebugNative(BuildConfig.DEBUG) }
-            .onFailure { Timber.w(it, "NnlmContext.setDebugNative failed") }
+        runCatching {
+            // native 方法在 librime.so 里、由 rime_jni 加载；App 启动早期对 Rime 类的引用
+            // 可能还没发生，不先加载库会抛 UnsatisfiedLinkError，日志开关就永远打不开。
+            System.loadLibrary("rime_jni")
+            setDebugNative(BuildConfig.DEBUG)
+            debugInited = true
+        }.onFailure {
+            if (!debugWarned) {
+                debugWarned = true
+                Timber.w(it, "NnlmContext.setDebugNative failed (next input retries)")
+            }
+        }
     }
 
     /** 启动时显式打开 native 日志开关（普通打字不经过 set()，否则日志永远不开）。 */

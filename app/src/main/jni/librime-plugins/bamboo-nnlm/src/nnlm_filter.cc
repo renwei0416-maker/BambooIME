@@ -95,6 +95,8 @@ void InitLogPath() {
 }
 
 void NnlmLog(const std::string& line) {
+  // 无论 set_debug 是否成功，都把决策日志并入 rime 的 INFO 日志（便于排查）。
+  LOG(INFO) << "[nnlm] " << line;
   if (!g_debug_log) {
     return;
   }
@@ -282,9 +284,16 @@ extern "C" int bamboo_nnlm_score_many(const char** texts, int n,
       (context && *context) ? std::string(context) : EditorContext();
   const auto t0 = std::chrono::steady_clock::now();
   if (g_debug_log) {
+    std::string joined;
+    for (int i = 0; i < n; ++i) {
+      if (!texts[i]) continue;
+      if (!joined.empty()) joined += "|";
+      joined += texts[i];
+    }
     LOG(INFO) << "[nnlm] score_many n=" << n << " kind=" << want
               << " ctxlen=" << eff_ctx.size()
-              << " ctx=" << TailOf(eff_ctx.c_str(), 8);
+              << " ctx=" << TailOf(eff_ctx.c_str(), 8)
+              << " texts=" << joined;
   }
   std::lock_guard<std::mutex> lock(g_score_mutex);
   if (!g_score_model || g_score_kind != want) {

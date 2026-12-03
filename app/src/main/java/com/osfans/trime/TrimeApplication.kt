@@ -28,6 +28,8 @@ import com.osfans.trime.data.theme.BambooThemeSeed
 import com.osfans.trime.core.NnlmContext
 import com.osfans.trime.data.theme.ColorManager
 import com.osfans.trime.actions.bamboo.BambooPrefs
+import com.osfans.trime.actions.phrase.PhrasePrefs
+import com.osfans.trime.actions.phrase.PhraseStore
 import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.update.UpdateCenter
 import com.osfans.trime.ime.clipboard.ScreenshotClipboardWatcher
@@ -140,9 +142,13 @@ class TrimeApplication : Application() {
             // 出厂主题（Gboard）+ 字体先铺到用户主题目录，必须在首次读取主题之前。
             BambooThemeSeed.ensure(this)
             LuaSeed.ensure(this)
-            // 打开 native 侧 nnlm 日志开关（debug 版才真正写文件）。
-            runCatching { NnlmContext.warmUp() }
             ThemeManager.initNative()
+            // 打开 native 侧 nnlm 日志开关（debug 版才真正写文件）。必须在 native 初始化之后，
+            // 否则 loadLibrary/setDebugNative 会因 native 未就绪而失败并被静默吞掉。
+            runCatching { NnlmContext.warmUp() }
+            // 自定义短语：读开关，并把内置种子文件铺到程序目录（只在文件缺失时铺一次，升级不覆盖）。
+            PhrasePrefs.init(this)
+            runCatching { PhraseStore.ensureSeeded() }
             // 后台静默检查更新：启动 20 秒后跑一次，一天最多一次（UpdateCenter 内部判断）。
             coroutineScope.launch {
                 delay(20_000L)

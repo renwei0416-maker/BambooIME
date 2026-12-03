@@ -90,7 +90,7 @@ class NnlmSettingsFragment : PaddingPreferenceFragment() {
         screen.addPreference(
             slider(
                 key = "nnlm_max_sentences",
-                description = "取样个数 N：只在前 N 个候选里挑；N 越大越慢，但被重排的机会更多",
+                description = "取样个数 N：只在前 N 个候选里挑，N 越大越慢，但被重排的机会更多",
                 unit = " 个",
                 min = 2,
                 max = 15,
@@ -116,11 +116,11 @@ class NnlmSettingsFragment : PaddingPreferenceFragment() {
             ),
         )
 
-        // 换位门槛（领先幅度）
+        // 短句门槛（3 字及以下）
         screen.addPreference(
             slider(
                 key = "nnlm_margin",
-                description = "换位门槛（领先幅度）：模型必须比第一位领先这么多才换位；0＝只要更好就换，20≈不换",
+                description = "短句门槛（3 字及以下）：模型必须比第一位领先这么多才换位；0＝只要更好就换，20≈不换",
                 unit = " nats",
                 min = 0,
                 max = 20,
@@ -130,6 +130,23 @@ class NnlmSettingsFragment : PaddingPreferenceFragment() {
                 resetters = resetters,
             ),
         )
+
+        // 长句门槛（5 字及以上）
+        screen.addPreference(
+            slider(
+                key = "nnlm_margin_long",
+                description = "长句门槛（5 字及以上）：长句上下文更足、模型更可靠，可比短句门槛低一些",
+                unit = " nats",
+                min = 0,
+                max = 20,
+                def = NnlmModelPack.DEFAULT_MARGIN_LONG,
+                current = NnlmModelPack.marginLong(appContext),
+                onChange = { NnlmModelPack.setMarginLong(appContext, it) },
+                resetters = resetters,
+            ),
+        )
+
+        // 防抖滑块已去掉：主护栏是字数自适应的换位门槛（margin/margin_long）
 
         // 模型选择
         row(

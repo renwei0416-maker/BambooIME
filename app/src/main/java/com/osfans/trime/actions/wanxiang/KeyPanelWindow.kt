@@ -27,6 +27,7 @@ import com.osfans.trime.actions.bamboo.AiPanelWindow
 import com.osfans.trime.actions.glossary.GlossaryPrefs
 import com.osfans.trime.actions.handwriting.HandwritingWindow
 import com.osfans.trime.actions.ocr.OcrWindow
+import com.osfans.trime.actions.phrase.PhrasePrefs
 import com.osfans.trime.actions.ocr.ThemeContrast
 import com.osfans.trime.actions.practice.PracticeGate
 import com.osfans.trime.actions.practice.PracticePrefs
@@ -328,6 +329,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                     Kind.ACTION,
                     "practice",
                 ),
+                Cell("aphrase", "添加短语", "", "cmd_plus", Kind.ACTION, "phrase_add"),
             )
 
         // 每行最多 4 个：多了自动换行，绝不挤成 5 个一行
@@ -516,6 +518,17 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                         PracticeGate.dispatch(PracticeGate.Action.TOGGLE_ENABLED, context)
                         toast(if (PracticePrefs.enabled) "打字练习已开启" else "打字练习已关闭")
                         rebuild()
+                    }
+                    "phrase_add" -> {
+                        // 关掉过短语的，点这里顺手打开：用户此刻的意图就是「加一条」
+                        if (!PhrasePrefs.enabled) {
+                            PhrasePrefs.enabled = true
+                            toast("已自动打开自定义短语")
+                        }
+                        // 输入法窗口不能给自己打字，所以用一个透明对话框主题的 Activity，
+                        // 由系统把「我们的键盘」发给它——中文候选、英文、数字都是原生行为。
+                        leaveToKeyboard()
+                        context.startActivity(com.osfans.trime.ui.main.PhraseEditActivity.intent(context, newTask = true))
                     }
                     else -> toast("还没接这个入口")
                 }
