@@ -35,6 +35,12 @@ internal class AsrkbVoiceHoldSessionController(
     fun start() {
         if (startedByController) return
 
+        // 豆包在线语音：打开时它独占语音通道，界面上其它引擎的设置都收起来了。
+        if (useDoubaoEngine()) {
+            startLocalOrAidlSession(DoubaoSpeechClient::startHoldSession)
+            return
+        }
+
         if (useAidl()) {
             startLocalOrAidlSession(AsrkbSpeechClient::startHoldSession)
             return
@@ -62,6 +68,9 @@ internal class AsrkbVoiceHoldSessionController(
 
     private fun useWeChatEngine(): Boolean =
         AppPrefs.defaultInstance().voiceInput.voiceEngine.getValue() == AppPrefs.VoiceInput.VoiceEngine.WECHAT
+
+    private fun useDoubaoEngine(): Boolean =
+        AppPrefs.defaultInstance().voiceInput.doubaoVoiceEnabled.getValue()
 
     /** Delegate dictation to the selected third-party IME's voice subtype. Returns true when handled. */
     private fun delegateToThirdPartyVoice(): Boolean {
@@ -118,7 +127,11 @@ internal class AsrkbVoiceHoldSessionController(
         if (wasStarted) {
             onSessionFinished?.invoke()
         }
-        if (useAidl()) {
+        if (useDoubaoEngine()) {
+            if (DoubaoSpeechClient.isHolding()) {
+                DoubaoSpeechClient.stopHoldSession()
+            }
+        } else if (useAidl()) {
             if (AsrkbSpeechClient.isHolding()) {
                 AsrkbSpeechClient.stopHoldSession()
             }

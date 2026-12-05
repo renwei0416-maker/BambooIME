@@ -92,6 +92,25 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
         if (key == AppPrefs.VoiceInput.VOICE_ENGINE) {
             applyEngineVisibility()
         }
+        if (key == AppPrefs.VoiceInput.DOUBAO_VOICE_ENABLED) {
+            onDoubaoEnabledChanged()
+        }
+    }
+
+    /**
+     * 豆包在线语音是独佔通道：打开时把 AIDL 与其它离线引擎的选择收掉，
+     * 关掉后固定在「内置 Sherpa」，不记忆之前选的引擎。
+     */
+    private fun onDoubaoEnabledChanged() {
+        if (voiceInputPrefs.doubaoVoiceEnabled.getValue()) {
+            if (voiceInputPrefs.asrkbAidlVoiceInputEnabled.getValue()) {
+                voiceInputPrefs.asrkbAidlVoiceInputEnabled.setValue(false)
+            }
+            if (voiceInputPrefs.voiceEngine.getValue() != AppPrefs.VoiceInput.VoiceEngine.SHERPA) {
+                voiceInputPrefs.voiceEngine.setValue(AppPrefs.VoiceInput.VoiceEngine.SHERPA)
+            }
+        }
+        applyEngineVisibility()
     }
 
     private fun updateLocalVoiceEnabled() {
@@ -653,24 +672,47 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
         wxDeletePref?.summary = status
     }
 
+    /**
+     * 页面可见性唯一入口：先把每一项「该不该显示」算进一张表，最后统一写回，
+     * 不再让某个分支只负责隐藏、另一个分支靠记忆去恢复——漏一项就会出现
+     * 「打开豆包收起后，关掉豆包顶部那几行再也回不来」的问题。
+     */
     private fun applyEngineVisibility() {
+        val doubao = voiceInputPrefs.doubaoVoiceEnabled.getValue()
         val engine = voiceInputPrefs.voiceEngine.getValue()
+        val sherpa = engine == AppPrefs.VoiceInput.VoiceEngine.SHERPA
         val wechat = engine == AppPrefs.VoiceInput.VoiceEngine.WECHAT
         val multi = engine == AppPrefs.VoiceInput.VoiceEngine.MULTI
-        val sherpa = !wechat && !multi
+
+        val visibility = linkedMapOf<String, Boolean>()
+
+        // 豆包通道自己的两项
+        visibility[AppPrefs.VoiceInput.DOUBAO_API_KEY] = doubao
+        visibility[AppPrefs.VoiceInput.DOUBAO_RESOURCE_ID] = doubao
+
+        // 与豆包互斥的通用项：豆包开着时收起，关掉立刻恢复
+        listOf(
+            AppPrefs.VoiceInput.ASRKB_AIDL_VOICE_INPUT,
+            AppPrefs.VoiceInput.VOICE_ENGINE,
+            AppPrefs.VoiceInput.PREFERRED_VOICE_INPUT,
+            AppPrefs.VoiceInput.VOICE_ANIMATION_STYLE,
+            AppPrefs.VoiceInput.VOICE_DOWNLOAD_HOST,
+        ).forEach { visibility[it] = !doubao }
+
+        // 各离线引擎专属分组
         listOf(
             AppPrefs.VoiceInput.VOICE_SENSITIVITY,
             AppPrefs.VoiceInput.VOICE_CHUNK_SIZE,
             "voice_model_download",
             "voice_model_import",
             "voice_model_delete",
-        ).forEach { key -> cachedScreen?.findPreference<Preference>(key)?.isVisible = sherpa }
+        ).forEach { visibility[it] = !doubao && sherpa }
         listOf(
             AppPrefs.VoiceInput.VOICE_WX_STREAMING,
             "wx_pack_download",
             "wx_pack_import",
             "wx_pack_delete",
-        ).forEach { key -> cachedScreen?.findPreference<Preference>(key)?.isVisible = wechat }
+        ).forEach { visibility[it] = !doubao && wechat }
         listOf(
             AppPrefs.VoiceInput.MULTI_MODEL_ZH,
             AppPrefs.VoiceInput.MULTI_MODEL_JA,
@@ -681,12 +723,20 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
             AppPrefs.VoiceInput.VOICE_FINALIZE_ZH,
             AppPrefs.VoiceInput.VOICE_PAUSE_SPACE,
             "mm_pack_paraformer",
-        "mm_pack_sensevoice",
-        "mm_pack_xasr",
-        "mm_pack_punct",
-        ).forEach { key -> cachedScreen?.findPreference<Preference>(key)?.isVisible = multi }
-        updateWxEnabled()
-        refreshMmUi()
+            "mm_pack_sensevoice",
+            "mm_pack_xasr",
+            "mm_pack_punct",
+        ).forEach { visibility[it] = !doubao && multi }
+
+        visibility.forEach { (key, visible) ->
+            cachedScreen?.findPreference<Preference>(key)?.isVisible = visible
+        }
+
+        updateLocalVoiceEnabled()
+        if (!doubao) {
+            updateWxEnabled()
+            refreshMmUi()
+        }
     }
 
     private fun updateWxEnabled() {

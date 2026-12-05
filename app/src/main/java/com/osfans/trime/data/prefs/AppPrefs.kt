@@ -195,6 +195,10 @@ class AppPrefs(
             const val VOICE_DOWNLOAD_HOST = "voice_download_host"
             const val VOICE_ENGINE = "voice_engine"
 
+            const val DOUBAO_VOICE_ENABLED = "doubao_voice_enabled"
+            const val DOUBAO_API_KEY = "doubao_api_key"
+            const val DOUBAO_RESOURCE_ID = "doubao_resource_id"
+
             const val MULTI_MODEL_ZH = "multi_model_zh"
             const val MULTI_MODEL_JA = "multi_model_ja"
             const val MULTI_MODEL_EN = "multi_model_en"
@@ -238,6 +242,42 @@ class AppPrefs(
             ASRKB_AIDL_VOICE_INPUT,
             false,
             R.string.asrkb_aidl_voice_input_summary,
+        )
+
+        /**
+         * 豆包（火山引擎）在线语音的资源档位：必须和火山后台开通的服务实例一致，
+         * 否则鉴权直接失败（不是识别变差）。按小时 = 按时长计费，并发 = 按并发路数。
+         */
+        enum class DoubaoResource(
+            override val stringRes: Int,
+            val resourceId: String,
+        ) : PreferenceDelegateEnum {
+            BIGASR_20_DURATION(R.string.doubao_resource_20_duration, "volc.seedasr.sauc.duration"),
+            BIGASR_20_CONCURRENT(R.string.doubao_resource_20_concurrent, "volc.seedasr.sauc.concurrent"),
+            BIGASR_10_DURATION(R.string.doubao_resource_10_duration, "volc.bigasr.sauc.duration"),
+            BIGASR_10_CONCURRENT(R.string.doubao_resource_10_concurrent, "volc.bigasr.sauc.concurrent"),
+        }
+
+        /** 可选的联网引擎：打开后音频发往豆包，用自己填的 API Key。默认关闭。 */
+        val doubaoVoiceEnabled = switch(
+            R.string.doubao_voice,
+            DOUBAO_VOICE_ENABLED,
+            false,
+            R.string.doubao_voice_summary,
+        )
+
+        val doubaoApiKey = editText(
+            R.string.doubao_api_key,
+            DOUBAO_API_KEY,
+            "",
+            message = R.string.doubao_api_key_summary,
+            password = true,
+        )
+
+        val doubaoResourceId = enum(
+            R.string.doubao_resource_id,
+            DOUBAO_RESOURCE_ID,
+            DoubaoResource.BIGASR_20_DURATION,
         )
 
         val voiceAnimationStyle = enum(R.string.voice_animation_style, VOICE_ANIMATION_STYLE, VoiceAnimationStyle.PARTICLE)
