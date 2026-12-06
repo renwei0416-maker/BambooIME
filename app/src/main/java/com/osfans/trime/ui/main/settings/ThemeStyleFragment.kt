@@ -40,6 +40,7 @@ import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.actions.bamboo.BambooTokens
 import com.osfans.trime.ime.keyboard.KeyBehavior
 import com.osfans.trime.data.theme.ThemeResourceResolver
+import com.osfans.trime.data.theme.model.LabelSpecParser
 import com.osfans.trime.data.theme.model.TextKeyboard.TextKey
 import com.osfans.trime.data.theme.model.TextKeyboard
 import com.osfans.trime.data.theme.model.ColorScheme
@@ -1176,6 +1177,10 @@ class ThemeStyleFragment : Fragment() {
             style = style.copy(candidateBorder = it.toInt())
             onChange()
         })
+        content.addView(sliderRow("候选字号", style.fonts.candidate_size, 8f, 28f, 1f, "sp") {
+            style = style.copy(fonts = style.fonts.copy(candidate_size = it))
+            onChange()
+        })
     }
 
     // ---------------------------------------------------------------- 阴影
@@ -1885,6 +1890,17 @@ class ThemeStyleFragment : Fragment() {
             content.addView(hint(info.toString()))
         }
 
+        content.addView(sectionTitle("文字"))
+        content.addView(
+            hint(
+                "「显示文字」只在中文状态生效，「英文态显示」只在英文状态生效；留空 = 继承" +
+                    "（显示按键本身的字符）。写下的文字会原样显示（中文态不再自动转大写），" +
+                    "两者都只改显示，不改触发的按键。",
+            ),
+        )
+        content.addView(keyTextRow("显示文字", path, "label", tk), rowParams())
+        content.addView(keyTextRow("英文态显示", path, "ascii_label", tk), rowParams())
+
         content.addView(sectionTitle("颜色"))
         content.addView(hint("「继承」= 不写这个字段，跟着整套配色走；改成固定值后，整套配色再变它不会跟着变。"))
         for ((label, field) in keyColorFields()) {
@@ -2481,6 +2497,111 @@ class ThemeStyleFragment : Fragment() {
                 .setNegativeButton("取消", null)
                 .show()
         }
+    }
+
+    /**
+     * 显示文字的行编辑器：写 label / ascii_label，留空 = 继承（显示按键原本的字符）。
+     *
+     * 只改显示、不改 click；原字段的分段带样式时保留第一段的样式，只替换文字。
+     */
+    private fun keyTextRow(title: String, path: KeyPath, field: String, tk: TextKey?): View {
+        val raw = draft.rawField(path, field)
+        val rawSegs = raw?.let {
+            runCatching { LabelSpecParser.parseElement(it, field, allowString = true) }.getOrNull()
+        }.orEmpty()
+        val themeSegs = when (field) {
+            "label" -> tk?.label.orEmpty()
+            "ascii_label" -> tk?.asciiLabel.orEmpty()
+            else -> emptyList()
+        }
+        val sourceSegs = if (raw != null) rawSegs else themeSegs
+        // 已经改过就读补丁里的文字，没改过就读这个键当前实际会显示的文字
+        val current = if (raw != null) rawSegs.joinToString("") { it.text } else keyShownText(tk, field, path.keyboard)
+        return fieldRow(
+            title = title,
+            value = current.ifEmpty { "继承" },
+            swatch = null,
+            onRestore = {
+                if (draft.hasField(path, field)) {
+                    pushUndo()
+                    draft.removeField(path, field)
+                    onChange()
+                    renderTab(Tabs.KEY)
+                } else {
+                    toast("已经是继承")
+                }
+            },
+        ) {
+            val input = EditText(requireContext()).apply {
+                setText(current)
+                hint = "留空 = 继承（当前显示「$current」）"
+                setPadding(dp(20), dp(12), dp(20), dp(12))
+            }
+            AlertDialog.Builder(requireContext())
+                .setTitle(title)
+                .setView(input)
+                .setPositiveButton("确定") { _, _ ->
+                    val text = input.text.toString().trim()
+                    // 原样确认继承下来的显示时不必写补丁，免得无意义地覆盖主题
+                    if (raw == null && text == current) {
+                        toast("没有变化")
+                        return@setPositiveButton
+                    }
+                    pushUndo()
+                    if (text.isEmpty()) {
+                        draft.removeField(path, field)
+                    } else {
+                        // 必须写成 JsonObject：TextKeySerializer 解析 label/ascii_label 时
+                        // allowString=false，裸字符串会抛异常并被 ThemeDraft 的 runCatching 吞掉，
+                        // 表现就是「行值变了、预览和真键盘都没变」。
+                        // 原分段带样式时保留第一段的颜色/缩放/粗细/对齐，只替换文字。
+                        val seg = sourceSegs.firstOrNull()
+                        draft.setField(
+                            path, field,
+                            buildJsonObject {
+                                put("text", JsonPrimitive(text))
+                                seg?.color?.let { put("color", JsonPrimitive(it)) }
+                                seg?.scale?.let { put("scale", JsonPrimitive(it)) }
+                                if (seg?.bold == true) put("bold", JsonPrimitive(true))
+                                seg?.align?.let { put("align", JsonPrimitive(it.name.lowercase())) }
+                                seg?.valign?.let { put("valign", JsonPrimitive(it.name.lowercase())) }
+                            },
+                        )
+                    }
+                    onChange()
+                    renderTab(Tabs.KEY)
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+    }
+
+    /**
+     * 该键在对应状态下实际显示的文字，优先级与 Key.getLabelSegments() 对齐：
+     * 主题自带的 label / ascii_label → 英文态先退到 label → preset_keys 的动作标签 → click 本身。
+     * 中文态且键盘声明 label_transform=uppercase 时，动作通道的单字会被转成大写。
+     */
+    private fun keyShownText(tk: TextKey?, field: String, keyboardName: String): String {
+        if (tk == null) return ""
+        val ascii = field == "ascii_label"
+        val own = (if (ascii) tk.asciiLabel else tk.label).joinToString("") { it.text }
+        if (own.isNotEmpty()) return own
+        if (ascii) {
+            // 英文态没有 ascii_label 时会退到中文 label
+            tk.label.joinToString("") { it.text }.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        val click = tk.click.orEmpty().trim()
+        if (click.isEmpty()) return ""
+        val preset = ThemeManager.activeTheme.presetKeys[click]
+        val presetText = (if (ascii) preset?.asciiLabel else preset?.label).orEmpty().joinToString("") { it.text }
+        val text = presetText.ifEmpty { click }
+        // 大写变换只作用于动作标签的单字，layout 层显式写的 label 不经过它
+        if (!ascii && text.length == 1 &&
+            ThemeManager.getKeyboard(keyboardName)?.labelTransform == TextKeyboard.LabelTransform.UPPERCASE
+        ) {
+            return text.uppercase()
+        }
+        return text
     }
 
     /** 按键自带字号的档位滑块：与 sliderRow 同一套排版，拖动结束后把该档所有键一起写成新值。 */

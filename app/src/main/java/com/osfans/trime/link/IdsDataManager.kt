@@ -20,7 +20,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * 部件反查的数据包（`ids_data.bin`，约 26 MB）。
+ * 部件反查的数据包（`ids_data.bin`，约 15.7 MB）。
  *
  * 插件已经在 `librime_jni.so` 里，唯一缺的就是这份 mmap 数据；不随 APK 发，
  * 用户点设置页里的「下载」时才拉，装到 App 私有目录 `filesDir/ids/`。

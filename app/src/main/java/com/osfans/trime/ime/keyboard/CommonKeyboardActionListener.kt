@@ -647,6 +647,7 @@ class CommonKeyboardActionListener {
                         }
                     }
                 }
+                val sidebarVersion = sidebarC?.stateVersion
 
                 val dc = KeyboardWindow.dynamicController
 
@@ -690,11 +691,20 @@ class CommonKeyboardActionListener {
                     dc?.isKeyProcessing = true
 
                     val handled = processKey(value, modifiers)
-                    val lenAfter = getRawInput().length
+                    val rawAfter = getRawInput()
+                    val lenAfter = rawAfter.length
 
                     shouldCancelRepeat = isDel && lenBefore > 0 && lenAfter == 0
 
                     dc?.isKeyProcessing = false
+
+                    // 侧边栏输入控制器：把这次按键之后的真实编码同步过去，避免乐观更新与 rime 状态漂移
+                    if (sidebarC != null && KeyboardWindow.currentKeyboard.isSidebarMode) {
+                        val version = sidebarVersion ?: sidebarC.stateVersion
+                        ContextCompat.getMainExecutor(service).execute {
+                            sidebarC.onRimeInputChanged(rawAfter, version)
+                        }
+                    }
 
                     if (dc != null) {
                         if (isDel) {

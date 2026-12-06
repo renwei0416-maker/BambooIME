@@ -51,6 +51,13 @@ object SoundEffectManager {
 
     private var soundEffectPref by AppPrefs.defaultInstance().keyboard.customSoundEffect
 
+    /** 当前键盘布局绑定的音效主题名（空 = 未绑定，使用用户自选音效）。 */
+    private var layoutSoundTheme = ""
+
+    /** 当前键盘布局是否绑定了有效的音效主题。 */
+    val hasLayoutSoundTheme: Boolean
+        get() = layoutSoundTheme.isNotEmpty()
+
     fun switchEffect(name: String) {
         val effect = getEffect(name)
         if (effect == null) {
@@ -62,7 +69,29 @@ object SoundEffectManager {
         InputFeedbackManager.reloadSoundEffects()
     }
 
+    /**
+     * 应用当前键盘布局绑定的音效主题。
+     * [name] 为空时恢复为用户自选的音效。
+     */
+    fun applyLayoutSoundTheme(name: String) {
+        if (name == layoutSoundTheme) return
+
+        val effect = name.takeIf { it.isNotEmpty() }?.let { getEffect(it) }
+        if (name.isNotEmpty() && effect == null) {
+            Timber.w("Unknown keyboard sound theme '$name', fallback to user preference")
+            layoutSoundTheme = ""
+            activeSoundEffect = getEffect(soundEffectPref)
+            InputFeedbackManager.reloadSoundEffects()
+            return
+        }
+
+        layoutSoundTheme = name
+        activeSoundEffect = effect ?: getEffect(soundEffectPref)
+        InputFeedbackManager.reloadSoundEffects()
+    }
+
     fun init() {
+        if (activeSoundEffect != null) return
         activeSoundEffect = getEffect(soundEffectPref) ?: return
     }
 

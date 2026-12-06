@@ -97,7 +97,12 @@ object IdsPrefs {
         get() = sp.getBoolean("shuangpin_follow", true)
         set(v) { sp.edit().putBoolean("shuangpin_follow", v).apply() }
 
-    /** 关闭「跟随键盘」时手动选的双拼方案：`flypy` / `zrm` / `quanpin`。 */
+    /**
+     * 关闭「跟随键盘」时的输入编码方案：`flypy`（小鹤双拼）/ `zrm`（自然码）/ `quanpin`（全拼）。
+     *
+     * 键名沿用 `shuangpin_scheme`，值也没变；只是上游插件把配置字段换成了 `algebra`，
+     * 由 [IdsAlgebra] 翻译成 Rime 拼写代数规则。
+     */
     var shuangpinScheme: String
         get() = sp.getString("shuangpin_scheme", "flypy").orEmpty().ifBlank { "flypy" }
         set(v) { sp.edit().putString("shuangpin_scheme", v).apply() }
@@ -118,6 +123,112 @@ object IdsPrefs {
 }
 
 /**
+ * `ids_reverse/algebra` 的几套预设。
+ *
+ * 上游插件把原来的 `shuangpin_scheme`（`flypy` / `zrm` / `quanpin` 白名单）换成了 Rime 拼写代数：
+ * 规则方向是「标准拼音 → 输入码」，留空就是全拼。这里的两套规则分别抄自 Rime 官方
+ * `double_pinyin_flypy.schema.yaml` 与 `double_pinyin.schema.yaml` 的 `speller/algebra`，
+ * 与那两套双拼键盘一一对应；「全拼」写成空列表（不输出 `algebra` 字段）。
+ */
+object IdsAlgebra {
+    const val SCHEME_QUANPIN = "quanpin"
+    const val SCHEME_FLYPY = "flypy"
+    const val SCHEME_ZRM = "zrm"
+
+    /** 小鹤双拼。 */
+    val FLYPY: List<String> =
+        listOf(
+            "erase/^xx$/",
+            "derive/^([jqxy])u$/\$1v/",
+            "derive/^([aoe])([ioun])$/\$1\$1\$2/",
+            "xform/^([aoe])(ng)?$/\$1\$1\$2/",
+            "xform/iu$/Q/",
+            "xform/(.)ei$/\$1W/",
+            "xform/uan$/R/",
+            "xform/[uv]e$/T/",
+            "xform/un$/Y/",
+            "xform/^sh/U/",
+            "xform/^ch/I/",
+            "xform/^zh/V/",
+            "xform/uo$/O/",
+            "xform/ie$/P/",
+            "xform/i?ong$/S/",
+            "xform/ing$|uai$/K/",
+            "xform/(.)ai$/\$1D/",
+            "xform/(.)en$/\$1F/",
+            "xform/(.)eng$/\$1G/",
+            "xform/[iu]ang$/L/",
+            "xform/(.)ang$/\$1H/",
+            "xform/ian$/M/",
+            "xform/(.)an$/\$1J/",
+            "xform/(.)ou$/\$1Z/",
+            "xform/[iu]a$/X/",
+            "xform/iao$/N/",
+            "xform/(.)ao$/\$1C/",
+            "xform/ui$/V/",
+            "xform/in$/B/",
+            "xlit/QWRTYUIOPSDFGHJKLZXCVBNM/qwrtyuiopsdfghjklzxcvbnm/",
+        )
+
+    /** 自然码双拼。 */
+    val ZRM: List<String> =
+        listOf(
+            "erase/^xx$/",
+            "derive/^([jqxy])u$/\$1v/",
+            "derive/^([aoe])([ioun])$/\$1\$1\$2/",
+            "xform/^([aoe])(ng)?$/\$1\$1\$2/",
+            "xform/iu$/Q/",
+            "xform/[iu]a$/W/",
+            "xform/[uv]an$/R/",
+            "xform/[uv]e$/T/",
+            "xform/ing$|uai$/Y/",
+            "xform/^sh/U/",
+            "xform/^ch/I/",
+            "xform/^zh/V/",
+            "xform/uo$/O/",
+            "xform/[uv]n$/P/",
+            "xform/i?ong$/S/",
+            "xform/[iu]ang$/D/",
+            "xform/(.)en$/\$1F/",
+            "xform/(.)eng$/\$1G/",
+            "xform/(.)ang$/\$1H/",
+            "xform/ian$/M/",
+            "xform/(.)an$/\$1J/",
+            "xform/iao$/C/",
+            "xform/(.)ao$/\$1K/",
+            "xform/(.)ai$/\$1L/",
+            "xform/(.)ei$/\$1Z/",
+            "xform/ie$/X/",
+            "xform/ui$/V/",
+            "xform/(.)ou$/\$1B/",
+            "xform/in$/N/",
+            "xlit/QWRTYUIOPSDFGHMJCKLZXVBN/qwrtyuiopsdfghmjcklzxvbn/",
+        )
+
+    fun of(scheme: String): List<String> =
+        when (scheme) {
+            SCHEME_FLYPY -> FLYPY
+            SCHEME_ZRM -> ZRM
+            else -> emptyList()
+        }
+
+    fun displayName(scheme: String): String =
+        when (scheme) {
+            SCHEME_FLYPY -> "小鹤双拼"
+            SCHEME_ZRM -> "自然码双拼"
+            else -> "全拼"
+        }
+
+    /** 设置页下拉框里的顺序与显示名。 */
+    val SCHEMES: List<Pair<String, String>> =
+        listOf(
+            SCHEME_QUANPIN to "全拼（code = 拼音）",
+            SCHEME_FLYPY to "小鹤双拼（flypy）",
+            SCHEME_ZRM to "自然码双拼（zrm）",
+        )
+}
+
+/**
  * 要写进方案 `ids_reverse:` 的那一段配置。
  *
  * [dataFile] 是绝对路径 —— 数据装在 App 私有目录，rime 的工作目录不是它，只能写绝对路径。
@@ -127,7 +238,7 @@ data class IdsConfig(
     val searchPrefix: String,
     val hybridPrefix: String,
     val maxResults: Int,
-    val shuangpinScheme: String,
+    val algebra: List<String>,
     val showPinyin: Boolean,
     val showIds: Boolean,
     val showUnicode: Boolean,
@@ -149,7 +260,7 @@ fun idsConfigOrNull(): IdsConfig? {
         searchPrefix = IdsPrefs.searchPrefix,
         hybridPrefix = IdsPrefs.hybridPrefix,
         maxResults = IdsPrefs.maxResults,
-        shuangpinScheme = resolvedShuangpinScheme(),
+        algebra = IdsAlgebra.of(resolvedShuangpinScheme()),
         showPinyin = IdsPrefs.showPinyin,
         showIds = IdsPrefs.showIds,
         showUnicode = IdsPrefs.showUnicode,
@@ -164,7 +275,7 @@ fun idsConfigOrNull(): IdsConfig? {
 }
 
 /**
- * 实际写进配置的双拼方案。
+ * 实际生效的输入编码方案（决定写哪套 `algebra`）。
  *
  * 开了「跟随键盘」就按小鹤双拼（flypy）写 —— 万象包里我们带的双拼键盘就是小鹤；
  * 关掉则用手动选项（flypy / zrm / quanpin）。

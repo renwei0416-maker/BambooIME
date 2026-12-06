@@ -27,6 +27,8 @@ import com.osfans.trime.ui.common.BambooClick
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 import com.osfans.trime.util.addPreference
+import com.osfans.trime.util.isStorageAvailable
+import com.osfans.trime.util.requestExternalStoragePermission
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,11 +46,22 @@ class WanxiangFragment : PaddingPreferenceFragment() {
 
     private val rime = RimeDaemon.createSession(javaClass.name)
 
+    /** 当前挂着的单选/多选对话框；页面销毁时要主动关掉，否则它的回调会在 detach 之后触发。 */
+    private var activeDialog: AlertDialog? = null
+
     override fun onCreatePreferences(
         savedInstanceState: Bundle?,
         rootKey: String?,
     ) {
+        // Rime 没起来（比如没给「所有文件访问权限」）时 WanxiangPrefs 还是未初始化状态，
+        // 这里兜底初始化一次，避免整页直接抛 "WanxiangPrefs.init() 未调用"。
+        WanxiangPrefs.init(requireContext())
         rebuildPreferencesKeepingScroll { buildScreen() }
+    }
+
+    override fun onDestroyView() {
+        dismissActiveDialog()
+        super.onDestroyView()
     }
 
     override fun onDestroy() {
@@ -56,12 +69,25 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         super.onDestroy()
     }
 
+    private fun dismissActiveDialog() {
+        runCatching { activeDialog?.dismiss() }
+        activeDialog = null
+    }
+
     private fun buildScreen() {
+        val ctx = context ?: return
         val activeId = SchemaPackageManager.activePackageId
         val ourId = WanxiangCustom.currentPackage()
         val installed = ourId != null && SchemaPackStore.isInstalled(ourId)
         preferenceScreen =
-            preferenceManager.createPreferenceScreen(requireContext()).apply {
+            preferenceManager.createPreferenceScreen(ctx).apply {
+                if (!ctx.isStorageAvailable()) {
+                    addRow(
+                        title = "还没给「所有文件访问权限」",
+                        summary = "输入法和万象拼音都要读写 Documents/BambooIME。" +
+                            "点这里去授权，授完再回到这一页。",
+                    ) { ctx.requestExternalStoragePermission() }
+                }
                 val scope = WanxiangCustom.currentScope()
                 val editable = WanxiangCustom.scopeEditable()
                 addRow(
@@ -377,6 +403,9 @@ class WanxiangFragment : PaddingPreferenceFragment() {
     }
 
     private fun refresh() {
+        // 页面已经销毁/正在销毁时（比如部署的协程刚回来、或对话框回调晚于 onDestroyView），
+        // 重建页面会撞上 requireContext() 抛 "not attached to a context"，直接放弃。
+        if (!isAdded || view == null) return
         // 每次改动后顺手把互斥项收干净（九键 → 全拼/无辅码/无模糊音；关词典 → 关调频）
         WanxiangPrefs.sanitize()
         rebuildPreferencesKeepingScroll { buildScreen() }
@@ -388,16 +417,22 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         current: Int,
         onPick: (Int) -> Unit,
     ) {
+        val ctx = context ?: return
         val labels = items.map { it.second }.toTypedArray()
         val checked = items.indexOfFirst { it.first == current }.coerceAtLeast(0)
-        AlertDialog.Builder(requireContext())
-            .setTitle(title)
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                onPick(items[which].first)
-                dialog.dismiss()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        dismissActiveDialog()
+        val dialog =
+            AlertDialog.Builder(ctx)
+                .setTitle(title)
+                .setSingleChoiceItems(labels, checked) { dlg, which ->
+                    dlg.dismiss()
+                    if (isAdded) onPick(items[which].first)
+                }
+                .setNegativeButton("取消", null)
+                .create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
+        dialog.show()
     }
 
     private fun pickBool(
@@ -405,34 +440,46 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         current: Boolean,
         onPick: (Boolean) -> Unit,
     ) {
-        AlertDialog.Builder(requireContext())
-            .setTitle(title)
-            .setSingleChoiceItems(
-                arrayOf("开启", "关闭"),
-                if (current) 0 else 1,
-            ) { dialog, which ->
-                onPick(which == 0)
-                dialog.dismiss()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        val ctx = context ?: return
+        dismissActiveDialog()
+        val dialog =
+            AlertDialog.Builder(ctx)
+                .setTitle(title)
+                .setSingleChoiceItems(
+                    arrayOf("开启", "关闭"),
+                    if (current) 0 else 1,
+                ) { dlg, which ->
+                    dlg.dismiss()
+                    if (isAdded) onPick(which == 0)
+                }
+                .setNegativeButton("取消", null)
+                .create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
+        dialog.show()
     }
 
     private fun pickFuzzy() {
+        val ctx = context ?: return
         val labels =
             WanxiangPrefs.FUZZY_KEYS.map { WanxiangPrefs.FUZZY_LABELS[it] ?: it }.toTypedArray()
         val checked = WanxiangPrefs.FUZZY_KEYS.map { WanxiangPrefs.fuzzy.contains(it) }.toBooleanArray()
-        AlertDialog.Builder(requireContext())
-            .setTitle("模糊音")
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                val key = WanxiangPrefs.FUZZY_KEYS[which]
-                val next = WanxiangPrefs.fuzzy.toMutableSet()
-                if (isChecked) next.add(key) else next.remove(key)
-                WanxiangPrefs.fuzzy = next
-            }
-            .setNegativeButton("取消", null)
-            .setPositiveButton("好") { _, _ -> refresh() }
-            .show()
+        dismissActiveDialog()
+        val dialog =
+            AlertDialog.Builder(ctx)
+                .setTitle("模糊音")
+                .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                    val key = WanxiangPrefs.FUZZY_KEYS[which]
+                    val next = WanxiangPrefs.fuzzy.toMutableSet()
+                    if (isChecked) next.add(key) else next.remove(key)
+                    WanxiangPrefs.fuzzy = next
+                }
+                .setNegativeButton("取消", null)
+                .setPositiveButton("好") { _, _ -> refresh() }
+                .create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
+        dialog.show()
     }
 
     private fun applyAndDeploy() {

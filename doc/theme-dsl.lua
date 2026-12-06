@@ -528,7 +528,7 @@
 ---@field popup_size?              number                # 弹窗字号（默认 0）
 ---@field clipboard_category_size? number                # 剪贴板标签字号（默认 13）
 ---@field clipboard_size?          number                # 剪贴板字号（默认 14）
----@field sidebar_size?            number                # 侧栏字号（默认 -1）
+---@field sidebar_size?            number                # 侧栏字号（默认 -1；布局可用 sidebar_text_size 覆盖）
 ---@field liquid_tabs_size?        number                # 液态键盘导航栏字号（默认 -1，跟随 candidate_size）
 
 --- 回车键标签文本
@@ -873,6 +873,7 @@
 ---@field lock?                     boolean        # 是否锁定该键盘（不随模式切换）
 ---@field ascii_keyboard?           string         # 英文模式下关联的键盘 ID
 ---@field landscape_keyboard?       string         # 横屏时切换的键盘 ID
+---@field sound_theme?              string         # 绑定到该键盘布局的按键音效主题名称（空 = 使用用户设置）
 ---@field landscape_split_percent?  integer        # 横屏分割百分比
 ---@field key_text_offset_x?        number         # 按键文字 X 偏移
 ---@field key_text_offset_y?        number         # 按键文字 Y 偏移
@@ -891,6 +892,7 @@
 ---@field sidebar_position?         string         # 侧栏位置（默认 "left"）
 ---@field sidebar_span_rows?        integer        # 侧栏跨越行数（默认 3）
 ---@field sidebar_show_items?       integer        # 侧栏显示条目数（默认 4）
+---@field sidebar_text_size?        number         # 侧栏字号（0 = 使用全局 fonts/sidebar_size）
 ---@field sidebar_symbols?          string[]       # 侧栏符号列表
 ---@field dynamic_mode?             boolean        # 是否启用动态键盘
 ---@field dynamic_original?         string         # 动态键盘原始布局引用

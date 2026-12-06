@@ -213,7 +213,7 @@ class MainFragment : PaddingPreferenceFragment() {
                 }
                 addPreference(
                     "部件反查（IDS）",
-                    "打 I木口 查「木+口」的字；打 O 前缀可拼音与部件混着打",
+                    "I模式通过汉字部件的拼音，O模式用汉字字形本身组合查找不认识的字",
                     R.drawable.ic_baseline_search_24,
                 ) {
                     findNavController().navigateWithAnim(NavigationRoute.IdsReverse)

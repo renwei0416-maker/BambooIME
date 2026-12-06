@@ -18,6 +18,7 @@ import com.osfans.trime.core.SchemaItem
 import com.osfans.trime.daemon.RimeSession
 import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.data.prefs.PreferenceDelegate
+import com.osfans.trime.data.soundeffect.SoundEffectManager
 import com.osfans.trime.data.theme.KeyActionManager
 import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.data.theme.ThemeManager
@@ -205,6 +206,7 @@ class KeyboardWindow :
         lastKeyboardId = target
 
         val rawConfig = getKeyboardConfig(target)
+        SoundEffectManager.applyLayoutSoundTheme(rawConfig?.soundTheme.orEmpty())
         // 「键盘与方案」面板里的「数字行」开关：首行是纯数字就丢掉，并按行数比缩总高
         val hider = NumberRowHider.apply(rawConfig, WanxiangPrefs.hideNumberRow)
         if (hider.scale != 1f) {
@@ -516,6 +518,7 @@ class KeyboardWindow :
                 currentKeyboard?.refreshKeyBehaviors(targetConfig)
                 currentKeyboardView?.invalidateAllKeys()
                 if (fromUser) syncWanxiangLayout(target)
+                SoundEffectManager.applyLayoutSoundTheme(targetConfig.soundTheme)
                 return@execute
             }
             if (fromUser) syncWanxiangLayout(target)

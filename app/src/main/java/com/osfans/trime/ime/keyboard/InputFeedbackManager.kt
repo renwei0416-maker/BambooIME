@@ -57,7 +57,7 @@ object InputFeedbackManager {
     }
 
     private fun cacheSoundId() {
-        if (!soundEffectEnabled) return
+        if (!customSoundEffectActive) return
 
         if (SoundEffectManager.activeSoundEffect == null) {
             SoundEffectManager.init()
@@ -155,6 +155,11 @@ object InputFeedbackManager {
 
     private val soundOnKeyPress by keyboardPrefs.soundOnKeyPress
     private val soundEffectEnabled by keyboardPrefs.useCustomSoundEffect
+
+    /** 用户在设置里启用了自定义音效，或当前键盘布局绑定了音效主题。 */
+    private val customSoundEffectActive: Boolean
+        get() = soundEffectEnabled || SoundEffectManager.hasLayoutSoundTheme
+
     private val soundVolume by keyboardPrefs.soundVolume
 
     /**
@@ -162,7 +167,7 @@ object InputFeedbackManager {
      */
     fun keyPressSound(keyCode: Int = 0) {
         if (!soundOnKeyPress) return
-        if (soundEffectEnabled) {
+        if (customSoundEffectActive) {
             if (soundVolume <= 0) return
             val volume = soundVolume / 100f
             val index = querySoundIndex(keyCode)

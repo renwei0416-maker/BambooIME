@@ -59,19 +59,22 @@ object ResourceUrls {
             null
         }
 
-    // ---- IDS reverse data（部件反查数据，约 26 MB） ----
+    // ---- IDS reverse data（部件反查数据，约 15.7 MB） ----
     /**
      * 部件反查（librime-ids-reverse）的数据包。插件本身已经编进 `librime_jni.so`，
      * 只差这份 mmap 数据；不随 APK 发，用户按需下载（GitHub / CNB 双源）。
+     *
+     * 格式为 IDS4 v4（含 `PY_CHAR` 段），旧 v3 数据会被插件拒收，所以换数据必须连
+     * release 标签一起换（当前 `ids-data-v3`）。
      */
     const val IDS_DATA_FILE_NAME = "ids_data.bin"
-    const val IDS_DATA_SIZE = 30_450_540L
+    const val IDS_DATA_SIZE = 16_434_948L
     const val IDS_DATA_SHA256 =
-        "4ec54a2ab815d3a0370e51e2b26b3aed72be3a1c8778ea2902c5b1fa974c7f67"
+        "80992a0ab9080959c9fcdc5787975b08b0a44eb1c2f14553549a3ba8325b9a67"
     const val IDS_DATA_GH_RELEASE_BASE =
-        "https://github.com/renwei0416-maker/BambooIME/releases/download/ids-data-v2"
+        "https://github.com/renwei0416-maker/BambooIME/releases/download/ids-data-v3"
     const val IDS_DATA_CNB_RELEASE_BASE =
-        "https://cnb.cool/renwei.co/BambooIME/-/releases/download/ids-data-v2"
+        "https://cnb.cool/renwei.co/BambooIME/-/releases/download/ids-data-v3"
 
     fun buildIdsDataUrl(cnb: Boolean): String =
         (if (cnb) IDS_DATA_CNB_RELEASE_BASE else IDS_DATA_GH_RELEASE_BASE) + "/" + IDS_DATA_FILE_NAME

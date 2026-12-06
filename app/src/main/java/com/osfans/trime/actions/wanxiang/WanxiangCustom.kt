@@ -355,7 +355,11 @@ object WanxiangCustom {
         sink("    hybrid_prefix: ${ids.hybridPrefix}")
         sink("    hybrid_tag: ids_reverse_hybrid")
         sink("    max_results: ${ids.maxResults}")
-        sink("    shuangpin_scheme: ${ids.shuangpinScheme}")
+        // 上游插件已用 Rime 拼写代数取代 `shuangpin_scheme`：空列表 = 全拼，不写这个字段。
+        if (ids.algebra.isNotEmpty()) {
+            sink("    algebra:")
+            for (rule in ids.algebra) sink("      - \"$rule\"")
+        }
         sink("    show_pinyin: ${ids.showPinyin}")
         sink("    show_ids: ${ids.showIds}")
         sink("    show_unicode: ${ids.showUnicode}")

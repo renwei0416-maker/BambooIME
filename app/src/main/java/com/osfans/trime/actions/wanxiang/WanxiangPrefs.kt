@@ -90,7 +90,9 @@ object WanxiangPrefs {
     fun isReady(): Boolean = ::p.isInitialized
 
     private fun ready(): SharedPreferences {
-        check(::p.isInitialized) { "WanxiangPrefs.init() 未调用" }
+        // 兜底：正常路径是 Rime 启动时 init；但「没给存储权限 → Rime 没起来 → 用户直接进万象页」
+        // 这条路上没人 init，以前会直接 check 失败崩掉，这里补一次懒初始化。
+        if (!::p.isInitialized) init(com.osfans.trime.TrimeApplication.getInstance())
         return p
     }
 

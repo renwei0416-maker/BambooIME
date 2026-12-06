@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceScreen
 import com.osfans.trime.R
+import com.osfans.trime.actions.ids.IdsAlgebra
 import com.osfans.trime.actions.ids.IdsConfig
 import com.osfans.trime.actions.ids.IdsPrefs
 import com.osfans.trime.actions.ids.IdsSync
@@ -70,7 +71,7 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
                     if (ok) {
                         "已导入（${IdsDataManager.installedSize() / 1024 / 1024} MB），可以打开开关使用反查了"
                     } else {
-                        "导入失败：文件大小不符（应为 29.0 MB）"
+                        "导入失败：文件大小不符（应为 15.7 MB）"
                     },
                 )
                 refreshScreen()
@@ -93,6 +94,10 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
 
     private fun buildScreen(screen: PreferenceScreen) {
         val installed = IdsDataManager.isInstalled()
+        // 上次版本留下的数据文件还在、但大小对不上新版：单独提示「旧版数据」，
+        // 否则用户只会看到「未安装」，以为自己从来没下过。
+        val staleMb = if (!installed) IdsDataManager.installedSize() / 1024 / 1024 else 0L
+        val needRedownload = !installed && staleMb > 0
 
         screen.addBambooCategory("开关", "先把数据装上，再打开；关掉会从方案里摘掉这几个组件") {
             addPreference(
@@ -103,8 +108,9 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
                     isEnabled = installed
                     summary =
                         when {
+                            needRedownload -> "还不能开：检测到旧版数据（${staleMb} MB），先点下面「重新下载数据」"
                             !installed -> "还不能开：数据没装（先点下面「下载数据」）"
-                            IdsPrefs.enabled -> "开：打 ${IdsPrefs.searchPrefix} 查部件（如 ${IdsPrefs.searchPrefix}木口）"
+                            IdsPrefs.enabled -> "开：打 ${IdsPrefs.searchPrefix} + 拼音，如 ${IdsPrefs.searchPrefix}kouhao（按部首读音查）"
                             else -> "关（默认）：万象方案里不会挂这 4 个组件"
                         }
                     isIconSpaceReserved = false
@@ -114,7 +120,7 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
                     }
                     setOnPreferenceChangeListener { _, newValue ->
                         if (newValue as Boolean && !IdsDataManager.isInstalled()) {
-                            requireContext().toast("先下载数据（约 29 MB）")
+                            requireContext().toast("先下载数据（15.7 MB）")
                             return@setOnPreferenceChangeListener false
                         }
                         IdsPrefs.enabled = newValue
@@ -133,8 +139,10 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
                     summary =
                         if (installed) {
                             "已安装 · ${IdsDataManager.installedSize() / 1024 / 1024} MB"
+                        } else if (needRedownload) {
+                            "检测到旧版数据（${staleMb} MB）· 需重新下载（15.7 MB）"
                         } else {
-                            "未安装 · 需要 ids_data.bin（29.0 MB）"
+                            "未安装 · 需要 ids_data.bin（15.7 MB）"
                         }
                     isIconSpaceReserved = false
                     isSelectable = false
@@ -156,7 +164,7 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
             addPreference(
                 BambooClick(requireContext()).apply {
                     key = "ids_download"
-                    title = if (installed) "重新下载数据" else "下载数据"
+                    title = if (installed || needRedownload) "重新下载数据" else "下载数据"
                     summary = "GitHub / CNB 双源，自动选快的那个；完成后自动校验 sha256"
                     isIconSpaceReserved = false
                     setOnPreferenceClickListener {
@@ -191,7 +199,7 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
                         setOnPreferenceClickListener {
                             AlertDialog.Builder(requireContext())
                                 .setTitle("删除部件反查数据？")
-                                .setMessage("删掉后功能会关闭，并把方案里的 IDS 配置一起摘掉；下次用要重新下载（29.0 MB）。")
+                                .setMessage("删掉后功能会关闭，并把方案里的 IDS 配置一起摘掉；下次用要重新下载（15.7 MB）。")
                                 .setNegativeButton("取消", null)
                                 .setPositiveButton("删除") { _, _ ->
                                     IdsDataManager.delete()
@@ -276,13 +284,13 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
             addPreference(
                 BambooSwitch(requireContext()).apply {
                     key = "ids_shuangpin_follow"
-                    title = "双拼方案跟随键盘"
+                    title = "编码方案跟随键盘"
                     isChecked = IdsPrefs.shuangpinFollowKeyboard
                     summary =
                         if (IdsPrefs.shuangpinFollowKeyboard) {
-                            "开（默认）：按当前键盘判断（小鹤→flypy），当前解析为 ${resolvedShuangpinScheme()}"
+                            "开（默认）：按小鹤双拼写 algebra（flypy）"
                         } else {
-                            "关：用下面手动选的方案"
+                            "关：用下面手动选的编码方案"
                         }
                     isIconSpaceReserved = false
                     onRestore = {
@@ -301,15 +309,15 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
                 addPreference(
                     BambooClick(requireContext()).apply {
                         key = "ids_shuangpin_scheme"
-                        title = "双拼方案"
-                        summary = IdsPrefs.shuangpinScheme
+                        title = "编码方案"
+                        summary = IdsAlgebra.displayName(IdsPrefs.shuangpinScheme)
                         isIconSpaceReserved = false
                         setOnPreferenceClickListener {
-                            val labels = arrayOf("小鹤（flypy）", "自然码（zrm）", "全拼（quanpin）")
-                            val values = arrayOf("flypy", "zrm", "quanpin")
+                            val labels = IdsAlgebra.SCHEMES.map { it.second }.toTypedArray()
+                            val values = IdsAlgebra.SCHEMES.map { it.first }
                             val checked = values.indexOf(IdsPrefs.shuangpinScheme).coerceAtLeast(0)
                             AlertDialog.Builder(requireContext())
-                                .setTitle("双拼方案")
+                                .setTitle("编码方案")
                                 .setSingleChoiceItems(labels, checked) { dialog, which ->
                                     IdsPrefs.shuangpinScheme = values[which]
                                     dialog.dismiss()
@@ -709,7 +717,7 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
             searchPrefix = IdsPrefs.searchPrefix,
             hybridPrefix = IdsPrefs.hybridPrefix,
             maxResults = IdsPrefs.maxResults,
-            shuangpinScheme = resolvedShuangpinScheme(),
+            algebra = IdsAlgebra.of(resolvedShuangpinScheme()),
             showPinyin = IdsPrefs.showPinyin,
             showIds = IdsPrefs.showIds,
             showUnicode = IdsPrefs.showUnicode,
@@ -734,7 +742,10 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
         sb.append("    search_prefix: \"${ids.searchPrefix}\"\n")
         sb.append("    hybrid_prefix: \"${ids.hybridPrefix}\"\n")
         sb.append("    max_results: ${ids.maxResults}\n")
-        sb.append("    shuangpin_scheme: ${ids.shuangpinScheme}\n")
+        if (ids.algebra.isNotEmpty()) {
+            sb.append("    algebra:\n")
+            for (rule in ids.algebra) sb.append("      - \"$rule\"\n")
+        }
         sb.append("    show_pinyin: ${ids.showPinyin}\n")
         sb.append("    show_ids: ${ids.showIds}\n")
         sb.append("    show_unicode: ${ids.showUnicode}\n")
@@ -834,11 +845,11 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
                 —— 过滤与排序（去重、按字频、限制条数）
 
             ids_reverse: 这一段是本插件的参数：
-              data_file            数据文件绝对路径（必须先下载 29.0 MB 的 ids_data.bin）
+              data_file            数据文件绝对路径（必须先下载 15.7 MB 的 ids_data.bin）
               search_prefix        查找前缀，默认 I：打 I木口 = 找「木+口」的字
               hybrid_prefix        组合前缀，默认 O：拼音和部件混着打
               max_results          最多给几条候选（1–300，默认 60）
-              shuangpin_scheme     双拼方案，决定候选上的读音怎么标：flypy / zrm / quanpin
+              algebra              输入编码（Rime 拼写代数）：留空 = 全拼；填小鹤 / 自然码规则即双拼
               show_pinyin          候选后面标不标读音
               show_ids             显示部件结构（IDS）
               show_unicode         显示 U+6797 这种码位
