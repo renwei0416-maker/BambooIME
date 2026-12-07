@@ -11,6 +11,8 @@
  */
 package org.eclipse.tm4e.core.internal.grammar.tokenattrs;
 
+import java.util.Arrays;
+
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.tm4e.core.internal.theme.FontStyle;
 
@@ -22,8 +24,11 @@ import org.eclipse.tm4e.core.internal.theme.FontStyle;
 public final class EncodedTokenAttributes {
 
 	public static String toBinaryStr(final int encodedTokenAttributes) {
+		// String.repeat() 需要 Android API 33，这里用 Arrays.fill 兼容低版本设备
+		final char[] leadingZeros = new char[Integer.numberOfLeadingZeros(encodedTokenAttributes)];
+		Arrays.fill(leadingZeros, '0');
 		return new StringBuilder(Integer.toBinaryString(encodedTokenAttributes))
-				.insert(0, "0".repeat(Integer.numberOfLeadingZeros(encodedTokenAttributes)))
+				.insert(0, new String(leadingZeros))
 				.toString();
 	}
 

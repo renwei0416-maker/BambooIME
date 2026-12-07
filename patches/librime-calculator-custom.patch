@@ -1,0 +1,228 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f17d1bb..6375de2 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3,6 +3,8 @@ cmake_minimum_required(VERSION 3.10)
+ 
+ aux_source_directory(src calculator_src)
+ 
++# Bamboo：aux_source_directory 在 CMake 配置期展开，新增 .cc 后需要重新
++# configure 才会被收进来；改动本文件即可触发 Gradle 重跑 CMake。
+ add_library(rime-calculator-objs OBJECT ${calculator_src})
+ if(BUILD_SHARED_LIBS)
+   set_target_properties(rime-calculator-objs
+diff --git a/src/calculator_direct.cc b/src/calculator_direct.cc
+new file mode 100644
+index 0000000..399226d
+--- /dev/null
++++ b/src/calculator_direct.cc
+@@ -0,0 +1,129 @@
++#include <X11/keysym.h>
++
++#include <rime/context.h>
++#include <rime/engine.h>
++#include <rime/key_event.h>
++#include <rime/segmentation.h>
++#include <rime/translation.h>
++
++#include "calculator_direct.h"
++#include "calculator_translator.h"
++
++namespace rime {
++
++namespace {
++
++// 计算器键盘只会送出可见 ASCII 字符（0x20 除外，空格单独处理）。
++bool IsExpressionKey(int ch) {
++  return ch > 0x20 && ch < 0x7f;
++}
++
++// 复用已有的计算器翻译器求值：常量、函数、括号参数与数字格式化
++// 全部沿用 V 模式的实现，保证计算模式与 V 模式结果一致。
++an<Translation> EvaluateExpression(Engine* engine, const string& input) {
++  CalculatorTranslator translator(Ticket(engine, "", "calculator_translator"));
++  Segment segment;
++  segment.start = 0;
++  segment.end = input.length();
++  segment.tags.insert("calculator");
++  return translator.Query(input, segment);
++}
++
++}  // namespace
++
++CalculatorModeProcessor::CalculatorModeProcessor(const Ticket& ticket)
++    : Processor(ticket) {}
++
++ProcessResult CalculatorModeProcessor::ProcessKeyEvent(
++    const KeyEvent& key_event) {
++  Context* context = engine_->context();
++  if (!context || !context->get_option(kCalculatorModeOption))
++    return kNoop;
++  if (key_event.ctrl() || key_event.alt() || key_event.super() ||
++      key_event.release())
++    return kNoop;
++
++  const int ch = key_event.keycode();
++  switch (ch) {
++    case XK_BackSpace:
++      if (context->input().empty())
++        return kNoop;
++      context->PopInput();
++      return kAccepted;
++    case XK_Escape:
++      if (context->input().empty())
++        return kNoop;
++      context->Clear();
++      return kAccepted;
++    case XK_Return:
++    case XK_KP_Enter:
++    case XK_equal:
++    case XK_space:
++      if (context->input().empty())
++        return kNoop;
++      CommitExpression(context);
++      return kAccepted;
++    default:
++      break;
++  }
++  if (!IsExpressionKey(ch))
++    return kNoop;
++  context->PushInput(static_cast<char>(ch));
++  return kAccepted;
++}
++
++void CalculatorModeProcessor::CommitExpression(Context* context) {
++  const string input = context->input();
++  string result;
++  if (auto translation = EvaluateExpression(engine_, input)) {
++    if (!translation->exhausted()) {
++      if (auto candidate = translation->Peek())
++        result = candidate->text();
++    }
++  }
++  context->Clear();
++  // 求值失败时翻译器会给出「解析失败/执行错误」之类的占位文本，
++  // 这类文本不能当计算结果上屏。
++  const bool is_error = result.empty() || result == "解析失败" ||
++                        result.rfind("错误", 0) == 0 ||
++                        result.rfind("函数", 0) == 0;
++  if (!is_error)
++    engine_->CommitText(result);
++}
++
++CalculatorSegmentor::CalculatorSegmentor(const Ticket& ticket)
++    : Segmentor(ticket) {}
++
++bool CalculatorSegmentor::Proceed(Segmentation* segmentation) {
++  Context* context = engine_->context();
++  if (!context || !context->get_option(kCalculatorModeOption))
++    return true;
++  if (segmentation->HasFinishedSegmentation())
++    return true;
++  const size_t start = segmentation->GetCurrentStartPosition();
++  const string& input = segmentation->input();
++  if (start >= input.length())
++    return true;
++  Segment segment(static_cast<int>(start), static_cast<int>(input.length()));
++  // 用私有标签而不是 "calculator"：万象等方案自带的 lua 计算器会响应
++  // "calculator" 标签并混进「解析失败」占位候选；直算翻译器并不依赖标签。
++  segment.tags.insert("_bamboo_calc");
++  segmentation->AddSegment(std::move(segment));
++  return true;
++}
++
++CalculatorDirectTranslator::CalculatorDirectTranslator(const Ticket& ticket)
++    : Translator(ticket) {}
++
++an<Translation> CalculatorDirectTranslator::Query(const string& input,
++                                                  const Segment& segment) {
++  (void)segment;
++  Context* context = engine_->context();
++  if (!context || !context->get_option(kCalculatorModeOption))
++    return nullptr;
++  if (input.empty())
++    return nullptr;
++  return EvaluateExpression(engine_, input);
++}
++
++}  // namespace rime
+diff --git a/src/calculator_direct.h b/src/calculator_direct.h
+new file mode 100644
+index 0000000..0ac372a
+--- /dev/null
++++ b/src/calculator_direct.h
+@@ -0,0 +1,49 @@
++#ifndef RIME_CALCULATOR_DIRECT_H_
++#define RIME_CALCULATOR_DIRECT_H_
++
++#include <rime/processor.h>
++#include <rime/segmentor.h>
++#include <rime/translator.h>
++
++namespace rime {
++
++class Context;
++
++// 计算模式选项：前端切到计算器键盘时打开，离开键盘/输入法时关闭。
++// 以 "_" 开头属于 librime 的临时选项，不会被写进用户配置，
++// 切换方案时也会由 librime 自动清理。
++constexpr char kCalculatorModeOption[] = "_bamboo_calc";
++
++// 计算模式处理器：计算器键盘送来的数字、运算符、括号、字母在这里
++// 写进 Rime 输入缓冲（不再依赖方案 alphabet 是否包含这些字符），
++// 退格删除字符，回车/等号/空格把当前算式的结果直接上屏。
++class CalculatorModeProcessor : public Processor {
++ public:
++  explicit CalculatorModeProcessor(const Ticket& ticket);
++  ProcessResult ProcessKeyEvent(const KeyEvent& key_event) override;
++
++ private:
++  // 对输入缓冲里的整个算式求值并上屏；求值失败时只清空输入。
++  void CommitExpression(Context* context);
++};
++
++// 计算模式分段器：选项打开时把整段输入作为一个未确定段，
++// 让翻译器（包括直算翻译器）每次都能看到完整算式。
++class CalculatorSegmentor : public Segmentor {
++ public:
++  explicit CalculatorSegmentor(const Ticket& ticket);
++  bool Proceed(Segmentation* segmentation) override;
++};
++
++// 直算翻译器：选项打开时不做 V 前缀判断、也不要求 calculator 标签，
++// 直接对整段输入求值，把结果作为候选实时显示。
++class CalculatorDirectTranslator : public Translator {
++ public:
++  explicit CalculatorDirectTranslator(const Ticket& ticket);
++  an<Translation> Query(const string& input,
++                        const Segment& segment) override;
++};
++
++}  // namespace rime
++
++#endif  // RIME_CALCULATOR_DIRECT_H_
+diff --git a/src/calculator_module.cc b/src/calculator_module.cc
+index c82524a..0b8f178 100644
+--- a/src/calculator_module.cc
++++ b/src/calculator_module.cc
+@@ -2,6 +2,7 @@
+ #include <rime/registry.h>
+ #include <rime_api.h>
+ 
++#include "calculator_direct.h"
+ #include "calculator_translator.h"
+ #include "digit_catcher.h"
+ 
+@@ -11,6 +12,12 @@ static void rime_calculator_initialize() {
+   Registry& r = Registry::instance();
+   r.Register("calculator_translator", new Component<CalculatorTranslator>);
+   r.Register("digit_catcher", new Component<DigitCatcher>);
++  // Bamboo：计算器面板的计算模式。这三个组件不写进任何方案配置，
++  // 由 librime 在构建引擎时按名字挂载（见 engine.cc），
++  // 只有临时选项 _bamboo_calc 打开（前端切到 calculator 键盘）时才工作。
++  r.Register("bamboo_calc_processor", new Component<CalculatorModeProcessor>);
++  r.Register("bamboo_calc_segmentor", new Component<CalculatorSegmentor>);
++  r.Register("bamboo_calc_translator", new Component<CalculatorDirectTranslator>);
+ }
+ 
+ static void rime_calculator_finalize() {}

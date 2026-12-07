@@ -173,10 +173,39 @@ class ThemeResourceResolver(
     }
 
     private fun resolveImageFilePath(value: String): String {
+        // 暗色配色优先取同名的 `_dark` 变体（例如 ks_enter.png -> ks_enter_dark.png），
+        // 这样一套主题里深浅两套配色都能有各自合适的按键图；没有变体时自动回落原图。
+        if (darkColorScheme) {
+            val variant = darkVariantFileName(value)
+            if (variant != null) {
+                val variantPath = DataManager.userDataBaseDir.resolve("themes/backgrounds/$backgroundFolder/$variant")
+                if (variantPath.exists()) return variantPath.absolutePath
+                val variantFallback = DataManager.userDataBaseDir.resolve("themes/backgrounds/$variant")
+                if (variantFallback.exists()) return variantFallback.absolutePath
+            }
+        }
         val default = DataManager.userDataBaseDir.resolve("themes/backgrounds/$backgroundFolder/$value")
         if (default.exists()) return default.absolutePath
         val fallback = DataManager.userDataBaseDir.resolve("themes/backgrounds/$value")
         return fallback.absolutePath
+    }
+
+    /** `foo.png` 的暗色变体名 `foo_dark.png`；不是图片名时返回 null。 */
+    private fun darkVariantFileName(value: String): String? {
+        val dot = value.lastIndexOf('.')
+        if (dot <= 0) return null
+        return value.substring(0, dot) + "_dark" + value.substring(dot)
+    }
+
+    /** 当前配色是否偏暗：看键盘背景色的亮度，够暗就用 `_dark` 按键图。 */
+    private val darkColorScheme: Boolean by lazy {
+        val background =
+            try {
+                getColor("keyboard_background")
+            } catch (_: IllegalArgumentException) {
+                Color.TRANSPARENT
+            }
+        androidx.core.graphics.ColorUtils.calculateLuminance(background) < 0.45
     }
 
     private fun loadSvgBitmap(path: String): Bitmap? = try {

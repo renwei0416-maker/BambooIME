@@ -48,6 +48,18 @@ import io.github.rosemoe.sora.text.Content;
 
 public class TextMateNewlineHandler implements NewlineHandler {
 
+    /**
+     * 兼容低版本 Android：String.repeat() 需要 API 33，这里用 char[] 填充。
+     */
+    private static String repeatSpace(final int count) {
+        if (count <= 0) {
+            return "";
+        }
+        final char[] chars = new char[count];
+        Arrays.fill(chars, ' ');
+        return new String(chars);
+    }
+
     private OnEnterSupport enterSupport = null;
 
     private IndentRulesSupport indentRulesSupport = null;
@@ -185,7 +197,7 @@ public class TextMateNewlineHandler implements NewlineHandler {
         var indent = "";
 
         if (language.useTab()) {
-            indent = " ".repeat(language.getTabSize());
+            indent = repeatSpace(language.getTabSize());
         } else {
             indent = "\t";
         }

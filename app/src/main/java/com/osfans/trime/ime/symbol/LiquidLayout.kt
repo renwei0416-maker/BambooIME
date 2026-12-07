@@ -76,7 +76,10 @@ class LiquidLayout(
                 LiquidGridDecoration(
                     spanCount = theme.liquidKeyboard.columns,
                     dividerSize = gridDividerSize,
-                    dividerColor = ColorManager.getColor("liquid_keyboard_divider_color"),
+                    dividerColor = ColorManager.getVisibleBorderColor(
+                        "liquid_keyboard_divider_color",
+                        "liquid_keyboard_background",
+                    ),
                 ),
             )
         }
@@ -93,6 +96,7 @@ class LiquidLayout(
                 "key_border_color",
                 dp(theme.generalStyle.keyBorder),
                 dp(theme.generalStyle.roundCorner),
+                visibleBorderFallback = true,
             )
             tabsUi.root.setPadding(0, contentPaddingPx, 0, contentPaddingPx)
             tabsUi.root.clipToOutline = true
@@ -125,6 +129,7 @@ class LiquidLayout(
                 "liquid_keyboard_board",
                 dp(theme.generalStyle.keyBorder),
                 dp(theme.generalStyle.roundCorner),
+                visibleBorderFallback = true,
             )
             clipToOutline = true
             outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -159,6 +164,7 @@ class LiquidLayout(
                 "key_border_color",
                 dp(theme.generalStyle.keyBorder),
                 dp(theme.generalStyle.roundCorner),
+                visibleBorderFallback = true,
             )
             add(
                 icon,

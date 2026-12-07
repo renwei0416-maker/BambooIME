@@ -59,14 +59,67 @@ object WanxiangKeyboard {
      */
     fun isTransient(keyboardId: String): Boolean = keyboardId in TRANSIENT
 
+    /**
+     * 这个 id 能不能算「用户真实选过的键盘」：空 id、`.` 开头的相对指令
+     * （`.previous` / `.ascii` …）、借用型键盘都不算 —— 它们只是此刻临时借用一下。
+     */
+    fun isRememberable(keyboardId: String): Boolean {
+        val id = keyboardId.trim()
+        return id.isNotEmpty() && !id.startsWith(".") && id !in TRANSIENT
+    }
+
     /** 用户主动切到某个键盘后记下来；借用型键盘、相对指令、空 id 不记。 */
     fun rememberKeyboard(keyboardId: String) {
         if (!WanxiangPrefs.isReady()) return
         val id = keyboardId.trim()
-        if (id.isEmpty() || id.startsWith(".") || id in TRANSIENT) return
+        if (!isRememberable(id)) return
         if (WanxiangPrefs.lastKeyboard == id) return
         WanxiangPrefs.lastKeyboard = id
         com.osfans.trime.util.BambooLog.wx.d("restore", "remember keyboard=$id")
+    }
+
+    /**
+     * 非万象方案：用户主动切到某个键盘后，按方案记下来（万象仍走 [rememberKeyboard]）。
+     *
+     * 为什么需要：rime-ice / 自建方案没有「方案名 = 键盘名」的对应关系，
+     * 主题也无从知道用户切过 18 键 / 九宫格，下次进输入框只能回落 `default`。
+     */
+    fun rememberKeyboardFor(
+        schemaId: String,
+        keyboardId: String,
+    ) {
+        if (!WanxiangPrefs.isReady()) return
+        if (!WanxiangPrefs.rememberKeyboardPerSchema) return
+        if (schemaId.isEmpty()) return
+        val id = keyboardId.trim()
+        if (!isRememberable(id)) return
+        WanxiangPrefs.rememberKeyboardOfSchema(schemaId, id)
+        com.osfans.trime.util.BambooLog.wx.d("restore", "remember keyboard=$id for schema=$schemaId")
+    }
+
+    /**
+     * 纯逻辑：一条按方案记忆的键盘 id 还能不能用。
+     *
+     * 空 / 相对指令 / 借用型键盘都不行；主题里已经删掉的键盘（不在 [available]）也不行。
+     * 抽出来是为了能脱离 Android 的 SharedPreferences 直接测。
+     */
+    fun usableKeyboardId(
+        stored: String,
+        available: Collection<String>,
+    ): String? {
+        val id = stored.trim()
+        if (!isRememberable(id)) return null
+        return id.takeIf { it in available }
+    }
+
+    /** 某个方案下记住的键盘；没有记过 / 关掉了按方案记忆 / 已不在主题里时返回 null。 */
+    fun rememberedKeyboardFor(
+        schemaId: String,
+        available: Collection<String>,
+    ): String? {
+        if (!WanxiangPrefs.isReady()) return null
+        if (!WanxiangPrefs.rememberKeyboardPerSchema) return null
+        return usableKeyboardId(WanxiangPrefs.keyboardOfSchema(schemaId), available)
     }
 
     /** 上次记住的键盘；不在主题里（换主题/删布局）就返回 null。 */

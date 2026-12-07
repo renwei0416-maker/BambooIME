@@ -798,6 +798,11 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         }
         composingText = ""
         cursorComposingText = ""
+        // 计算器面板收起后关掉计算模式，避免下次打开键盘还停在直算状态。
+        // runIfReady 不阻塞主线程；进程被回收时临时选项本来就不会保留。
+        runCatching {
+            rime.runIfReady { setRuntimeOption("_bamboo_calc", false) }
+        }
         postRimeJob {
             clearComposition()
         }

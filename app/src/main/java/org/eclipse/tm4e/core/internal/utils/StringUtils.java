@@ -18,6 +18,7 @@
 package org.eclipse.tm4e.core.internal.utils;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -31,7 +32,7 @@ import org.eclipse.jdt.annotation.Nullable;
  */
 public final class StringUtils {
 
-	private static final List<String> LIST_WITH_EMPTY_STRING = List.of("");
+	private static final List<String> LIST_WITH_EMPTY_STRING = Collections.singletonList("");
 
 	private static final Pattern RRGGBB = Pattern.compile("^#[0-9a-f]{6}", Pattern.CASE_INSENSITIVE);
 	private static final Pattern RRGGBBAA = Pattern.compile("^#[0-9a-f]{8}", Pattern.CASE_INSENSITIVE);

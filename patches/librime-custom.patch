@@ -1,3 +1,50 @@
+diff --git a/deps/leveldb b/deps/leveldb
+--- a/deps/leveldb
++++ b/deps/leveldb
+@@ -1 +1 @@
+-Subproject commit bb74ef739973a70ca9f0d90788a1da89b788c0ad
++Subproject commit bb74ef739973a70ca9f0d90788a1da89b788c0ad-dirty
+diff --git a/src/rime/engine.cc b/src/rime/engine.cc
+index 67d4f812..ced51f74 100644
+--- a/src/rime/engine.cc
++++ b/src/rime/engine.cc
+@@ -587,6 +587,36 @@ void ConcreteEngine::InitializeComponents() {
+                                        "translator", translators_);
+   CreateComponentsFromList<Filter>(this, config, "engine/filters", "filter",
+                                    filters_);
++
++  // Bamboo：计算器面板的「计算模式」组件。它们不出现在任何方案配置里，
++  // 而是每次构建引擎时按名字挂载；只有前端把临时选项 _bamboo_calc
++  // 打开（切到 calculator 键盘）时才实际参与按键与翻译，平时全是 no-op。
++  // Require 返回空（例如单元测试未加载计算器插件）时自动跳过。
++  if (auto c = Processor::Require("bamboo_calc_processor")) {
++    an<Processor> p(c->Create(Ticket(this)));
++    if (p) {
++      ComponentEntry<Processor> entry;
++      entry.component = p;
++      // 放在 switcher 之后、方案自带处理器之前，赶在标点处理器之前接管按键。
++      processors_.insert(processors_.begin() + (switcher_ ? 1 : 0), entry);
++    }
++  }
++  if (auto c = Segmentor::Require("bamboo_calc_segmentor")) {
++    an<Segmentor> s(c->Create(Ticket(this)));
++    if (s) {
++      ComponentEntry<Segmentor> entry;
++      entry.component = s;
++      segmentors_.insert(segmentors_.begin(), entry);
++    }
++  }
++  if (auto c = Translator::Require("bamboo_calc_translator")) {
++    an<Translator> t(c->Create(Ticket(this)));
++    if (t) {
++      ComponentEntry<Translator> entry;
++      entry.component = t;
++      translators_.insert(translators_.begin(), entry);
++    }
++  }
+   // create formatters
+   auto c_formatter = Formatter::Require("shape_formatter");
+   if (c_formatter) {
 diff --git a/src/rime_api.h b/src/rime_api.h
 index 52ce4fc0..3db623cd 100644
 --- a/src/rime_api.h

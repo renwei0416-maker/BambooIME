@@ -57,6 +57,7 @@ object BambooThemeSeed {
      */
     private val LIB_DIR_NAMES = mapOf(
         "ChucaiJiannuan" to "cjn",
+        "CreamGarden" to "cg",
         "DevPalettes" to "dev",
         "Gboard" to "gboard",
         "Gmk" to "gmk",

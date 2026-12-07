@@ -27,6 +27,7 @@ import org.eclipse.tm4e.core.internal.grammar.tokenattrs.StandardTokenType;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import io.github.rosemoe.sora.lang.styling.Span;
@@ -41,7 +42,7 @@ public class TextMateSymbolPairMatch extends SymbolPairMatch {
 
     private static final String surroundingPairFlag = "surroundingPair";
 
-    private static final List<String> surroundingPairFlagWithList = List.of(surroundingPairFlag);
+    private static final List<String> surroundingPairFlagWithList = Collections.singletonList(surroundingPairFlag);
 
     private final TextMateLanguage language;
 

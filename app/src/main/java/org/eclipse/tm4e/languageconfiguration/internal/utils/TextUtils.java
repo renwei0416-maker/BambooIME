@@ -94,13 +94,25 @@ public final class TextUtils {
         return -1;
     }
 
+    /**
+     * 兼容低版本 Android：String.repeat() 需要 API 33，这里用 char[] 填充。
+     */
+    private static String repeatChar(final char c, final int count) {
+        if (count <= 0) {
+            return "";
+        }
+        final char[] chars = new char[count];
+        java.util.Arrays.fill(chars, c);
+        return new String(chars);
+    }
+
     public static String getIndentationFromWhitespace(final String whitespace, final int tabSize, final boolean insertSpaces) {
         final var tab = "\t"; //$NON-NLS-1$
         int indentOffset = 0;
         boolean startsWithTab = true;
         boolean startsWithSpaces = true;
         final String spaces = insertSpaces
-                ? " ".repeat(tabSize)
+                ? repeatChar(' ', tabSize)
                 : "";
         while (startsWithTab || startsWithSpaces) {
             startsWithTab = whitespace.startsWith(tab, indentOffset);

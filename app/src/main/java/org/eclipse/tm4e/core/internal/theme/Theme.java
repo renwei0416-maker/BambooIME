@@ -17,6 +17,7 @@ import static org.eclipse.tm4e.core.internal.utils.StringUtils.*;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -159,7 +160,7 @@ public final class Theme {
 				final var settingScopes = (List<String>) settingScope;
 				scopes = settingScopes;
 			} else {
-				scopes = List.of("");
+				scopes = Collections.singletonList("");
 			}
 
 			int fontStyle = FontStyle.NotSet;

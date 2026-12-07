@@ -1,25 +1,25 @@
 {
-  "versionName": "4.0.3",
-  "versionCode": 2026120601,
-  "publishedAt": "2026-12-06",
-  "notes": "主题编辑器补三项：按键页「显示文字 / 英文态显示」（只改显示不改按键、带 ↺ 回继承、行值显示当前字符）、候选栏页「候选字号」8–28 sp。主题 layout 支持 sound_theme（布局音效）与 sidebar_text_size（侧边栏字号）。部件反查（IDS）升级到上游 f02b7484 + IDS4 v4.2 数据（15.7 MB，旧数据需在「部件反查」页重新下载），I 模式改为按部首拼音查字、O 模式候选改由方案 translator 提供、编码方案改走 Rime algebra；侧边栏换真实音节表、双拼单字母不拆音节、连击与退格切分与 Rime 同步。配套主题仍是 themes-3.6.4.zip。",
+  "versionName": "4.0.4",
+  "versionCode": 2026120801,
+  "publishedAt": "2026-12-08",
+  "notes": "新增方案工具页（GitHub/Gitee 双源、镜像、增量/覆盖、对比挑取、备份恢复、更新徽标、自定义仓库）、方案检测修复、按方案记忆键盘布局、内置主题奶油花园、计算器面板免 V 直算（任意方案可用）；修手写板/符号面板透明边框、TextMate 文本编辑器崩溃、方案下载取消与清理。配套主题 themes-3.6.4.zip 已更新（新增 lib/cg 与 CreamGarden）。",
   "apk": {
-    "name": "com.bambooime-4.0.3-arm64-v8a-release.apk",
-    "size": 90997291,
-    "sha256": "d92973015fe4a10cff4d98384143ef3f287b89facca80a6282e42630a78a93c8",
+    "name": "com.bambooime-4.0.4-arm64-v8a-release.apk",
+    "size": 91485910,
+    "sha256": "8a3f11200c0f8b163feea63362e01b8a222c8b837426d27737f8d0f2080c3966",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.3/com.bambooime-4.0.3-arm64-v8a-release.apk",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.3/com.bambooime-4.0.3-arm64-v8a-release.apk"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.4/com.bambooime-4.0.4-arm64-v8a-release.apk",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.4/com.bambooime-4.0.4-arm64-v8a-release.apk"
     ]
   },
   "themes": {
     "version": "3.6.4",
     "name": "themes-3.6.4.zip",
-    "size": 14615389,
-    "sha256": "7864e99cc19edd028a397c48a79f078c45ae5e07b22cb9f13f60b32756d64a6c",
+    "size": 15273279,
+    "sha256": "0c1a3863c8816704eac64e9957f28cf18018aa4255903d4eaa89f6a9cd9f48fc",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.3/themes-3.6.4.zip",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.3/themes-3.6.4.zip"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.4/themes-3.6.4.zip",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.4/themes-3.6.4.zip"
     ]
   },
   "nnlm": {
@@ -31,5 +31,5 @@
       "https://github.com/renwei0416-maker/BambooIME/releases/download/nnlm-model-2026-11/nnlm.bin"
     ]
   },
-  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.0.3"
+  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.0.4"
 }

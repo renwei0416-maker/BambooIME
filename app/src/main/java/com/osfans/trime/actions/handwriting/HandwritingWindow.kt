@@ -834,7 +834,15 @@ class HandwritingWindow : BoardWindow.BarBoardWindow() {
     private fun keyDrawable(key: String, fallbackColor: Int, borderPx: Int, corner: Float): Drawable {
         if (useThemeColors) {
             // 图片主题下 getDecorDrawable 可能因为键帽图缺失/解码失败抛异常，必须兜住
-            runCatching { ColorManager.getDecorDrawable(key, "key_border_color", borderPx, corner) }
+            runCatching {
+                ColorManager.getDecorDrawable(
+                    key,
+                    "key_border_color",
+                    borderPx,
+                    corner,
+                    visibleBorderFallback = true,
+                )
+            }
                 .onFailure { Timber.w(it, "handwriting: drawable '$key' unavailable, fallback used") }
                 .getOrNull()
                 ?.let { return it }

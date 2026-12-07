@@ -35,6 +35,7 @@ import com.osfans.trime.ui.main.settings.OcrSettingsFragment
 import com.osfans.trime.ui.main.settings.ShotSettingsFragment
 import com.osfans.trime.ui.main.settings.UpdateFragment
 import com.osfans.trime.ui.main.settings.PackageListFragment
+import com.osfans.trime.ui.main.settings.SchemeToolFragment
 import com.osfans.trime.ui.main.settings.IdsReverseFragment
 import com.osfans.trime.ui.main.settings.PanelQuickFragment
 import com.osfans.trime.ui.main.settings.ProfileSettingsFragment
@@ -57,6 +58,9 @@ sealed class NavigationRoute : Parcelable {
 
     @Serializable
     data object PackageList : NavigationRoute()
+
+    @Serializable
+    data object SchemeTool : NavigationRoute()
 
     @Serializable
     data object SchemaList : NavigationRoute()
@@ -187,6 +191,10 @@ data object IdsReverse : NavigationRoute()
 
             fragment<PackageListFragment, PackageList> {
                 label = ctx.getString(R.string.packages_title)
+            }
+
+            fragment<SchemeToolFragment, SchemeTool> {
+                label = "方案库"
             }
 
             fragment<SchemaListFragment, SchemaList> {

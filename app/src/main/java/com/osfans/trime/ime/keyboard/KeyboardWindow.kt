@@ -112,7 +112,13 @@ class KeyboardWindow :
     private var lastKeyboardId = ""
     private var lastLockKeyboardId = ""
     private var tempAsciiMode: Boolean? = null
+
+    /** 这次输入是不是普通文本：数字 / 电话 / 日期 / 密码框为 false，切方案时不能用记忆覆盖它们。 */
+    private var plainTextInput = true
     private val cachedKeyboards = mutableMapOf<String, Pair<Keyboard, KeyboardView>>()
+
+    /** 本进程内「方案 -> 用户这次选的键盘」：面板点完立刻收起时，prefs 还没轮到读也照样能恢复。 */
+    private val chosenKeyboardBySchema = mutableMapOf<String, String>()
     private val currentKeyboard: Keyboard? get() = cachedKeyboards[currentKeyboardId]?.first
     internal val currentKeyboardView: KeyboardView? get() = cachedKeyboards[currentKeyboardId]?.second
 
@@ -150,10 +156,12 @@ class KeyboardWindow :
         // 键盘恢复优先级（B+D 方案，见 docs/KEYBOARD_RESTORE_ORDER.md）：
         //   ① 主题里显式选中的键盘：preset_keys.lua 的 select = "<id>" → rime 选项 _keyboard_<id>
         //   ② 记忆里的键盘ID —— 跳过 settings / number / editor / calculator 这些临时键盘
+        //   ②b 非万象方案：这个方案下用户上次手动切的键盘（「每个方案记住键盘布局」开关）
         //   ③ ".default"：交给 evalKeyboard → smartMatchKeyboard，先按「方案名 = 键盘名」命中
         //      （主题里 wanxiang / wanxiang_t9 / wanxiang_pro 都有同名键盘），再退到主题默认布局
         // 注意：不再在 onAttached 里按 WanxiangPrefs.layout 强切，避免三套记忆互相覆盖。
         val targetKeyboardId = themeSelectedKeyboardId()
+            ?: rememberedKeyboardForSchema()
             ?: initializeKeyboardId.takeIf {
                 it.isNotEmpty() && !WanxiangKeyboard.isTransient(it) && presetKeyboardIds.contains(it)
             }
@@ -311,15 +319,23 @@ class KeyboardWindow :
     }
 
     /**
-     * 把我们自己的方案按用户选过的键盘形态恢复回来。
+     * 用户主动切键盘后，把选择写回 prefs。
      *
-     * `smartMatchKeyboard()` 认不出 18/14/26 键的区别（都是同一个方案 id），
-     * 所以每次重建都会掉回 default；这里在它之后再补一次。
+     * 万象三套方案沿用 layout + last_keyboard：`smartMatchKeyboard()` 认不出 18/14/26 键的
+     * 区别（都是同一个方案 id），所以每次重建都会掉回 default，这里在它之后再补一次；
+     * 其它方案（rime-ice / 自建）没有这层对应关系，改走「按方案记忆」的通用表。
      */
-    /** 用户主动切键盘后，把形态写回 prefs（只在我们自己的方案下生效）。 */
-    private fun syncWanxiangLayout(keyboardId: String) {
+    private fun rememberKeyboardChoice(keyboardId: String) {
         val schemaId = runCatching { rime.run { statusCached }.schemaId }.getOrNull()
-        if (schemaId.isNullOrEmpty() || !WanxiangKeyboard.owns(schemaId)) return
+        if (schemaId.isNullOrEmpty()) return
+        // 万象三套方案沿用 layout + last_keyboard；其它方案（rime-ice / 自建）走按方案的通用表
+        if (!WanxiangKeyboard.owns(schemaId)) {
+            if (WanxiangKeyboard.isRememberable(keyboardId) && presetKeyboardIds.contains(keyboardId)) {
+                chosenKeyboardBySchema[schemaId] = keyboardId
+            }
+            WanxiangKeyboard.rememberKeyboardFor(schemaId, keyboardId)
+            return
+        }
         WanxiangKeyboard.rememberLayout(keyboardId)
         WanxiangKeyboard.rememberKeyboard(keyboardId)
     }
@@ -333,7 +349,9 @@ class KeyboardWindow :
     private fun wanxiangKeyboardIdOrNull(): String? {
         if (!WanxiangPrefs.isReady() || !WanxiangPrefs.restoreKeyboard) return null
         val schemaId = runCatching { rime.run { statusCached }.schemaId }.getOrNull() ?: return null
-        if (schemaId.isEmpty()) return null
+        // 只在我们自己的方案上生效。last_keyboard 是万象的全局记录，非万象方案（rime-ice / 自建）
+        // 如果也读它，就会被拽回万象上次用的键盘 —— 表现就是「怎么切都回到默认 26 键」。
+        if (!WanxiangKeyboard.owns(schemaId)) return null
         WanxiangKeyboard.rememberedKeyboard(presetKeyboardIds)?.let { return it }
         val layout = WanxiangPrefs.layout
         val target = WanxiangKeyboard.keyboardIdOf(schemaId, layout) ?: return null
@@ -347,6 +365,23 @@ class KeyboardWindow :
             return currentKeyboardId.takeIf { it in presetKeyboardIds }
         }
         return target
+    }
+
+    /**
+     * 非万象方案：这个方案下用户上次手动切的键盘；没有记过 / 不该干预时返回 null。
+     *
+     * 万象方案由 [wanxiangKeyboardIdOrNull] 按 layout / last_keyboard 恢复，这里主动让开，
+     * 避免两套记忆互相覆盖。
+     */
+    private fun rememberedKeyboardForSchema(): String? {
+        // 只受「每个方案记住键盘布局」控制：万象那套有自己的开关（restore_keyboard），
+        // 这里再串一次会让用户开了新开关却什么都不发生。
+        if (!WanxiangPrefs.isReady() || !WanxiangPrefs.rememberKeyboardPerSchema) return null
+        val schemaId = runCatching { rime.run { statusCached }.schemaId }.getOrNull() ?: return null
+        if (schemaId.isEmpty() || WanxiangKeyboard.owns(schemaId)) return null
+        // 先看本进程里这次刚选的（面板点完立刻收起时 prefs 还没被读到也不至于丢），再看 prefs。
+        chosenKeyboardBySchema[schemaId]?.takeIf { it in presetKeyboardIds }?.let { return it }
+        return WanxiangKeyboard.rememberedKeyboardFor(schemaId, presetKeyboardIds)
     }
 
     /**
@@ -484,6 +519,12 @@ class KeyboardWindow :
 
     fun switchKeyboard(to: String, fromUser: Boolean = false) {
         val target = evalKeyboard(to)
+        // 计算器键盘：打开临时选项 _bamboo_calc，让 native 引擎把面板送来的
+        // 算式字符写进输入缓冲并直算；切到任何别的键盘立即关掉。
+        // 选项以 "_" 开头，不会写进用户配置，切换方案时由 librime 自动清理。
+        runCatching {
+            rime.run { setRuntimeOption("_bamboo_calc", target == "calculator") }
+        }.onFailure { Timber.w(it, "切换计算器模式失败: $target") }
         ContextCompat.getMainExecutor(service).execute {
             if (cachedKeyboards.containsKey(target)) {
                 if (target == currentKeyboardId) {
@@ -517,11 +558,11 @@ class KeyboardWindow :
                 lastKeyboardId = target
                 currentKeyboard?.refreshKeyBehaviors(targetConfig)
                 currentKeyboardView?.invalidateAllKeys()
-                if (fromUser) syncWanxiangLayout(target)
+                if (fromUser) rememberKeyboardChoice(target)
                 SoundEffectManager.applyLayoutSoundTheme(targetConfig.soundTheme)
                 return@execute
             }
-            if (fromUser) syncWanxiangLayout(target)
+            if (fromUser) rememberKeyboardChoice(target)
             cachedKeyboards.remove(target)
             currentKeyboardView?.onDetach()
             currentKeyboard?.lastAsciiMode = rime.run { statusCached }.isAsciiMode
@@ -595,9 +636,17 @@ class KeyboardWindow :
                     }
                 }
             }
-        // 我们自己的方案下，直接把「设置里记的形态」当成目标，避免先切 default 再纠正
+        // 我们自己的方案下，直接把「设置里记的形态」当成目标，避免先切 default 再纠正；
+        // 其它方案按「这个方案上次手动切的键盘」恢复，但只对普通文本输入生效 ——
+        // 数字 / 电话 / 日期 / 密码框仍按输入类型强制切，不能被键盘记忆覆盖。
+        plainTextInput = targetKeyboard.isEmpty()
         val wanxiangTarget = wanxiangKeyboardIdOrNull()
-        val effectiveTarget = if (wanxiangTarget != null) wanxiangTarget else targetKeyboard
+        val effectiveTarget =
+            when {
+                wanxiangTarget != null -> wanxiangTarget
+                targetKeyboard.isEmpty() -> rememberedKeyboardForSchema() ?: ""
+                else -> targetKeyboard
+            }
         switchKeyboard(effectiveTarget)
         val isAsciiMode = rime.run { statusCached }.isAsciiMode
         if (targetKeyboard == ".ascii" || targetKeyboard == "number") {
@@ -652,7 +701,11 @@ class KeyboardWindow :
     override fun onRimeSchemaUpdated(schema: SchemaItem) {
         // 算不出目标键盘时保持原样。以前这里硬切 ".default"，它会和 onAttached 里的
         // restoreWanxiangKeyboard() 互相覆盖，表现为「切不到 / 两个键盘来回跳」。
-        val target = wanxiangKeyboardIdOrNull() ?: return
+        // 非万象方案换到一个记过键盘的方案时，这里补一次（只限普通文本框，
+        // 数字 / 密码框仍由 onStartInput 按输入类型强制切）。
+        val target = wanxiangKeyboardIdOrNull()
+            ?: rememberedKeyboardForSchema().takeIf { plainTextInput }
+            ?: return
         switchKeyboard(target)
     }
 

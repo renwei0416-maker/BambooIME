@@ -132,6 +132,14 @@ class MainFragment : PaddingPreferenceFragment() {
             ) {
                 releaseBundledThemes()
             }
+            // 方案工具和「更新 / 释放内置主题」同属顶部维护区块。
+            addPreference(
+                "方案工具",
+                "热门方案与自选仓库：全新拉取、增量拉取、装 Release 包、备份与历史",
+                R.drawable.ic_baseline_download_24,
+            ) {
+                findNavController().navigateWithAnim(NavigationRoute.SchemeTool)
+            }
             addCategory("") {
                 isIconSpaceReserved = false
                 addDestinationPreference(

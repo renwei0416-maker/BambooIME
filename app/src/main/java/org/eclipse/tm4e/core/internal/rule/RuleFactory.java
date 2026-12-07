@@ -69,7 +69,7 @@ public final class RuleFactory {
                             : IRawRepository.merge(repository, desc.getRepository());
                     var patterns = desc.getPatterns();
                     if (patterns == null && desc.getInclude() != null) {
-                        patterns = List.of(new RawRule().setInclude(desc.getInclude()));
+                        patterns = Collections.singletonList(new RawRule().setInclude(desc.getInclude()));
                     }
                     return new IncludeOnlyRule(
                             ruleId,
@@ -247,7 +247,8 @@ public final class RuleFactory {
             }
         }
 
-        return new CompilePatternsResult(r.toArray(RuleId[]::new), patterns.size() != r.size());
+        // Collection.toArray(IntFunction) 需要 Android API 33，低版本设备会 NoSuchMethodError
+        return new CompilePatternsResult(r.toArray(new RuleId[0]), patterns.size() != r.size());
     }
 
     private RuleFactory() {

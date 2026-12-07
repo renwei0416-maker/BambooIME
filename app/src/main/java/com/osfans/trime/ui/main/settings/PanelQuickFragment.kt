@@ -67,6 +67,22 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
                     }
                 },
             )
+            // 「按方案记忆」是上面那个开关的补充：万象三套方案一直会记，
+            // 这个开关只决定 rime-ice / 自建方案这类「不像万象」的方案要不要各记各的。
+            addPreference(
+                BambooSwitch(context).apply {
+                    key = "remember_keyboard_per_schema"
+                    title = "每个方案记住键盘布局"
+                    isChecked = WanxiangPrefs.rememberKeyboardPerSchema
+                    summary = "开：所有方案都保持切换的键盘布局。关：收起后下次切回默认键盘。"
+                    isIconSpaceReserved = false
+                    setOnPreferenceChangeListener { _, newValue ->
+                        WanxiangPrefs.rememberKeyboardPerSchema = newValue as Boolean
+                        refreshScreen()
+                        true
+                    }
+                },
+            )
         }
 
         screen.addBambooCategory("面板", "长按「切换键」弹什么；主题显式绑定长按时以主题为准") {}

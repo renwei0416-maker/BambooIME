@@ -12,6 +12,7 @@
  */
 package org.eclipse.tm4e.languageconfiguration.internal.supports;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -33,7 +34,7 @@ import org.eclipse.tm4e.languageconfiguration.internal.utils.RegExpUtils;
  */
 public class OnEnterSupport {
 
-	private static final List<CharacterPair> DEFAULT_BRACKETS = List.of(
+	private static final List<CharacterPair> DEFAULT_BRACKETS = Arrays.asList(
 			new CharacterPair("(", ")"), //$NON-NLS-1$ //$NON-NLS-2$
 			new CharacterPair("{", "}"), //$NON-NLS-1$ //$NON-NLS-2$
 			new CharacterPair("[", "]")); //$NON-NLS-1$ //$NON-NLS-2$

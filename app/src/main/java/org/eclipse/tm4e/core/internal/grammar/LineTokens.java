@@ -227,7 +227,8 @@ final class LineTokens {
 			this._tokens.getLast().setStartIndex(0);
 		}
 
-		return this._tokens.toArray(IToken[]::new);
+		// Collection.toArray(IntFunction) 需要 Android API 33，低版本设备会 NoSuchMethodError
+		return this._tokens.toArray(new IToken[0]);
 	}
 
 	int[] getBinaryResult(final StateStack stack, final int lineLength) {

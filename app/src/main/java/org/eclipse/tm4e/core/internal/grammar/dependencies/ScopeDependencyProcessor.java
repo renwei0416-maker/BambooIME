@@ -21,6 +21,7 @@ import static org.eclipse.tm4e.core.internal.utils.NullSafetyHelper.castNonNull;
 
 import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
@@ -169,7 +170,7 @@ public final class ScopeDependencyProcessor {
 		if (context.repository != null) {
 			final var rule = context.repository.getRule(ruleName);
 			if (rule != null) {
-				collectExternalReferencesInRules(List.of(rule), context, result);
+				collectExternalReferencesInRules(Collections.singletonList(rule), context, result);
 			}
 		}
 	}

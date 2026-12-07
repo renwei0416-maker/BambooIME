@@ -38,7 +38,7 @@ object TextMateSetup {
         // Register file provider unconditionally; without it nothing else works.
         try {
             FileProviderRegistry.getInstance().addFileProvider(AssetsFileResolver(assets))
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Timber.e(e, "Failed to register TextMate asset provider")
             return
         }
@@ -49,7 +49,7 @@ object TextMateSetup {
         grammarsLoaded = try {
             GrammarRegistry.getInstance().loadGrammars(LANGUAGES_PATH)
             true
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Timber.e(e, "Failed to load TextMate grammars")
             false
         }
@@ -59,7 +59,7 @@ object TextMateSetup {
     private fun loadThemeSafely(path: String, name: String, dark: Boolean) {
         try {
             ThemeRegistry.getInstance().loadTheme(loadThemeModel(path, name, dark))
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Timber.e(e, "Failed to load TextMate theme $name")
         }
     }
@@ -80,7 +80,7 @@ object TextMateSetup {
                 val fallback = if (isDark) THEME_LIGHT_NAME else THEME_DARK_NAME
                 ThemeRegistry.getInstance().setTheme(fallback)
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Timber.e(e, "Failed to apply TextMate theme $target")
         }
     }
@@ -89,7 +89,7 @@ object TextMateSetup {
         ensureInitialized(assets)
         return try {
             TextMateColorScheme.create(ThemeRegistry.getInstance())
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Timber.e(e, "Failed to create TextMate color scheme")
             EditorColorScheme()
         }
@@ -101,7 +101,7 @@ object TextMateSetup {
         if (!grammarsLoaded) return PlainLanguage(useTab)
         return try {
             WideIdentifierTextMateLanguage.create(scopeName).also { it.useTab(useTab) }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Timber.e(e, "Failed to create TextMate language for $scopeName")
             PlainLanguage(useTab)
         }

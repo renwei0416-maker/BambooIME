@@ -60,6 +60,10 @@ object WanxiangPrefs {
     private const val KEY_LAYOUT = "layout"
     private const val KEY_RESTORE_KEYBOARD = "restore_keyboard"
     private const val KEY_LAST_KEYBOARD = "last_keyboard"
+    private const val KEY_REMEMBER_KEYBOARD = "remember_keyboard_per_schema"
+
+    /** 按方案存键盘 id：`keyboard_by_schema_<schemaId>`，与万象的 last_keyboard 互不影响。 */
+    private const val KEY_KEYBOARD_BY_SCHEMA = "keyboard_by_schema_"
     private const val KEY_PANEL_LONG_PRESS = "panel_long_press"
     private const val KEY_PANEL_ACTIONS = "panel_actions"
     private const val KEY_ENCODE = "encode"
@@ -138,6 +142,31 @@ object WanxiangPrefs {
     var lastKeyboard: String
         get() = ready().getString(KEY_LAST_KEYBOARD, "").orEmpty()
         set(v) = ready().edit { putString(KEY_LAST_KEYBOARD, v) }
+
+    /**
+     * 是否按方案分别记住用户手动切的键盘（默认开）。
+     *
+     * 万象三套方案一直走 [layout] / [lastKeyboard]；开关只决定「其它方案」要不要用
+     * 按方案的通用表 —— 开着时每个方案各记各的，切方案不串味。
+     */
+    var rememberKeyboardPerSchema: Boolean
+        get() = ready().getBoolean(KEY_REMEMBER_KEYBOARD, true)
+        set(v) = ready().edit { putBoolean(KEY_REMEMBER_KEYBOARD, v) }
+
+    /** 某个方案下用户手动切的键盘 id；没记过返回空串。 */
+    fun keyboardOfSchema(schemaId: String): String {
+        if (schemaId.isEmpty()) return ""
+        return ready().getString(KEY_KEYBOARD_BY_SCHEMA + schemaId, "").orEmpty()
+    }
+
+    /** 记下某个方案下用户手动切的键盘 id（只在 [rememberKeyboardPerSchema] 开着时由调用方写）。 */
+    fun rememberKeyboardOfSchema(
+        schemaId: String,
+        keyboardId: String,
+    ) {
+        if (schemaId.isEmpty() || keyboardId.isEmpty()) return
+        ready().edit { putString(KEY_KEYBOARD_BY_SCHEMA + schemaId, keyboardId) }
+    }
 
     /** 长按切换键是否打开我们的「键盘与方案」面板（默认开）。 */
     var panelOnLongPress: Boolean
@@ -293,10 +322,14 @@ object WanxiangPrefs {
         set(value) = ready().edit { putBoolean(KEY_HIDE_NUMBER_ROW, value) }
 
     fun resetToDefaults() {
+        // 按方案记忆的键盘表键名都带前缀，先取快照再逐条删
+        val perSchemaKeys = ready().all.keys.filter { it.startsWith(KEY_KEYBOARD_BY_SCHEMA) }
         ready().edit {
             putInt(KEY_LAYOUT, LAYOUT_26)
             putBoolean(KEY_RESTORE_KEYBOARD, true)
             putString(KEY_LAST_KEYBOARD, "")
+            putBoolean(KEY_REMEMBER_KEYBOARD, true)
+            perSchemaKeys.forEach { remove(it) }
             putString(KEY_ENCODE, ENCODE_QUANPIN)
             putString(KEY_SCHEME, SCHEMES.first())
             putInt(KEY_AUX, AUX_NONE)

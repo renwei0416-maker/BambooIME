@@ -5,6 +5,7 @@
 package com.osfans.trime.data.theme
 
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import androidx.annotation.ColorInt
@@ -139,6 +140,7 @@ object ColorManager : ThemeResolver {
         borderPx: Int = 0,
         cornerRadius: Float = 0f,
         alpha: Int = 255,
+        visibleBorderFallback: Boolean = false,
     ): Drawable? = when (val drawable = getDrawable(colorKey)) {
         is GradientDrawable ->
             drawable.also {
@@ -146,7 +148,13 @@ object ColorManager : ThemeResolver {
                 it.alpha = MathUtils.clamp(alpha, 0, 255)
                 if (!borderColorKey.isNullOrEmpty()) {
                     try {
-                        val borderColor = getColor(borderColorKey)
+                        // 只给自绘面板用：主题写透明/缺省边框时，用兜底色画一条浅线，
+                        // 避免「无边框主题」把手写板按钮、符号面板格线一起抹掉。
+                        val borderColor = if (visibleBorderFallback) {
+                            getVisibleBorderColor(borderColorKey, colorKey)
+                        } else {
+                            getColor(borderColorKey)
+                        }
                         it.setStroke(borderPx, borderColor)
                     } catch (_: Exception) {
                     }
@@ -155,4 +163,36 @@ object ColorManager : ThemeResolver {
 
         else -> drawable?.also { it.alpha = MathUtils.clamp(alpha, 0, 255) }
     }
+
+    /**
+     * 自绘面板（手写板、符号面板）的边框兜底色。
+     *
+     * 取 [borderKey]：没定义、解析失败或 alpha 低于 [MIN_BORDER_ALPHA] 时，视为「主题不要边框」，
+     * 用 [faceKey] 的底色与 [textKey] 的文字色按 [BORDER_FALLBACK_RATIO] 混出一条浅线；
+     * 只要主题给了可见边框色就原样返回，不影响正常主题。
+     */
+    @ColorInt
+    fun getVisibleBorderColor(
+        borderKey: String,
+        faceKey: String,
+        textKey: String = "key_text_color",
+    ): Int {
+        val border = runCatching { getColor(borderKey) }.getOrNull()
+        if (border != null && Color.alpha(border) >= MIN_BORDER_ALPHA) return border
+        val face = runCatching { getColor(faceKey) }.getOrDefault(Color.TRANSPARENT)
+        val text = runCatching { getColor(textKey) }.getOrDefault(Color.TRANSPARENT)
+        // 底色/文字色本身也透明时退到黑白，保证任何主题下都还能画出边界
+        val base = if (Color.alpha(face) == 0) Color.WHITE else face
+        val ink = if (Color.alpha(text) == 0) Color.BLACK else text
+        val ratio = BORDER_FALLBACK_RATIO
+        return Color.argb(
+            255,
+            (Color.red(base) + (Color.red(ink) - Color.red(base)) * ratio).toInt(),
+            (Color.green(base) + (Color.green(ink) - Color.green(base)) * ratio).toInt(),
+            (Color.blue(base) + (Color.blue(ink) - Color.blue(base)) * ratio).toInt(),
+        )
+    }
+
+    private const val MIN_BORDER_ALPHA = 0x20
+    private const val BORDER_FALLBACK_RATIO = 0.18f
 }
