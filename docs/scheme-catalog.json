@@ -85,6 +85,48 @@
       "release": "auto",
       "estSize": 4,
       "note": "极点五笔 86，体积极小（约 3.4 MB），仓库根没有 default.yaml，安装时会自动生成"
+    },
+    {
+      "id": "rime-cangjie",
+      "name": "倉頡輸入",
+      "repo": "rime/rime-cangjie",
+      "branch": "master",
+      "type": "git",
+      "root": "",
+      "exclude": [],
+      "synthesizeDefault": false,
+      "schemaList": ["cangjie5"],
+      "release": "auto",
+      "estSize": 1,
+      "note": "倉頡輸入（五代倉頡），约 0.6 MB；反查走全拼，缺依赖时可用「方案检测修复」"
+    },
+    {
+      "id": "rime-tiger",
+      "name": "虎码",
+      "repo": "fcxxxz/rime-tiger",
+      "branch": "main",
+      "type": "git",
+      "root": "",
+      "exclude": ["docs/**", "scripts/**", "tests/**", "icons/**", "vendor/**", "01 */**", "Rime皮肤编辑器/**", "配置说明/**", "tigress_ci*", "tigress_simp_ci*"],
+      "synthesizeDefault": false,
+      "schemaList": ["tiger", "tigress"],
+      "release": "auto",
+      "estSize": 48,
+      "note": "虎码（单字 tiger / 词库 tigress），全字集 99144 字，同步后约 48 MB"
+    },
+    {
+      "id": "rime-zhengma",
+      "name": "郑码",
+      "repo": "chen32768/zhengma_for_rime",
+      "branch": "master",
+      "type": "git",
+      "root": "",
+      "exclude": [],
+      "synthesizeDefault": false,
+      "schemaList": ["zhengma", "zhengma_trad", "zhengma_pinyin"],
+      "release": "auto",
+      "estSize": 2,
+      "note": "传统郑码 86 版，含郑码拼音反查；缺依赖时可用「方案检测修复」"
     }
   ]
 }
