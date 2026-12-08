@@ -30,9 +30,6 @@
 [submodule "librime-octagram"]
 	path = app/src/main/jni/librime-plugins/librime-octagram
 	url = https://github.com/lotem/librime-octagram.git
-[submodule "librime-calculator"]
-	path = app/src/main/jni/librime-plugins/librime-calculator
-	url = https://github.com/Carlson24/librime-calculator.git
 [submodule "librime-user-predict"]
 	path = app/src/main/jni/librime-plugins/librime-user-predict
 	url = https://github.com/Carlson24/librime-user-predict.git
