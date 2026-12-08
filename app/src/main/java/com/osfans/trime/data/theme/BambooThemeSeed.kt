@@ -22,9 +22,7 @@ import java.io.IOException
  *
  * 所以内置资产放 `assets/bamboo-themes/`（不进 sync 清单），由这里管理：
  *
- * 1. [ensure]（启动）：先比对 APK 内 `bamboo-themes/VERSION` 与上次铺开的版本，
- *    版本变了就整体覆盖一次（升级 APK 后主题修复能自动生效，不必手动「释放内置主题」）；
- *    版本没变时按主题判断 —— 某套主题在用户目录里不完整（缺 `.lua` 或缺 `lib/<目录>/`）
+ * 1. [ensure]（启动）：按主题判断 —— 某套主题在用户目录里不完整（缺 `.lua` 或缺 `lib/<目录>/`）
  *    就把这套补齐；已经完整的主题一律不动，老用户手改过的主题不会被悄悄改掉。
  * 2. [releaseAll]（设置页「释放内置主题」）：无条件覆盖这 5 套主题与全部内置字体，
  *    用于「我想回到出厂状态」。只覆盖同名文件，绝不删除用户目录里我们没有的文件，
@@ -80,37 +78,10 @@ object BambooThemeSeed {
     /** 上游 `ThemePrefs.selectedTheme` 的默认值，等于「用户从没选过主题」。 */
     private const val UPSTREAM_DEFAULT_THEME = "catppuccin"
 
-    /** 记录已铺开的主题资产版本，APK 内 `bamboo-themes/VERSION` 变化时整体覆盖一次。 */
-    private const val SEED_PREFS = "bamboo_theme_seed"
-    private const val KEY_ASSET_VERSION = "assets_version"
-    private const val VERSION_ASSET = "$ASSET_ROOT/VERSION"
-
     fun ensure(context: Context) {
-        runCatching { ensureFreshAssets(context) }
+        runCatching { ensureInner(context) }
             .onFailure { Timber.w(it, "BambooThemeSeed: 铺设出厂主题失败") }
     }
-
-    /**
-     * APK 带的新版主题资产（`VERSION` 变化）落地后，老用户不需要再手动点「释放内置主题」：
-     * 版本不同就整体覆盖一次，并记下新版本号。
-     */
-    private fun ensureFreshAssets(context: Context) {
-        val prefs = context.getSharedPreferences(SEED_PREFS, Context.MODE_PRIVATE)
-        val bundled = readAssetVersion(context)
-        val installed = prefs.getString(KEY_ASSET_VERSION, null)
-        if (bundled.isNullOrBlank() || bundled == installed) {
-            ensureInner(context)
-            return
-        }
-        releaseAll(context)
-        prefs.edit().putString(KEY_ASSET_VERSION, bundled).apply()
-        Timber.d("BambooThemeSeed: 主题资产 %s -> %s，已整体覆盖", installed, bundled)
-    }
-
-    private fun readAssetVersion(context: Context): String? =
-        runCatching {
-            context.assets.open(VERSION_ASSET).bufferedReader().use { it.readText() }.trim()
-        }.getOrNull()
 
     /**
      * 无条件覆盖：把 6 套内置主题（`.lua` + `lib/<目录>/`）与全部内置字体写回用户目录。

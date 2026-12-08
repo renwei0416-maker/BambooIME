@@ -2,11 +2,11 @@
   "versionName": "4.0.6",
   "versionCode": 2026120902,
   "publishedAt": "2026-12-09",
-  "notes": "修复内置主题「可爱兔」没有深色配色的问题（补上「可爱兔·暗」，系统深色自动切换）；升级安装后主题资产按版本自动更新，不用再手动释放；主题包更新为 themes-4.0.6.zip。",
+  "notes": "修复内置主题「可爱兔」没有深色配色的问题（补上「可爱兔·暗」，系统深色自动切换）；已装过 4.0.5 的话，升级后点一次「释放内置主题」即可看到深色；主题包更新为 themes-4.0.6.zip。",
   "apk": {
     "name": "com.bambooime-4.0.6-arm64-v8a-release.apk",
-    "size": 92456408,
-    "sha256": "12BD083CC5AB25678E720CE92C3F914C549120E6710B7F17660AF0F000665DE0",
+    "size": 92455990,
+    "sha256": "D0AA0FA55BC740C4116C87A653A1ECFF5C3596213BC62FC921E5503B4D211232",
     "urls": [
       "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.0.6/com.bambooime-4.0.6-arm64-v8a-release.apk",
       "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.0.6/com.bambooime-4.0.6-arm64-v8a-release.apk"
