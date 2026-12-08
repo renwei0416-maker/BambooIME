@@ -461,19 +461,31 @@ class Key(
             }
         }
 
+    /**
+     * 按下背景：按键自己配了 hilited_key_back_color 时优先用它（可爱兔主题用来换成
+     * 提亮 30% 的键帽图，按下时仍是键帽纹理），否则回落到整套配色里对应状态的高亮色。
+     */
+    private fun getPressedBackground(): Drawable? =
+        selfConfig?.hlKeyBackColor?.takeIf { it.isNotEmpty() }?.let { parent.resolver.getDrawable(it) }
+            ?: when (appearanceType) {
+                2 -> hlOnKeyBackground
+                1 -> hlOffKeyBackground ?: hlKeyBackground
+                else -> hlKeyBackground
+            }
+
     fun getBackgroundDrawable(): Drawable? = when (appearanceType) {
-        2 -> if (isPressed) hlOnKeyBackground else onKeyBackground
+        2 -> if (isPressed) getPressedBackground() else onKeyBackground
 
         1 -> {
             if (isPressed) {
-                hlOffKeyBackground ?: hlKeyBackground
+                getPressedBackground()
             } else {
                 selfConfig?.keyBackColor.takeIf { !it.isNullOrEmpty() }?.let { keyBackground }
                     ?: (offKeyBackground ?: keyBackground)
             }
         }
 
-        else -> if (isPressed) hlKeyBackground else keyBackground
+        else -> if (isPressed) getPressedBackground() else keyBackground
     }
 
     fun getTextColor(): Int = when (appearanceType) {

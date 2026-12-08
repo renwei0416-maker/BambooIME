@@ -6,12 +6,15 @@
 package com.osfans.trime.ui.main.settings
 
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.Toolbar
 import android.content.Context
-import android.graphics.Typeface
-import android.os.SystemClock
 import android.content.Intent
-import android.widget.CheckBox
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +23,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -28,6 +32,7 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -67,6 +72,8 @@ import com.osfans.trime.data.scheme.ShaKind
 import com.osfans.trime.data.scheme.net.SchemeHostClient
 import com.osfans.trime.receiver.RimeIntentReceiver
 import com.osfans.trime.ui.main.NavigationRoute
+import com.osfans.trime.ui.common.SettingsPaletteResolver
+import com.osfans.trime.ui.common.SettingsStyler
 import com.osfans.trime.ui.common.buildDialog
 import com.osfans.trime.util.navigateWithAnim
 import com.osfans.trime.util.toast
@@ -141,7 +148,7 @@ class SchemeToolFragment : Fragment() {
     private var customTargetDir: File? = null
     private var customEntry: SchemeCatalogEntry? = null
     private var task: Job? = null
-    private var mirrorRow: TextView? = null
+    private var mirrorRow: SchemeToolRowView? = null
     private var downloadStartedAt = 0L
     private var lastProgressAt = 0L
     private var lastProgressBytes = 0L
@@ -196,6 +203,54 @@ class SchemeToolFragment : Fragment() {
         reload()
     }
 
+    override fun onStart() {
+        super.onStart()
+        applyDarkChrome()
+    }
+
+    override fun onStop() {
+        restoreHostChrome()
+        super.onStop()
+    }
+
+    /**
+     * 本页是固定深色：进入时把宿主工具栏、窗口与状态栏一起压成 st_bg。
+     * AppBarLayout 用 padding 让出状态栏位置，露出来的是窗口背景，两处都得刷，
+     * 否则头和尾还是设置页原本的浅色，和页面割裂。
+     */
+    @Suppress("DEPRECATION")
+    private fun applyDarkChrome() {
+        val activity = activity ?: return
+        val bg = activity.getColor(R.color.st_bg)
+        val text = activity.getColor(R.color.st_text)
+        val sub = activity.getColor(R.color.st_sub)
+        activity.findViewById<Toolbar>(R.id.toolbar)?.apply {
+            background = ColorDrawable(bg)
+            setTitleTextColor(text)
+            setSubtitleTextColor(sub)
+            val tint = ColorStateList.valueOf(text)
+            navigationIcon = navigationIcon?.apply { setTintList(tint) }
+            overflowIcon = overflowIcon?.apply { setTintList(tint) }
+        }
+        val window = activity.window
+        window.setBackgroundDrawable(ColorDrawable(bg))
+        window.decorView.setBackgroundColor(bg)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+    }
+
+    /** 离开页面时交还给设置页自己的配色，避免其它页面还顶着深色工具栏。 */
+    private fun restoreHostChrome() {
+        val activity = activity ?: return
+        val palette = runCatching { SettingsPaletteResolver.resolve(activity) }.getOrNull() ?: return
+        SettingsStyler.applyWindow(activity, palette)
+        SettingsStyler.applyToolbar(activity.findViewById(R.id.toolbar), palette)
+    }
+
     private fun bindViews(root: View) {
         statusTitle = root.findViewById(R.id.statusTitle)
         statusSubtitle = root.findViewById(R.id.statusSubtitle)
@@ -248,8 +303,8 @@ class SchemeToolFragment : Fragment() {
     private fun renderSchemePanel() {
         shownEntries = entries + customSources.map { it.toCatalogEntry() }
         val names = shownEntries.map { schemeLabel(it) }
-        val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, names)
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        val adapter = ArrayAdapter(requireContext(), R.layout.item_scheme_spinner, names)
+        adapter.setDropDownViewResource(R.layout.item_scheme_spinner_dropdown)
         schemeSpinner.adapter = adapter
         if (shownEntries.isEmpty()) {
             schemeMeta.text = "内置清单为空，试试「工具」里的「刷新内置方案清单」。"
@@ -397,7 +452,7 @@ class SchemeToolFragment : Fragment() {
             val row = TextView(requireContext()).apply {
                 text = "▸ ${source.name} · ${source.host}/${source.repo}@${source.branch}"
                 textSize = 12f
-                setTextColor(requireContext().getColor(R.color.text))
+                setTextColor(requireContext().getColor(R.color.st_text))
                 setPadding(0, dp(6), 0, dp(6))
                 setOnClickListener {
                     repoInput.setText("https://${source.host}/${source.repo}")
@@ -414,7 +469,7 @@ class SchemeToolFragment : Fragment() {
     private fun hintRow(text: String): TextView = TextView(requireContext()).apply {
         this.text = text
         textSize = 12f
-        setTextColor(requireContext().getColor(R.color.subtext0))
+        setTextColor(requireContext().getColor(R.color.st_sub))
         setPadding(0, dp(6), 0, dp(6))
     }
 
@@ -443,12 +498,20 @@ class SchemeToolFragment : Fragment() {
     private fun smallButton(text: String, onClick: () -> Unit): Button =
         Button(requireContext(), null, android.R.attr.buttonBarButtonStyle).apply {
             this.text = text
-            textSize = 11f
+            textSize = 12f
+            setTextColor(requireContext().getColor(R.color.st_text))
+            setBackgroundResource(R.drawable.bg_st_btn_secondary)
+            backgroundTintList = null
+            isAllCaps = false
             minWidth = 0
             minimumWidth = 0
             minHeight = 0
             minimumHeight = 0
-            setPadding(dp(6), dp(2), dp(6), dp(2))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { rightMargin = dp(6) }
             setOnClickListener { onClick() }
         }
 
@@ -1280,7 +1343,7 @@ class SchemeToolFragment : Fragment() {
             this.text = text
             textSize = sizeSp
             if (bold) setTypeface(typeface, Typeface.BOLD)
-            setTextColor(context.getColor(R.color.text))
+            setTextColor(context.getColor(R.color.st_text))
             setPadding(0, dp(5), 0, dp(5))
             setLineSpacing(dp(2).toFloat(), 1f)
         }
@@ -1293,7 +1356,7 @@ class SchemeToolFragment : Fragment() {
         val check = CheckBox(context).apply {
             text = healthFixLabel(fix)
             textSize = 12f
-            setTextColor(context.getColor(R.color.text))
+            setTextColor(context.getColor(R.color.st_text))
             isChecked = true
         }
         parent.addView(check)
@@ -1307,7 +1370,7 @@ class SchemeToolFragment : Fragment() {
                 val schemaCheck = CheckBox(context).apply {
                     text = schema.id
                     textSize = 11f
-                    setTextColor(context.getColor(R.color.subtext0))
+                    setTextColor(context.getColor(R.color.st_sub))
                     isChecked = true
                 }
                 nested.addView(schemaCheck)
@@ -1349,7 +1412,7 @@ class SchemeToolFragment : Fragment() {
             body.addView(
                 healthText(context, change.preview.take(4000), 11f, false).apply {
                     setTypeface(Typeface.MONOSPACE)
-                    setTextColor(context.getColor(R.color.subtext0))
+                    setTextColor(context.getColor(R.color.st_sub))
                 },
             )
         }
@@ -1526,7 +1589,7 @@ class SchemeToolFragment : Fragment() {
                 append("这个方案不是用方案工具装的，没有同步记录")
             }
         }
-        setBadges("正在检查本地改动…" to R.color.subtext0)
+        setBadges("正在检查本地改动…" to R.color.st_sub)
         viewLifecycleOwner.lifecycleScope.launch {
             val status = withContext(Dispatchers.IO) {
                 manifest?.let { runCatching { SchemeStatus.detect(dir, it) }.getOrNull() }
@@ -1534,13 +1597,13 @@ class SchemeToolFragment : Fragment() {
             if (!isAdded) return@launch
             when {
                 status == null -> setBadges()
-                status.hasChanges -> setBadges("⚠ 本地有改动：${status.summary}" to R.color.red)
-                else -> setBadges("✓ 本地与上次同步一致" to R.color.green)
+                status.hasChanges -> setBadges("⚠ 本地有改动：${status.summary}" to R.color.st_danger)
+                else -> setBadges("✓ 本地与上次同步一致" to R.color.st_success)
             }
         }
     }
 
-    /** 状态卡下方的徽标（每个徽标一个独立 TextView）。 */
+    /** 状态卡下方的徽标（每个徽标一个独立胶囊 TextView）。 */
     private fun setBadges(vararg badges: Pair<String, Int>) {
         statusBadges.removeAllViews()
         badges.forEach { (text, color) ->
@@ -1550,7 +1613,12 @@ class SchemeToolFragment : Fragment() {
                     this.text = text
                     setTextColor(context.getColor(color))
                     textSize = 11f
+                    setBackgroundResource(R.drawable.bg_st_chip)
                     setPadding(dp(10), dp(4), dp(10), dp(4))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { rightMargin = dp(6) }
                 },
             )
         }
@@ -1576,30 +1644,119 @@ class SchemeToolFragment : Fragment() {
             findNavController().navigateWithAnim(NavigationRoute.PackageList)
         })
         toolList.addView(toolRow("刷新内置方案清单", "从 docs/scheme-catalog.json 拉最新清单") { refreshCatalog() })
-        mirrorRow = toolRow("下载加速（镜像）", "", null).also { row ->
-            row.text = mirrorLabel()
+        val (mirrorTitle, mirrorSubtitle) = mirrorLabels()
+        mirrorRow = toolRow(mirrorTitle, mirrorSubtitle, divider = false).also { row ->
             row.setOnClickListener {
                 SchemeMirror.setEnabled(!SchemeMirror.isEnabled())
-                row.text = mirrorLabel()
+                val (title, subtitle) = mirrorLabels()
+                row.setRowText(title, subtitle)
                 footer.text = "共 ${entries.size} 个内置方案 · ${customSources.size} 个自定义仓库 · 镜像${if (SchemeMirror.isEnabled()) "已开启" else "已关闭"}"
             }
             toolList.addView(row)
         }
     }
 
-    private fun mirrorLabel(): String =
-        "下载加速（镜像）：${if (SchemeMirror.isEnabled()) "已开启" else "已关闭"}\nGitHub 下载先走 ghfast.top / gh-proxy.com，失败自动回退"
+    private fun mirrorLabels(): Pair<String, String> =
+        "下载加速（镜像）：${if (SchemeMirror.isEnabled()) "已开启" else "已关闭"}" to
+        "GitHub 下载先走 ghfast.top / gh-proxy.com，失败自动回退"
 
-    private fun toolRow(title: String, subtitle: String, onClick: (() -> Unit)?): TextView =
-        TextView(requireContext()).apply {
-            text = if (subtitle.isEmpty()) title else "$title\n$subtitle"
-            textSize = 14f
-            setTextColor(requireContext().getColor(R.color.text))
-            setLineSpacing(dp(2).toFloat(), 1f)
-            setPadding(0, dp(12), 0, dp(12))
-            setBackgroundResource(android.R.drawable.list_selector_background)
-            onClick?.let { setOnClickListener { it() } }
+    private fun toolRow(
+        title: String,
+        subtitle: String,
+        divider: Boolean = true,
+        onClick: (() -> Unit)? = null,
+    ): SchemeToolRowView = SchemeToolRowView(requireContext()).apply {
+        setRowText(title, subtitle)
+        showDivider(divider)
+        onClick?.let { block -> setOnClickListener { block() } }
+    }
+
+    /** 工具区一行：标题 + 说明 + 右侧箭头 + 底部细分隔线。 */
+    private class SchemeToolRowView(
+        context: Context,
+    ) : LinearLayout(context) {
+        private val titleView: TextView
+        private val subtitleView: TextView
+        private val dividerView: View
+
+        init {
+            orientation = VERTICAL
+            setBackgroundResource(R.drawable.bg_st_row)
+            isClickable = true
+            titleView = TextView(context).apply {
+                textSize = 14f
+                setTextColor(context.getColor(R.color.st_text))
+            }
+            subtitleView = TextView(context).apply {
+                textSize = 11f
+                setTextColor(context.getColor(R.color.st_sub))
+                setLineSpacing(dp(2).toFloat(), 1f)
+                visibility = GONE
+            }
+            val texts = LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(
+                    titleView,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                addView(
+                    subtitleView,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            val chevron = TextView(context).apply {
+                text = "›"
+                textSize = 18f
+                setTextColor(context.getColor(R.color.st_sub))
+                setPadding(dp(8), 0, 0, 0)
+            }
+            val content = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(13), 0, dp(13))
+                addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(
+                    chevron,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            dividerView = View(context).apply {
+                setBackgroundColor(context.getColor(R.color.st_stroke))
+            }
+            addView(
+                content,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            addView(
+                dividerView,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)),
+            )
         }
+
+        fun setRowText(title: String, subtitle: String) {
+            titleView.text = title
+            subtitleView.text = subtitle
+            subtitleView.visibility = if (subtitle.isEmpty()) GONE else VISIBLE
+        }
+
+        fun showDivider(show: Boolean) {
+            dividerView.visibility = if (show) VISIBLE else GONE
+        }
+
+        private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    }
 
     private fun activeEntry(): SchemeCatalogEntry? {
         val id = SchemaPackageManager.activePackageId

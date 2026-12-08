@@ -13,6 +13,7 @@ import com.osfans.trime.BuildConfig
 import com.osfans.trime.data.base.DataManager
 import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.util.Const
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -167,15 +168,18 @@ object UpdateCenter {
         var lastError: Throwable? = null
         for (url in asset.urls.ifEmpty { urls(context, "", "") }) {
             if (url.isBlank()) continue
+            // 先写 .part，校验通过再改名：取消/失败时删掉半截文件，不在缓存里留坏包
+            val target = File(context.cacheDir, targetName)
+            val part = File(target.parentFile, "${target.name}.part")
+            var lastPercent = -1
             try {
-                val target = File(context.cacheDir, targetName)
                 val request = Request.Builder().url(url).build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) error("HTTP ${response.code}")
                     val body = response.body ?: error("空响应")
                     val total = body.contentLength().takeIf { it > 0 } ?: asset.size
                     body.byteStream().use { input ->
-                        target.outputStream().use { output ->
+                        part.outputStream().use { output ->
                             val buffer = ByteArray(256 * 1024)
                             var copied = 0L
                             while (true) {
@@ -184,24 +188,38 @@ object UpdateCenter {
                                 output.write(buffer, 0, n)
                                 copied += n
                                 if (total > 0) {
-                                    onProgress(((copied * 100) / total).toInt().coerceIn(0, 100))
+                                    val percent = ((copied * 100) / total).toInt().coerceIn(0, 100)
+                                    // 只在百分比变化时回到主线程通知，避免 RecyclerView 在 IO 线程被通知、界面不刷新
+                                    if (percent != lastPercent) {
+                                        lastPercent = percent
+                                        withContext(Dispatchers.Main.immediate) { onProgress(percent) }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                if (asset.size > 0 && target.length() != asset.size) {
-                    error("大小不符：${target.length()} != ${asset.size}")
+                if (asset.size > 0 && part.length() != asset.size) {
+                    error("大小不符：${part.length()} != ${asset.size}")
                 }
                 if (asset.sha256.isNotBlank()) {
-                    val actual = sha256(target)
+                    val actual = sha256(part)
                     if (!actual.equals(asset.sha256, ignoreCase = true)) {
                         error("sha256 不符：$actual")
                     }
                 }
+                if (target.exists()) target.delete()
+                if (!part.renameTo(target)) {
+                    part.copyTo(target, overwrite = true)
+                    part.delete()
+                }
                 Timber.i("Update: downloaded %s -> %s", url, target.absolutePath)
                 return@withContext target
+            } catch (ce: CancellationException) {
+                part.delete()
+                throw ce
             } catch (t: Throwable) {
+                part.delete()
                 Timber.w(t, "Update: download failed from %s", url)
                 lastError = t
             }
@@ -239,6 +257,7 @@ object UpdateCenter {
             }
         }.getOrDefault(0)
         var written = 0
+        var lastPercent = -1
         ZipInputStream(zip.inputStream()).use { input ->
             val buffer = ByteArray(256 * 1024)
             while (true) {
@@ -259,7 +278,11 @@ object UpdateCenter {
                 }
                 written++
                 if (totalEntries > 0) {
-                    onProgress(((written * 100) / totalEntries).coerceIn(0, 100))
+                    val percent = ((written * 100) / totalEntries).coerceIn(0, 100)
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        withContext(Dispatchers.Main.immediate) { onProgress(percent) }
+                    }
                 }
             }
         }

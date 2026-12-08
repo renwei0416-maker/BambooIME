@@ -33,6 +33,7 @@ import timber.log.Timber
 class UpdateFragment : PaddingPreferenceFragment() {
     private var manifest: UpdateManifest? = null
     private var busy = false
+    private var checking = false
 
     private var checkPref: Preference? = null
     private var latestPref: Preference? = null
@@ -155,12 +156,12 @@ class UpdateFragment : PaddingPreferenceFragment() {
     }
 
     private fun doCheck() {
-        if (busy) return
-        busy = true
+        if (checking) return
+        checking = true
         setLatest(getString(R.string.update_checking))
         lifecycleScope.launch {
             val result = UpdateCenter.fetchManifest(requireContext())
-            busy = false
+            checking = false
             result.onSuccess { m ->
                 manifest = m
                 val has = UpdateCenter.hasUpdate(requireContext(), m)
@@ -198,9 +199,14 @@ class UpdateFragment : PaddingPreferenceFragment() {
     private fun doInstallApk() {
         val m = manifest ?: return
         val asset = m.apk ?: return
-        if (busy) return
+        if (busy) {
+            requireContext().toast(R.string.update_busy)
+            return
+        }
         if (!ensureCanInstall()) return
         busy = true
+        apkPref?.isEnabled = false
+        apkPref?.summary = getString(R.string.update_downloading, 0)
         lifecycleScope.launch {
             val result = runCatching {
                 UpdateCenter.download(requireContext(), asset, UpdateCenter.apkFileName(m)) { percent ->
@@ -208,6 +214,7 @@ class UpdateFragment : PaddingPreferenceFragment() {
                 }
             }
             busy = false
+            apkPref?.isEnabled = true
             result.onSuccess { file ->
                 apkPref?.summary = getString(R.string.update_download_apk_summary)
                 runCatching { UpdateCenter.installApk(requireContext(), file) }
@@ -226,8 +233,13 @@ class UpdateFragment : PaddingPreferenceFragment() {
     private fun doInstallThemes() {
         val m = manifest ?: return
         val asset = m.themes ?: return
-        if (busy) return
+        if (busy) {
+            requireContext().toast(R.string.update_busy)
+            return
+        }
         busy = true
+        themePref?.isEnabled = false
+        themePref?.summary = getString(R.string.update_downloading, 0)
         lifecycleScope.launch {
             val result = runCatching {
                 val zip = UpdateCenter.download(requireContext(), asset, UpdateCenter.themeZipName(m)) { percent ->
@@ -238,6 +250,7 @@ class UpdateFragment : PaddingPreferenceFragment() {
                 }
             }
             busy = false
+            themePref?.isEnabled = true
             result.onSuccess { count ->
                 themePref?.summary = getString(R.string.update_download_theme_summary)
                 requireContext().toast(getString(R.string.update_theme_done, count))

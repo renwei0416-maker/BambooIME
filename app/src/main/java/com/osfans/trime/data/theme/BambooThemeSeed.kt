@@ -58,6 +58,7 @@ object BambooThemeSeed {
     private val LIB_DIR_NAMES = mapOf(
         "ChucaiJiannuan" to "cjn",
         "CreamGarden" to "cg",
+        "CuteRabbit" to "cr",
         "DevPalettes" to "dev",
         "Gboard" to "gboard",
         "Gmk" to "gmk",
@@ -66,6 +67,14 @@ object BambooThemeSeed {
 
     /** 内置的全部主题 id。新增/删除内置主题时只需改这里与 [LIB_DIR_NAMES]。 */
     val BUNDLED_THEME_IDS = LIB_DIR_NAMES.keys.toList()
+
+    /**
+     * 已下线的内置主题：用户目录里可能还留着旧版本拷贝（`ensureInner` 只补不删），
+     * 升级后要主动清掉，否则主题列表里会残留一个已经不再维护的条目。
+     */
+    private val RETIRED_THEME_LIB_DIRS = mapOf(
+        "Typewriter" to "tw",
+    )
 
     /** 上游 `ThemePrefs.selectedTheme` 的默认值，等于「用户从没选过主题」。 */
     private const val UPSTREAM_DEFAULT_THEME = "catppuccin"
@@ -76,7 +85,7 @@ object BambooThemeSeed {
     }
 
     /**
-     * 无条件覆盖：把 5 套内置主题（`.lua` + `lib/<目录>/`）与全部内置字体写回用户目录。
+     * 无条件覆盖：把 6 套内置主题（`.lua` + `lib/<目录>/`）与全部内置字体写回用户目录。
      *
      * 失败即抛 [IOException]，不吞、不计数。
      */
@@ -88,6 +97,7 @@ object BambooThemeSeed {
             copyFile(context, "$ASSET_ROOT/$THEME_DIR/$id.lua", File(themesDir, "$id.lua"), overwrite = true)
             copyTree(context, "$ASSET_ROOT/$LIB_DIR/$libDirName", File(themesDir, "$LIB_DIR/$libDirName"), overwrite = true)
         }
+        cleanupRetiredThemes(themesDir)
         copyTree(context, "$ASSET_ROOT/$FONT_DIR", fontsDir, overwrite = true)
         copyTree(context, "$ASSET_ROOT/$BACKGROUND_DIR", File(themesDir, BACKGROUND_DIR), overwrite = true)
         Timber.d("BambooThemeSeed: 已全部覆盖")
@@ -105,10 +115,19 @@ object BambooThemeSeed {
             copyFile(context, "$ASSET_ROOT/$THEME_DIR/$id.lua", lua, overwrite = false)
             copyTree(context, "$ASSET_ROOT/$LIB_DIR/$libDirName", lib, overwrite = false)
         }
+        cleanupRetiredThemes(themesDir)
         copyTree(context, "$ASSET_ROOT/$FONT_DIR", fontsDir, overwrite = false)
         copyTree(context, "$ASSET_ROOT/$BACKGROUND_DIR", File(themesDir, BACKGROUND_DIR), overwrite = false)
 
         adoptDefaultThemeOnce(themesDir)
+    }
+
+    /** 删除已下线内置主题在用户目录里的旧副本（主题 lua + 私有 lib 目录）。 */
+    private fun cleanupRetiredThemes(themesDir: File) {
+        RETIRED_THEME_LIB_DIRS.forEach { (id, libDirName) ->
+            runCatching { File(themesDir, "$id.lua").delete() }
+            runCatching { File(themesDir, "$LIB_DIR/$libDirName").deleteRecursively() }
+        }
     }
 
     /** 复制单个资产；[overwrite] 为 false 时「目标已存在且非空」就跳过。 */

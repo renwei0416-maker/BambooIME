@@ -20,6 +20,7 @@ import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import com.osfans.trime.data.clipboard.ClipboardHistoryStore
 import com.osfans.trime.data.clipboard.SyncClipboardManager
+import com.osfans.trime.data.CacheJanitor
 import com.osfans.trime.data.db.ClipboardHelper
 import com.osfans.trime.data.db.SyncEntryType
 import com.osfans.trime.data.prefs.AppPrefs
@@ -177,6 +178,10 @@ class TrimeApplication : Application() {
                     runCatching { CrashLogExporter.checkAndExportHistoricalExits(applicationContext, getLastPid()) }
                     runCatching { CrashLogExporter.cleanupOldLogs() }
                 }
+            }
+            // 兜底清理历史下载残留：只删 7 天前的 sherpa_* 半截 zip / *.tmp / *.part，不碰正在用的文件
+            coroutineScope.launch {
+                runCatching { CacheJanitor.purgeStale(applicationContext) }
             }
         } catch (e: Exception) {
             e.fillInStackTrace()

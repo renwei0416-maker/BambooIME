@@ -3,6 +3,9 @@ local S = safe_require("gmk.key_style") -- 按键样式
 
 local keyboard = keyboard {
   name = "Gmk T9",
+  -- 九宫键区单独高度：比主题基准矮，让 T9 更紧凑（其它布局不受影响）
+  keyboard_height = 200,
+  keyboard_height_land = 156,  -- 横屏保持主题原有高度
   author = "Carlson24(鹤衔春雪)",
   ascii_mode = false,
   label_transform = "NONE",
@@ -19,9 +22,9 @@ local keyboard = keyboard {
     row {
       keys = {
         key { spacer = true, width = 0.15 },
-        key(merge(S.base, key { label = { { text = "分词" } }, click = "1", label_symbol = { { text = "`" } }, swipe_up = "`", hint = { { text = "1" } } })),
-        key(merge(S.base, key { label = { { text = "ABC" } }, click = "2", label_symbol = { { text = "#" } }, swipe_up = "#", popup = { "a", "b", "c", "A", "B", "C" }, hint = { { text = "2" } } })),
-        key(merge(S.base, key { label = { { text = "DEF" } }, click = "3", label_symbol = { { text = "@" } }, swipe_up = "@", popup = { "d", "e", "f", "D", "E", "F" }, hint = { { text = "3" } } })),
+        key(merge(S.base, key { key_text_size = 16, key_hint_offset_y = 3, label = { { text = "分词" } }, click = "1", label_symbol = { { text = "`" } }, swipe_up = "`", hint = { { text = "1" } } })),
+        key(merge(S.base, key { key_text_size = 16, key_hint_offset_y = 3, label = { { text = "ABC" } }, click = "2", label_symbol = { { text = "#" } }, swipe_up = "#", popup = { "a", "b", "c", "A", "B", "C" }, hint = { { text = "2" } } })),
+        key(merge(S.base, key { key_text_size = 16, key_hint_offset_y = 3, label = { { text = "DEF" } }, click = "3", label_symbol = { { text = "@" } }, swipe_up = "@", popup = { "d", "e", "f", "D", "E", "F" }, hint = { { text = "3" } } })),
         -- 退格：单击删除；左滑删到行首、右滑回退最近一笔、上滑删一个词、下滑 Esc（与 45 键一致）
         key(merge(S.backspace, key {
           click       = "BackSpace",
@@ -36,28 +39,28 @@ local keyboard = keyboard {
     row {
       keys = {
         key { spacer = true, width = 0.15 },
-        key(merge(S.mantle, key { label = { { text = "GHI" } }, click = "4", label_symbol = { { text = "$" } }, swipe_up = "$", popup = { "g", "h", "i", "G", "H", "I" }, hint = { { text = "4" } } })),
-        key(merge(S.mantle, key { label = { { text = "JKL" } }, click = "5", label_symbol = { { text = "%" } }, swipe_up = "%", popup = { "j", "k", "l", "J", "K", "L" }, hint = { { text = "5" } } })),
-        key(merge(S.mantle, key { label = { { text = "MNO" } }, click = "6", label_symbol = { { text = "&" } }, swipe_up = "&", popup = { "m", "n", "o", "M", "N", "O" }, hint = { { text = "6" } } })),
+        key(merge(S.mantle, key { key_text_size = 16, key_hint_offset_y = 3, label = { { text = "GHI" } }, click = "4", label_symbol = { { text = "$" } }, swipe_up = "$", popup = { "g", "h", "i", "G", "H", "I" }, hint = { { text = "4" } } })),
+        key(merge(S.mantle, key { key_text_size = 16, key_hint_offset_y = 3, label = { { text = "JKL" } }, click = "5", label_symbol = { { text = "%" } }, swipe_up = "%", popup = { "j", "k", "l", "J", "K", "L" }, hint = { { text = "5" } } })),
+        key(merge(S.mantle, key { key_text_size = 16, key_hint_offset_y = 3, label = { { text = "MNO" } }, click = "6", label_symbol = { { text = "&" } }, swipe_up = "&", popup = { "m", "n", "o", "M", "N", "O" }, hint = { { text = "6" } } })),
         key(merge(S.clean, key { click = "T9Clean", width = 0.15 }))
       }
     },
     row {
       keys = {
         key { spacer = true, width = 0.15 },
-        key(merge(S.crust, key { label = { { text = "PQRS" } }, click = "7", label_symbol = { { text = "+" } }, swipe_up = "+", popup = { "p", "q", "r", "s", "P", "Q", "R", "S" }, hint = { { text = "7" } } })),
-        key(merge(S.crust, key { label = { { text = "TUV" } }, click = "8", label_symbol = { { text = "-" } }, swipe_up = "-", popup = { "t", "u", "v", "T", "U", "V" }, hint = { { text = "8" } } })),
-        key(merge(S.crust, key { label = { { text = "WXYZ" } }, click = "9", label_symbol = { { text = "=" } }, swipe_up = "=", popup = { "w", "x", "y", "z", "W", "X", "Y", "Z" }, hint = { { text = "9" } } })),
+        key(merge(S.crust, key { key_text_size = 16, key_hint_offset_y = 3, label = { { text = "PQRS" } }, click = "7", label_symbol = { { text = "+" } }, swipe_up = "+", popup = { "p", "q", "r", "s", "P", "Q", "R", "S" }, hint = { { text = "7" } } })),
+        key(merge(S.crust, key { key_text_size = 16, key_hint_offset_y = 3, label = { { text = "TUV" } }, click = "8", label_symbol = { { text = "-" } }, swipe_up = "-", popup = { "t", "u", "v", "T", "U", "V" }, hint = { { text = "8" } } })),
+        key(merge(S.crust, key { key_text_size = 16, key_hint_offset_y = 3, label = { { text = "WXYZ" } }, click = "9", label_symbol = { { text = "=" } }, swipe_up = "=", popup = { "w", "x", "y", "z", "W", "X", "Y", "Z" }, hint = { { text = "9" } } })),
         key(merge(S.func, key { click = "ZiTools", width = 0.15 }))
       }
     },
     row {
       keys = {
-        key(merge(S.symbol, key { click = "KeyboardNumber", label_symbol = { { text = "ic@calculator-variant" } }, popup = { "BambooSymbol", "Calculator", "ThemeReload", "Deploy" }, has_menu = "Tab", width = 0.15 })),
-        key(merge(S.slash, key { click = "/", label_symbol = { { text = "[" } }, swipe_up = "[", hint = { { text = "ic@list-box-outline" } }, swipe_down = "SchemeList", swipe_left = "HideSymbols", width = 0.13 })),
-        key(merge(S.space, key { label = { { text = "␣" } }, click = "Space", long_click = "VoiceAi", swipe_down = "LiquidEmoji", key_text_offset_y = 1 })),
-        key(merge(S.switch, key { click = "KeyboardEnglish", label_symbol = { { text = "]" } }, swipe_up = "]", long_click = "BambooKeyPanel", hint = { { text = "ic@web" } }, swipe_down = "IMESwitch", width = 0.13 })),
-        key(merge(S.enter, key { swipe_up = "AI", swipe_right = "ClipboardAI", label = { { text = "enter_labels" } }, click = "Enter", width = 0.15 }))
+        key(merge(S.symbol, key { key_text_size = 20, symbol_text_size = 6, click = "KeyboardNumber", label_symbol = { { text = "ic@calculator-variant" } }, popup = { "BambooSymbol", "Calculator", "ThemeReload", "Deploy" }, has_menu = "Tab", width = 0.15 })),
+        key(merge(S.slash, key { key_text_size = 20, click = "/", label_symbol = { { text = "[" } }, swipe_up = "[", hint = { { text = "ic@list-box-outline" } }, swipe_down = "SchemeList", swipe_left = "HideSymbols", width = 0.13 })),
+        key(merge(S.space, key { key_text_size = 18, label = { { text = "␣" } }, click = "Space", long_click = "VoiceAi", swipe_down = "LiquidEmoji", key_text_offset_y = 1 })),
+        key(merge(S.switch, key { key_text_size = 20, click = "KeyboardEnglish", label_symbol = { { text = "]" } }, swipe_up = "]", long_click = "BambooKeyPanel", hint = { { text = "ic@web" } }, swipe_down = "IMESwitch", width = 0.13 })),
+        key(merge(S.enter, key { key_text_size = 20, swipe_up = "AI", swipe_right = "ClipboardAI", label = { { text = "enter_labels" } }, click = "Enter", width = 0.15 }))
       }
     }
   }

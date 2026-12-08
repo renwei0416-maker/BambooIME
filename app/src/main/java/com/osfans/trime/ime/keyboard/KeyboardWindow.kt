@@ -38,6 +38,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import org.kodein.di.instance
+import splitties.dimensions.dp
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.frameLayout
 import splitties.views.dsl.core.lParams
@@ -205,8 +206,25 @@ class KeyboardWindow :
      */
     internal fun emitHeight(useUnscaled: Boolean) {
         val kb = currentKeyboard ?: return
-        val base = if (useUnscaled) kb.keyboardHeightUnscaled else kb.keyboardHeight
+        val base =
+            if (useUnscaled) {
+                // 面板（功能面板 / 手写板 / 拍照识字）按「主题基准高」兜底：
+                // 九宫等单独配了 keyboard_height 的矮键盘不会把面板一起压扁。
+                maxOf(kb.keyboardHeightUnscaled, themeBaseHeight())
+            } else {
+                kb.keyboardHeight
+            }
         _currentKeyboardHeight.tryEmit(base + (currentKeyboardView?.bottomShadowExtent ?: 0))
+    }
+
+    /** 主题 style 的基准键区高度（px），横屏时取横屏覆盖值。 */
+    private fun themeBaseHeight(): Int {
+        var height = theme.generalStyle.keyboardHeight
+        if (context.isLandscapeMode()) {
+            val land = theme.generalStyle.keyboardHeightLand
+            if (land > 0) height = land
+        }
+        return context.dp(height)
     }
 
     private fun attachKeyboard(target: String) {
@@ -711,6 +729,10 @@ class KeyboardWindow :
 
     override fun onRimeOptionUpdated(value: RimeMessage.OptionMessage.Data) {
         val option = value.option
+        // 中英切换键随 ascii_mode 换键帽图：先同步 Keyboard 上的状态，末尾 invalidateAllKeys() 统一重绘
+        if (option == "ascii_mode") {
+            currentKeyboard?.lastAsciiMode = value.value
+        }
         when {
             option.startsWith("_keyboard_") -> {
                 val target = option.removePrefix("_keyboard_")

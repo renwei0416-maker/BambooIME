@@ -9,6 +9,7 @@ import com.osfans.trime.data.packaging.SchemaPackStore
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -40,12 +41,11 @@ object WanxiangInstaller {
         dest: File,
         onProgress: (Long, Long) -> Unit,
     ): Boolean = withContext(Dispatchers.IO) {
-        var ok = false
-        runCatching {
+        try {
             val resp = client.newCall(Request.Builder().url(url).build()).execute()
             if (!resp.isSuccessful) {
                 Timber.w("wanxiang: HTTP ${resp.code} for $url")
-                return@runCatching
+                return@withContext false
             }
             // 对象存储走 chunked 时 body 的长度是 -1，但 header 里通常还有，
             // 拿不到就只能显示「已下载多少」，别显示假百分比。
@@ -71,9 +71,16 @@ object WanxiangInstaller {
                 }
             }
             if (done > 0 && done != lastNotify) onProgress(done, total)
-            ok = dest.length() > 0
-        }.onFailure { Timber.w(it, "wanxiang: download failed") }
-        ok
+            dest.length() > 0
+        } catch (ce: CancellationException) {
+            // 取消（返回/停止）：删掉半截文件并继续向上抛，让调用方知道是取消而不是失败
+            dest.delete()
+            throw ce
+        } catch (e: Throwable) {
+            dest.delete()
+            Timber.w(e, "wanxiang: download failed")
+            false
+        }
     }
 
     /**

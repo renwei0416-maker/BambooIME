@@ -25,6 +25,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -255,36 +256,43 @@ object SherpaModelPack {
         onProgress: (Float, String) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val target = File(context.cacheDir, "sherpa_${spec.id}_${System.nanoTime()}.zip")
-        val request = Request.Builder().url(source.url).build()
-        downloadClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val body = response.body ?: throw IOException("响应为空")
-            val total = body.contentLength().takeIf { it > 0 } ?: spec.bytes
-            var copied = 0L
-            BufferedInputStream(body.byteStream(), BUFFER).use { input ->
-                BufferedOutputStream(FileOutputStream(target), BUFFER).use { output ->
-                    val buffer = ByteArray(BUFFER)
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n <= 0) break
-                        output.write(buffer, 0, n)
-                        copied += n
-                        val ratio = (copied.toFloat() / total).coerceIn(0f, 0.99f)
-                        onProgress(ratio, "下载 ${source.label} ${copied / (1024 * 1024)}/${total / (1024 * 1024)} MB")
+        try {
+            val request = Request.Builder().url(source.url).build()
+            downloadClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val body = response.body ?: throw IOException("响应为空")
+                val total = body.contentLength().takeIf { it > 0 } ?: spec.bytes
+                var copied = 0L
+                BufferedInputStream(body.byteStream(), BUFFER).use { input ->
+                    BufferedOutputStream(FileOutputStream(target), BUFFER).use { output ->
+                        val buffer = ByteArray(BUFFER)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n <= 0) break
+                            output.write(buffer, 0, n)
+                            copied += n
+                            val ratio = (copied.toFloat() / total).coerceIn(0f, 0.99f)
+                            onProgress(ratio, "下载 ${source.label} ${copied / (1024 * 1024)}/${total / (1024 * 1024)} MB")
+                        }
                     }
                 }
             }
-        }
-        if (target.length() != spec.bytes) {
+            if (target.length() != spec.bytes) {
+                throw IOException("大小不符（${target.length()} ≠ ${spec.bytes}）")
+            }
+            val digest = sha256(target)
+            if (!digest.equals(spec.sha256, ignoreCase = true)) {
+                throw IOException("校验失败（sha256 不符）")
+            }
+            target
+        } catch (ce: CancellationException) {
+            // 取消（返回/停止）：清掉半截 zip，不在缓存里越积越多
             target.delete()
-            throw IOException("大小不符（${target.length()} ≠ ${spec.bytes}）")
-        }
-        val digest = sha256(target)
-        if (!digest.equals(spec.sha256, ignoreCase = true)) {
+            throw ce
+        } catch (t: Throwable) {
             target.delete()
-            throw IOException("校验失败（sha256 不符）")
+            throw t
         }
-        target
     }
 
     private suspend fun installZip(

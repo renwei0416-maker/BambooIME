@@ -8,6 +8,7 @@ package com.osfans.trime.infer
 import android.content.Context
 import android.net.Uri
 import com.osfans.trime.data.base.DataManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -192,8 +193,8 @@ object NnlmModelPack {
         target.parentFile?.mkdirs()
         var lastError: Throwable? = null
         for (url in urls) {
+            val tmp = File(target.parentFile, "$FILE_NAME.tmp")
             try {
-                val tmp = File(target.parentFile, "$FILE_NAME.tmp")
                 downloadTo(url, tmp, onProgress)
                 val got = sha256(tmp)
                 if (!got.equals(SHA256, ignoreCase = true)) {
@@ -207,7 +208,12 @@ object NnlmModelPack {
                 }
                 onProgress(1f)
                 return
+            } catch (ce: CancellationException) {
+                // 取消（返回/停止）：删半截 tmp，不留残包
+                tmp.delete()
+                throw ce
             } catch (e: Throwable) {
+                tmp.delete()
                 lastError = e
                 Timber.w(e, "NnlmModelPack: download failed %s", url)
             }
