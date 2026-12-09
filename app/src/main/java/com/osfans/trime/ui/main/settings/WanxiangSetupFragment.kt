@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
- * 万象拼音「新用户设置向导」。
+ * 「输入方案配置向导」：按步骤配置输入方案（第一版只做万象拼音）。
  *
  * 五页：
  *  0. 分流 —— 我是新用户 / 我是老用户（方案包自己放）

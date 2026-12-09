@@ -41,7 +41,7 @@ import splitties.views.textAppearance
  *  [R.styleable.DialogSeekBarPreferenceAttrs_seekBarIncrement].
  * @property unit The unit to show after the value. Set to an empty string to disable this feature.
  */
-class DialogSeekBarPreference : DialogPreference {
+open class DialogSeekBarPreference : DialogPreference {
     private var value = 0
     var default: Int
     var systemDefaultText: String? = null

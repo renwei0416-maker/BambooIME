@@ -365,7 +365,7 @@ fun PreferenceGroup.addAccentChipPreference(
     )
 }
 
-/** 淡红底 + 左侧竖条：设置页里的「设置向导」用它。 */
+/** 淡红底 + 左侧竖条：设置页里的「输入方案配置向导」用它。 */
 fun PreferenceGroup.addAccentBarPreference(
     title: String,
     summary: String? = null,

@@ -17,10 +17,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceScreen
+import com.osfans.trime.R
 import com.osfans.trime.actions.shot.ShotAiPrefs
 import com.osfans.trime.actions.shot.ShotBallOverlay
 import com.osfans.trime.actions.shot.ShotBallPrefs
+import com.osfans.trime.ui.common.BambooCategoryPreference
+import com.osfans.trime.ui.common.BambooClick
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 
 /**
@@ -48,10 +52,32 @@ class ShotSettingsFragment : PaddingPreferenceFragment() {
         val ctx = requireContext()
         preferenceScreen =
             preferenceManager.createPreferenceScreen(ctx).apply {
-                addCategory(ctx, "权限与状态") { fillPermission(ctx, it) }
-                addCategory(ctx, "AI 视觉（截图问图用）") { fillVision(ctx, it) }
-                addCategory(ctx, "AI 动作") { fillActions(ctx, it) }
-                addCategory(ctx, "说明") { fillHints(ctx, it) }
+                addCategory(
+                    ctx,
+                    "权限与状态",
+                    "无障碍截图权限与桌面浮球；没有权限时相关项目不可用",
+                ) { fillPermission(ctx, it) }
+                addCategory(
+                    ctx,
+                    "AI 视觉（截图问图用）",
+                    "截图问图用的接口、模型与 Key，和「回退与 AI」的文本配置分开",
+                ) { fillVision(ctx, it) }
+                addCategory(
+                    ctx,
+                    "AI 动作",
+                    "扇形菜单上的按钮；名称最多 4 个字，可停用或删除",
+                ) { fillActions(ctx, it) }
+                addCategory(
+                    ctx,
+                    "说明",
+                    "菜单排版与取图范围",
+                ) { fillHints(ctx, it) }
+
+                addDelegateRestoreAll {
+                    ShotBallPrefs.enabled = false
+                    ShotBallOverlay.hide()
+                    rebuildScreen()
+                }
             }
     }
 
@@ -59,9 +85,17 @@ class ShotSettingsFragment : PaddingPreferenceFragment() {
     private fun PreferenceScreen.addCategory(
         context: Context,
         title: String,
+        subtitle: String,
         fill: (PreferenceCategory) -> Unit,
     ) {
-        val category = PreferenceCategory(context).apply { this.title = title }
+        val category =
+            BambooCategoryPreference(context).apply {
+                layoutResource = R.layout.preference_bamboo_category
+                isIconSpaceReserved = false
+                isPersistent = false
+                this.title = title
+                setSubtitle(subtitle)
+            }
         addPreference(category)
         fill(category)
     }
@@ -93,7 +127,15 @@ class ShotSettingsFragment : PaddingPreferenceFragment() {
 
         // 浮球是独立功能：没权限时置灰，点它只去开权限，不悄悄改开关状态
         category.addPreference(
-            row(context, "截图浮球") {
+            row(
+                context,
+                "截图浮球",
+                restore = {
+                    ShotBallPrefs.enabled = false
+                    ShotBallOverlay.hide()
+                    rebuildScreen()
+                },
+            ) {
                 val granted = isShotServiceEnabled(context)
                 summary =
                     if (!granted) {
@@ -251,13 +293,17 @@ class ShotSettingsFragment : PaddingPreferenceFragment() {
     private fun row(
         context: Context,
         title: String,
+        restore: (() -> Unit)? = null,
         block: Preference.() -> Unit = {},
-    ): Preference =
-        Preference(context).apply {
+    ): Preference {
+        val pref: Preference = if (restore == null) Preference(context) else BambooClick(context)
+        (pref as? BambooClick)?.onRestore = restore
+        return pref.apply {
             this.title = title
             isIconSpaceReserved = false
             block()
         }
+    }
 
     private fun actionDialog(
         context: Context,

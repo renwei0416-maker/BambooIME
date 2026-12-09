@@ -9,7 +9,7 @@ import com.osfans.trime.data.prefs.AppearancePrefs
 import androidx.annotation.ColorInt
 
 /**
- * 设置界面的设计 token（P0 视觉重构）。
+ * 设置界面的设计 token（P0 视觉重构，方案 A「石墨·雾蓝」）。
  *
  * 与 [SettingsPalette] 的区别：那是"从键盘主题派生 6 个角色"的老逻辑，
  * 仍在「外观 → 检查当前取色」里用来解释颜色来源；这里是**固定设计系统**：
@@ -24,42 +24,117 @@ data class SettingsTokens(
     @param:ColorInt val background: Int,
     /** 卡片底色。 */
     @param:ColorInt val card: Int,
-    /** 主文字。 */
+    /** 主文字（墨色）。 */
     @param:ColorInt val textPrimary: Int,
     /** 次文字（说明、分组标题）。 */
     @param:ColorInt val textSecondary: Int,
-    /** 强调色（开关、滑块、选中态、可点击图标）。 */
+    /** 强调色（少量点缀，≤5% 面积）。 */
     @param:ColorInt val accent: Int,
-    /** 卡片内分隔线。 */
+    /** 卡片内分隔线 / 1dp 描边。 */
     @param:ColorInt val divider: Int,
     /** 危险操作。 */
     @param:ColorInt val danger: Int,
+    /** 中性 chip 底色（标签、次级按钮）。 */
+    @param:ColorInt val chip: Int,
+    /** 选中态胶囊底色（墨色 / 深色下反相）。 */
+    @param:ColorInt val pill: Int,
+    /** 选中态胶囊上的文字与图标。 */
+    @param:ColorInt val onPill: Int,
     val isDark: Boolean,
     /** 强调色是否跟随键盘主题。 */
     val followTheme: Boolean,
 )
 
+/** 间距与圆角（dp）。 */
+object SettingsDimens {
+    const val SIDE_DP = 20f
+    const val CARD_RADIUS_DP = 18f
+    const val CARD_PADDING_DP = 16f
+    const val ROW_MIN_HEIGHT_DP = 56f
+    const val ROW_PADDING_H_DP = 16f
+    const val ROW_PADDING_V_DP = 12f
+    const val SECTION_GAP_DP = 22f
+    const val GRID_GAP_DP = 10f
+    const val ICON_SIZE_DP = 22f
+    const val TAB_HEIGHT_DP = 36f
+    const val TAB_RADIUS_DP = 19f
+}
+
+/** 字号（sp）。 */
+object SettingsType {
+    const val TITLE_SP = 28f
+    const val HERO_SP = 22f
+    const val LABEL_SP = 15.5f
+    const val SUMMARY_SP = 12.5f
+    const val CATEGORY_SP = 13f
+    const val FOOTER_SP = 11f
+}
+
+/** 动效时长与位移（ms / dp）。 */
+object SettingsMotion {
+    const val TAB_FADE_MS = 180L
+    const val TAB_SHIFT_DP = 6f
+    const val PAGE_FADE_MS = 220L
+    const val PAGE_SHIFT_DP = 16f
+    const val SWITCH_MS = 220L
+    const val STAGGER_MS = 30L
+    const val SLIDER_TICK_MS = 40L
+}
+
 object SettingsTokensResolver {
-    private const val LIGHT_BG = 0xFFF5F6F4.toInt()
+    private const val LIGHT_BG = 0xFFF6F7F9.toInt()
     private const val LIGHT_CARD = 0xFFFFFFFF.toInt()
-    private const val LIGHT_TEXT = 0xFF1B211E.toInt()
-    private const val LIGHT_SUB = 0xFF6B7671.toInt()
-    private const val LIGHT_DIVIDER = 0xFFE6EAE7.toInt()
+    private const val LIGHT_TEXT = 0xFF15181E.toInt()
+    private const val LIGHT_SUB = 0xFF6C7482.toInt()
+    private const val LIGHT_LINE = 0xFFE6E8EE.toInt()
+    private const val LIGHT_CHIP = 0xFFF1F3F7.toInt()
+    private const val LIGHT_PILL = 0xFF171A20.toInt()
+    private const val LIGHT_ON_PILL = 0xFFFFFFFF.toInt()
+    private const val LIGHT_ACCENT = 0xFF3E6F9E.toInt()
     private const val LIGHT_DANGER = 0xFFC0392B.toInt()
 
-    private const val DARK_BG = 0xFF101316.toInt()
-    private const val DARK_CARD = 0xFF1B1F22.toInt()
-    private const val DARK_TEXT = 0xFFE9EFEA.toInt()
-    private const val DARK_SUB = 0xFF93A09A.toInt()
-    private const val DARK_DIVIDER = 0xFF2A3033.toInt()
+    private const val DARK_BG = 0xFF0F1115.toInt()
+    private const val DARK_CARD = 0xFF171A20.toInt()
+    private const val DARK_TEXT = 0xFFEDEFF4.toInt()
+    private const val DARK_SUB = 0xFF98A1AF.toInt()
+    private const val DARK_LINE = 0xFF242832.toInt()
+    private const val DARK_CHIP = 0xFF1E222B.toInt()
+    private const val DARK_PILL = 0xFFEDEFF4.toInt()
+    private const val DARK_ON_PILL = 0xFF0F1115.toInt()
+    private const val DARK_ACCENT = 0xFF8FB4D8.toInt()
     private const val DARK_DANGER = 0xFFE8705F.toInt()
 
-    /** 品牌墨绿：浅色下直接用，深色下提亮一档以免发闷。 */
+    /** 旧品牌色，仅保留给尚未迁移的调用方（新界面用 A 配色 accent）。 */
     const val BRAND_LIGHT = 0xFF2F4F43.toInt()
     const val BRAND_DARK = 0xFF7FB39A.toInt()
 
+    /**
+     * 跟随键盘主题时整页都用主题派生色（P10 后续「全跟随」方案 A）：
+     * 底色、卡片、文字、强调色都来自 [SettingsPaletteResolver]，对比度兜底由它负责；
+     * 关掉跟随则回到固定的石墨·雾蓝，保证任何主题下设置页观感一致。
+     */
     fun resolve(context: Context): SettingsTokens {
         AppearancePrefs.migrateTokensOnce()
+        if (AppearancePrefs.followTheme) {
+            val palette = runCatching { SettingsPaletteResolver.resolve(context) }.getOrNull()
+            if (palette != null) {
+                return SettingsTokens(
+                    background = palette.background,
+                    card = palette.card,
+                    textPrimary = palette.textPrimary,
+                    textSecondary = palette.textSecondary,
+                    accent = palette.accent,
+                    divider = palette.divider,
+                    danger = palette.warning,
+                    chip = blend(palette.card, palette.textPrimary, 0.06f),
+                    pill = palette.textPrimary,
+                    onPill = palette.background,
+                    isDark = palette.isDark,
+                    followTheme = true,
+                )
+            }
+        }
+
         val mode = AppearancePrefs.forceMode
         val dark =
             when (mode) {
@@ -67,34 +142,19 @@ object SettingsTokensResolver {
                 AppearancePrefs.MODE_DARK -> true
                 else -> SettingsPaletteResolver.isNight(context)
             }
-        val legacy = runCatching { SettingsPaletteResolver.resolve(context) }.getOrNull()
 
-        // 跟随主题：整页配色都取自当前键盘主题（布局、圆角、间距不变）。
-        if (AppearancePrefs.followTheme && legacy != null) {
-            val bg = legacy.background
-            return SettingsTokens(
-                background = bg,
-                card = deriveCard(legacy.card, bg, legacy.isDark),
-                textPrimary = legacy.textPrimary,
-                textSecondary = legacy.textSecondary,
-                accent = legacy.accent,
-                divider = withAlpha(legacy.textPrimary, 0.12f),
-                danger = if (legacy.isDark) DARK_DANGER else LIGHT_DANGER,
-                isDark = legacy.isDark,
-                followTheme = true,
-            )
-        }
-
-        val accent = if (dark) BRAND_DARK else BRAND_LIGHT
         return if (dark) {
             SettingsTokens(
                 background = DARK_BG,
                 card = DARK_CARD,
                 textPrimary = DARK_TEXT,
                 textSecondary = DARK_SUB,
-                accent = accent,
-                divider = DARK_DIVIDER,
+                accent = DARK_ACCENT,
+                divider = DARK_LINE,
                 danger = DARK_DANGER,
+                chip = DARK_CHIP,
+                pill = DARK_PILL,
+                onPill = DARK_ON_PILL,
                 isDark = true,
                 followTheme = false,
             )
@@ -104,58 +164,25 @@ object SettingsTokensResolver {
                 card = LIGHT_CARD,
                 textPrimary = LIGHT_TEXT,
                 textSecondary = LIGHT_SUB,
-                accent = accent,
-                divider = LIGHT_DIVIDER,
+                accent = LIGHT_ACCENT,
+                divider = LIGHT_LINE,
                 danger = LIGHT_DANGER,
+                chip = LIGHT_CHIP,
+                pill = LIGHT_PILL,
+                onPill = LIGHT_ON_PILL,
                 isDark = false,
                 followTheme = false,
             )
         }
     }
 
-    /** 卡片与背景亮度差不足 6% 时自动派生一档，保证分组还看得出来。 */
-    private fun deriveCard(
-        card: Int,
-        background: Int,
-        dark: Boolean,
-    ): Int {
-        val diff = kotlin.math.abs(luminance(card) - luminance(background))
-        if (diff >= 0.06f) return card
-        return if (dark) {
-            mix(background, 0xFFFFFFFF.toInt(), 0.10f)
-        } else {
-            mix(background, 0xFF000000.toInt(), 0.04f)
-        }
+    /** 在两色之间线性插值，用来从主题色派生 chip 这类弱底色。 */
+    private fun blend(base: Int, tint: Int, ratio: Float): Int {
+        val r = ratio.coerceIn(0f, 1f)
+        fun mix(a: Int, b: Int) = (a + (b - a) * r).toInt().coerceIn(0, 255)
+        val red = mix((base shr 16) and 0xFF, (tint shr 16) and 0xFF)
+        val green = mix((base shr 8) and 0xFF, (tint shr 8) and 0xFF)
+        val blue = mix(base and 0xFF, tint and 0xFF)
+        return (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
     }
-
-    private fun luminance(color: Int): Float =
-        0.2126f * channel(color shr 16 and 0xFF) +
-            0.7152f * channel(color shr 8 and 0xFF) +
-            0.0722f * channel(color and 0xFF)
-
-    private fun channel(c: Int): Float {
-        val s = c / 255f
-        return if (s <= 0.03928f) {
-            s / 12.92f
-        } else {
-            Math.pow(((s + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
-        }
-    }
-
-    private fun mix(
-        from: Int,
-        to: Int,
-        ratio: Float,
-    ): Int {
-        val a = (from shr 24) and 0xFF
-        val r = ((from shr 16 and 0xFF) * (1 - ratio) + (to shr 16 and 0xFF) * ratio).toInt()
-        val g = ((from shr 8 and 0xFF) * (1 - ratio) + (to shr 8 and 0xFF) * ratio).toInt()
-        val b = ((from and 0xFF) * (1 - ratio) + (to and 0xFF) * ratio).toInt()
-        return (a shl 24) or (r shl 16) or (g shl 8) or b
-    }
-
-    private fun withAlpha(
-        color: Int,
-        alpha: Float,
-    ): Int = (color and 0x00FFFFFF) or (((alpha * 255).toInt() and 0xFF) shl 24)
 }

@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context

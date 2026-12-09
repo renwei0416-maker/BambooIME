@@ -94,4 +94,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
+    <!-- P3：设置页细顶栏标题（44dp 行高）。 -->
+    <style name="TextAppearance.Bamboo.ToolbarTitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
 </resources>

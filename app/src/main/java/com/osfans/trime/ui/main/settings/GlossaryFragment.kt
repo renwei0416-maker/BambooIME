@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -25,8 +27,10 @@ import com.osfans.trime.actions.glossary.GlossaryPack
 import com.osfans.trime.actions.glossary.GlossaryPrefs
 import com.osfans.trime.actions.glossary.GlossaryStore
 import com.osfans.trime.actions.glossary.GlossaryTips
+import com.osfans.trime.ui.common.BambooClick
 import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 import com.osfans.trime.util.addPreference
 import java.io.File
@@ -65,8 +69,6 @@ class GlossaryFragment : PaddingPreferenceFragment() {
         val resetters = mutableListOf<() -> Unit>()
         preferenceScreen =
             preferenceManager.createPreferenceScreen(requireContext()).apply {
-                addRestoreAll(resetters)
-
                 addCategory("语言", "一次只学一门语言；换语言后要再装一门语言的词库包") {
                     addChoice(
                         title = "学习语言",
@@ -272,8 +274,12 @@ class GlossaryFragment : PaddingPreferenceFragment() {
                 }
 
                 addCategory("快捷码", "打在编码里、以分号结束即生效") {
+                    val restoreCode = {
+                        GlossaryPrefs.code = "wy;"
+                        rebuildScreen()
+                    }
                     addPreference(
-                        Preference(requireContext()).apply {
+                        BambooClick(requireContext()).apply {
                             key = "glossary_code"
                             title = "外语学习开关码"
                             summary = "当前 ${GlossaryPrefs.code}：打一遍开、再打一遍关"
@@ -282,8 +288,10 @@ class GlossaryFragment : PaddingPreferenceFragment() {
                                 editGlossaryCode()
                                 true
                             }
+                            onRestore = restoreCode
                         },
                     )
+                    resetters.add(restoreCode)
                 }
 
                 addCategory("语言包", "全量中文→英文约 11.5 万词、18.7 万义项，8 MB") {
@@ -373,7 +381,7 @@ class GlossaryFragment : PaddingPreferenceFragment() {
                     }
                 }
 
-                addCategory("说明与许可", null) {
+                addCategory("说明与许可", "词库来源与许可协议") {
                     if (GlossaryPrefs.lang == GlossaryPrefs.LANG_JA) {
                         addRow(
                             "词库来源：青简释义表（MIT）",
@@ -385,6 +393,13 @@ class GlossaryFragment : PaddingPreferenceFragment() {
                             "CC BY-SA 4.0，由 MDBG 发布；本项目的 .bge 是它的改编版本，同样以 CC BY-SA 4.0 提供",
                         )
                     }
+                }
+
+                addDelegateRestoreAll {
+                    resetters.forEach { runCatching { it() } }
+                    GlossaryPrefs.resetToDefault()
+                    GlossaryPrefs.code = "wy;"
+                    rebuildScreen()
                 }
             }
     }
@@ -593,30 +608,6 @@ class GlossaryFragment : PaddingPreferenceFragment() {
 
     // ---- 通用小控件 ----
 
-    private fun PreferenceScreen.addRestoreAll(resetters: MutableList<() -> Unit>) {
-        addPreference(
-            Preference(requireContext()).apply {
-                key = "restore_all"
-                title = "恢复本页默认"
-                summary = "把本页的显示设置恢复成出厂值（不动已安装的语言包）"
-                isIconSpaceReserved = true
-                isPersistent = false
-                setOnPreferenceClickListener {
-                    AlertDialog.Builder(requireContext())
-                        .setTitle("恢复本页默认")
-                        .setMessage("本页所有显示设置都会恢复成默认值，确定吗？")
-                        .setNegativeButton(R.string.cancel, null)
-                        .setPositiveButton("恢复") { _, _ ->
-                            resetters.forEach { runCatching { it() } }
-                            GlossaryPrefs.resetToDefault()
-                            rebuildScreen()
-                        }.show()
-                    true
-                }
-            },
-        )
-    }
-
     private fun PreferenceScreen.addCategory(
         title: String,
         subtitle: String?,
@@ -697,7 +688,7 @@ class GlossaryFragment : PaddingPreferenceFragment() {
         onPick: (Int) -> Unit,
     ) {
         val pref =
-            Preference(requireContext()).apply {
+            BambooClick(requireContext()).apply {
                 key = "choice_$title"
                 this.title = title
                 summary = subtitle
@@ -718,6 +709,7 @@ class GlossaryFragment : PaddingPreferenceFragment() {
             onPick(defaultIndex)
             pref.summary = subtitle
         }
+        pref.onRestore = restore
         resetters.add(restore)
         addPreference(pref)
     }

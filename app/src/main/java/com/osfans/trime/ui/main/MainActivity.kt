@@ -6,6 +6,7 @@
 package com.osfans.trime.ui.main
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.Menu
 import android.view.ViewGroup
@@ -15,7 +16,6 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.appcompat.graphics.drawable.DrawerArrowDrawable
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -100,16 +100,13 @@ class MainActivity : AppCompatActivity() {
         SettingsStyler.applyWindow(this, palette)
         SettingsStyler.applyToolbar(binding.mainToolbar.toolbar, palette)
         // always show toolbar back arrow icon
-        binding.mainToolbar.toolbar.navigationIcon =
-            DrawerArrowDrawable(this).apply {
-                progress = 1f
-                color = palette.background
-            }
+        binding.mainToolbar.toolbar.setNavigationIcon(R.drawable.ic_baseline_arrow_back_24)
+        binding.mainToolbar.toolbar.navigationIcon?.setTintList(ColorStateList.valueOf(palette.textPrimary))
         // show menu icon and other action icons on toolbar
         // don't use `setSupportActionBar(binding.toolbar)` here,
         // because navController would change toolbar title, we need to control it by ourselves
         setupToolbarMenu(binding.mainToolbar.toolbar.menu)
-        SettingsStyler.applyToolbarMenu(binding.mainToolbar.toolbar.menu, palette)
+        SettingsStyler.applyToolbarMenu(binding.mainToolbar.toolbar.menu, this)
         navController = binding.navHostFragment.getFragment<NavHostFragment>().navController
         navController.graph = NavigationRoute.createGraph(navController)
         binding.mainToolbar.toolbar.setNavigationOnClickListener {
@@ -134,13 +131,16 @@ class MainActivity : AppCompatActivity() {
             binding.mainToolbar.toolbar.title = it
         }
         navController.addOnDestinationChangedListener { _, dest, _ ->
-            dest.label?.let { viewModel.setToolbarTitle(it.toString()) }
-            binding.mainToolbar.toolbar.subtitle =
+            // 三个操作图标只在首页出现：子页先全部关掉，首页的 SettingsHubFragment 再自己打开。
+            viewModel.topOptionsMenu.value = dest.hasRoute<NavigationRoute.Main>()
+            // 首页统一显示产品名；子页仍用各自的页面标题。
+            binding.mainToolbar.toolbar.title =
                 if (dest.hasRoute<NavigationRoute.Main>()) {
-                    getString(R.string.trime_app_slogan)
+                    getString(R.string.bamboo_ime_name)
                 } else {
-                    ""
+                    dest.label?.toString().orEmpty()
                 }
+            binding.mainToolbar.toolbar.subtitle = ""
         }
 
         supportActionBar?.setDisplayHomeAsUpEnabled(true)

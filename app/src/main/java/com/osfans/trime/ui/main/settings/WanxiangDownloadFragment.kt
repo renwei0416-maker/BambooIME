@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.app.AlertDialog
 import android.os.Bundle
 import android.widget.Toast
@@ -80,7 +82,7 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
                         },
                     summary =
                         when {
-                            !baseInstalled -> "还没释放；走进设置向导第 1 步才会拷到本地"
+                            !baseInstalled -> "还没释放；走进输入方案配置向导第 1 步才会拷到本地"
                             baseOutdated -> "${SchemaPackStore.sizeText(SchemaPackStore.BASE_ID)} · 有新版本，点击更新"
                             else -> "${SchemaPackStore.sizeText(SchemaPackStore.BASE_ID)} · 已是最新"
                         },
@@ -176,7 +178,7 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
             .setTitle("先配好万象拼音")
             .setMessage("Base 还没释放。走向导配一次，之后这里就能直接切。")
             .setNegativeButton("取消", null)
-            .setPositiveButton("去设置向导") { _, _ ->
+            .setPositiveButton("去输入方案配置向导") { _, _ ->
                 runCatching {
                     androidx.navigation.fragment.NavHostFragment.findNavController(this)
                         .navigate(com.osfans.trime.ui.main.NavigationRoute.WanxiangSetup)
@@ -185,14 +187,14 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
             .show()
     }
 
-    /** Pro 装好但还没配置：只给「去设置向导」，不写盘不切包不部署。 */
+    /** Pro 装好但还没配置：只给「去输入方案配置向导」，不写盘不切包不部署。 */
     private fun askWizardForPro() {
         AlertDialog.Builder(requireContext())
             .setTitle("Pro 词库已装好")
             .setMessage("Pro 是配「双拼 + 辅助码」用的。接下来在向导里选用哪套双拼、哪种辅助码，完成后一次部署。")
             .setCancelable(true)
             .setNegativeButton("稍后") { _, _ -> rebuildPreferencesKeepingScroll { buildScreen() } }
-            .setPositiveButton("去设置向导") { _, _ ->
+            .setPositiveButton("去输入方案配置向导") { _, _ ->
                 runCatching {
                     androidx.navigation.fragment.NavHostFragment.findNavController(this)
                         .navigate(com.osfans.trime.ui.main.NavigationRoute.WanxiangSetup)

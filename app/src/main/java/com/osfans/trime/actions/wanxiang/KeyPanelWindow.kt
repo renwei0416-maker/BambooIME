@@ -540,7 +540,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
      * 切**当前方案**（不是切偏好）。
      *
      * 只做三件事：激活方案所在的包 → 把该包的 `schema_list` 写成只剩这个方案 → 部署。
-     * 编码方式/键盘形态/辅助码一律不写：那些归「设置向导」，这里只切当前用哪个方案。
+     * 编码方式/键盘形态/辅助码一律不写：那些归「输入方案配置向导」，这里只切当前用哪个方案。
      */
     private fun switchSchema(schema: String) {
         if (RimeDaemon.currentSchemaId == schema) {
@@ -550,7 +550,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
         val pkg =
             if (schema == SCHEMA_PRO) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
         if (!SchemaPackStore.isInstalled(pkg)) {
-            toast("您没有部署当前方案，进「设置向导」中可部署。")
+            toast("您没有部署当前方案，进「输入方案配置向导」中可部署。")
             return
         }
         toast("正在切到 $schema，部署中…")

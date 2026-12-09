@@ -13,14 +13,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
-import androidx.preference.Preference
-import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceScreen
-import com.osfans.trime.R
 import com.osfans.trime.data.prefs.AppearancePrefs
-import com.osfans.trime.ui.common.BambooClick
-import com.osfans.trime.ui.common.BambooSwitch
-import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.BambooDialogs
 import com.osfans.trime.ui.common.SettingsPaletteResolver
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 
@@ -29,7 +24,7 @@ import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
  *
  * 只影响设置界面本身，键盘配色仍由主题决定。
  */
-class BambooAppearanceFragment : PaddingPreferenceFragment() {
+class BambooAppearanceFragment : BambooActionBaseFragment() {
     override fun onCreatePreferences(
         savedInstanceState: Bundle?,
         rootKey: String?,
@@ -40,104 +35,57 @@ class BambooAppearanceFragment : PaddingPreferenceFragment() {
     }
 
     private fun buildScreen(screen: PreferenceScreen) {
-        val context = requireContext()
-        val restorers = mutableListOf<() -> Unit>()
-
-        screen.addRestoreAll(restorers)
-        screen.addCategory("设置页外观", "决定设置页用固定的浅/深配色；强调色可以单独跟随键盘主题")
-
-        val followSwitch =
-            BambooSwitch(context).apply {
-                key = "appearance_follow_theme"
-                title = "跟随键盘主题配色"
-                isChecked = AppearancePrefs.followTheme
-                summary =
-                    if (AppearancePrefs.followTheme) {
-                        "开＝强调色也一起跟随键盘主题（底色与文字始终固定）"
-                    } else {
-                        "关（默认）＝固定浅/深配色，只有强调色从键盘主题取"
-                    }
-                isIconSpaceReserved = false
-                onRestore = {
-                    AppearancePrefs.followTheme = false
-                    refresh()
-                }
-                restorers += { AppearancePrefs.followTheme = false }
-                setOnPreferenceChangeListener { _, newValue ->
-                    AppearancePrefs.followTheme = newValue as Boolean
-                    refresh()
-                    true
-                }
+        screen.addBambooCategory(
+            "设置页外观",
+            "打开后底色、卡片、文字与强调色一起从键盘主题派生；关掉则用固定配色",
+        ) {
+            addSwitch(
+                "跟随键盘主题配色",
+                if (AppearancePrefs.followTheme) {
+                    "开＝整页配色（底色、卡片、文字、强调色）跟随键盘主题，对比度不够时自动兜底"
+                } else {
+                    "关（默认）＝固定石墨·雾蓝配色，不随键盘主题变化"
+                },
+                AppearancePrefs.followTheme,
+            ) { checked ->
+                AppearancePrefs.followTheme = checked
+                // 窗口底色与工具栏在 Activity 创建时刷一次，开关后重建才能一起换掉
+                requireActivity().recreate()
             }
-        screen.addPreference(followSwitch)
-
-        val modeRow =
-            BambooClick(context).apply {
-                key = "appearance_force_mode"
-                title = "配色"
-                summary = describeMode()
-                isVisible = !AppearancePrefs.followTheme
-                isIconSpaceReserved = false
-                onRestore = {
-                    AppearancePrefs.forceMode = AppearancePrefs.MODE_DARK
-                    refresh()
-                }
-                restorers += { AppearancePrefs.forceMode = AppearancePrefs.MODE_DARK }
-                setOnPreferenceClickListener {
-                    chooseMode()
-                    true
-                }
+            addValue(
+                "配色",
+                describeMode(),
+                if (AppearancePrefs.followTheme) {
+                    "跟随键盘主题时深浅由主题决定，关掉上一项才可改"
+                } else {
+                    "跟随系统 / 固定浅色 / 固定深色"
+                },
+                visible = !AppearancePrefs.followTheme,
+            ) {
+                chooseMode()
             }
-        screen.addPreference(modeRow)
+        }
 
-        val inspect =
-            BambooClick(context).apply {
-                key = "appearance_inspect"
-                title = "检查当前取色"
-                summary = "看每个颜色取自主题哪个键、对比度多少，以及哪里做了兜底"
-                isIconSpaceReserved = false
-                setOnPreferenceClickListener {
-                    showInspectDialog()
-                    true
-                }
-            }
-        screen.addPreference(inspect)
+        screen.addValue(
+            "检查当前取色",
+            "",
+            "看每个颜色取自主题哪个键、对比度多少，以及哪里做了兜底",
+        ) {
+            showInspectDialog()
+        }
+
+        val plan =
+            linkedMapOf(
+                "跟随键盘主题配色" to ("关" to { AppearancePrefs.followTheme = false }),
+                "配色" to ("深色" to { AppearancePrefs.forceMode = AppearancePrefs.MODE_DARK }),
+            )
+        screen.attachRestores(plan)
+        screen.addRestoreAll(plan, "只重置本页：跟随开关与配色；其他设置不受影响。")
     }
 
-    private fun PreferenceScreen.addRestoreAll(restorers: List<() -> Unit>) {
-        addPreference(
-            Preference(requireContext()).apply {
-                key = "restore_all"
-                title = "恢复本页默认"
-                summary = "把本页 ${restorers.size} 项设置恢复成出厂值"
-                setOnPreferenceClickListener {
-                    AlertDialog.Builder(requireContext())
-                        .setTitle("恢复本页默认？")
-                        .setMessage("本页设置会恢复成出厂值，其他设置不受影响。")
-                        .setPositiveButton("恢复") { _: DialogInterface, _: Int ->
-                            restorers.forEach { it() }
-                            refresh()
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
-                    true
-                }
-            },
-        )
-    }
-
-    private fun PreferenceScreen.addCategory(
-        title: String,
-        subtitle: String,
-    ) {
-        addPreference(
-            PreferenceCategory(requireContext()).apply {
-                key = "category_$title"
-                this.title = title
-                summary = subtitle
-                layoutResource = R.layout.preference_bamboo_category
-            },
-        )
+    /** 恢复默认后配色会变，得让 Activity 重建一次才能把工具栏与窗口底色一起换掉。 */
+    override fun rebuild() {
+        requireActivity().recreate()
     }
 
     private fun describeMode(): String =
@@ -154,17 +102,12 @@ class BambooAppearanceFragment : PaddingPreferenceFragment() {
                 AppearancePrefs.MODE_LIGHT to "浅色",
                 AppearancePrefs.MODE_DARK to "深色",
             )
-        val labels = modes.map { it.second }.toTypedArray()
+        val labels = modes.map { it.second }
         val checked = modes.indexOfFirst { it.first == AppearancePrefs.forceMode }.coerceAtLeast(0)
-        AlertDialog.Builder(requireContext())
-            .setTitle("配色")
-            .setSingleChoiceItems(labels, checked) { dialog: DialogInterface, which: Int ->
-                AppearancePrefs.forceMode = modes[which].first
-                dialog.dismiss()
-                refresh()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        BambooDialogs.choose(requireContext(), "配色", labels, checked) { which ->
+            AppearancePrefs.forceMode = modes[which].first
+            requireActivity().recreate()
+        }
     }
 
     private fun showInspectDialog() {
@@ -224,12 +167,9 @@ class BambooAppearanceFragment : PaddingPreferenceFragment() {
             container.addView(row)
         }
 
-        val scroll = ScrollView(context).apply { addView(container) }
-        AlertDialog.Builder(context)
-            .setTitle("当前取色")
-            .setView(scroll)
-            .setPositiveButton("关闭", null)
-            .show()
+        val card = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(container)
+        BambooDialogs.message(context, "当前取色", card)
     }
 
     private fun refresh() {

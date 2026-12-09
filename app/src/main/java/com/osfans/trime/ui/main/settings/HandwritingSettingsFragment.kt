@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.os.Bundle
 import android.widget.EditText
 import androidx.appcompat.app.AlertDialog
@@ -18,6 +20,7 @@ import com.osfans.trime.actions.handwriting.HandwritingPrefs
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
 import com.osfans.trime.util.addPreference
 import com.osfans.trime.ui.common.BambooClick
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 
 /**
  * 「手写」设置页。
@@ -25,7 +28,7 @@ import com.osfans.trime.ui.common.BambooClick
  * 配置存在独立的 SharedPreferences（[HandwritingPrefs]）里，改完立即生效，
  * 下次打开手写板时按新值重建界面，不需要部署方案、不需要重启输入法。
  *
- * 每项后面跟一条「↺ 恢复默认」，页首有「恢复本页默认」。
+ * 每项后面跟一条「↺ 恢复默认」，页尾有「恢复本页默认」。
  */
 class HandwritingSettingsFragment : PaddingPreferenceFragment() {
     override fun onCreatePreferences(
@@ -44,8 +47,6 @@ class HandwritingSettingsFragment : PaddingPreferenceFragment() {
         val resetters = mutableListOf<() -> Unit>()
         preferenceScreen =
             preferenceManager.createPreferenceScreen(requireContext()).apply {
-                addRestoreAll(resetters)
-
                 addCategory("识别", "抬笔之后多久出候选、一次给几个") {
                     addSeek(
                         "停顿时长",
@@ -120,27 +121,31 @@ class HandwritingSettingsFragment : PaddingPreferenceFragment() {
                     ) {
                         HandwritingPrefs.themeColors = it
                     }
-                    val inkRow =
-                        addRow(
+                    val restoreInk = {
+                        HandwritingPrefs.inkMode = HandwritingPrefs.INK_THEME
+                        rebuildScreen()
+                    }
+                    addRow(
                         "手写区配色",
                         when (HandwritingPrefs.inkMode) {
                             HandwritingPrefs.INK_DARK -> "固定深色（深底浅笔）"
                             HandwritingPrefs.INK_LIGHT -> "固定浅色（浅底深笔）"
                             else -> "跟随主题（对比度不足时自动翻转纸色）"
                         },
+                        onRestore = restoreInk,
                     ) {
                         chooseInkMode()
                     }
-                    val restoreInk = {
-                        HandwritingPrefs.inkMode = HandwritingPrefs.INK_THEME
-                        rebuildScreen()
-                    }
-                    (inkRow as? BambooClick)?.onRestore = restoreInk
                     resetters.add(restoreInk)
                 }
 
                 addCategory("模型", "当前使用的手写识别模型") {
                     addRow("手写模型", modelSummary()) {}
+                }
+
+                addDelegateRestoreAll {
+                    resetters.forEach { runCatching { it() } }
+                    rebuildScreen()
                 }
             }
     }
@@ -175,30 +180,6 @@ class HandwritingSettingsFragment : PaddingPreferenceFragment() {
             .show()
     }
 
-    /** 页首的「恢复本页默认」。 */
-    private fun PreferenceScreen.addRestoreAll(resetters: MutableList<() -> Unit>) {
-        addPreference(
-            Preference(requireContext()).apply {
-                key = "restore_all"
-                title = "恢复本页默认"
-                summary = "把停顿时长、候选个数、拼音、笔宽、工具栏图标、配色全部恢复成出厂值"
-                isIconSpaceReserved = true
-                isPersistent = false
-                setOnPreferenceClickListener {
-                    AlertDialog.Builder(requireContext())
-                        .setTitle("恢复本页默认")
-                        .setMessage("本页所有设置都会恢复成默认值，确定吗？")
-                        .setNegativeButton(R.string.cancel, null)
-                        .setPositiveButton("恢复") { _, _ ->
-                            resetters.forEach { runCatching { it() } }
-                            rebuildScreen()
-                        }.show()
-                    true
-                }
-            },
-        )
-    }
-
     private fun PreferenceScreen.addCategory(
         title: String,
         subtitle: String,
@@ -221,16 +202,23 @@ class HandwritingSettingsFragment : PaddingPreferenceFragment() {
     private fun PreferenceScreen.addRow(
         title: String,
         subtitle: String,
+        onRestore: (() -> Unit)? = null,
         onClick: (() -> Unit)? = null,
     ): Preference {
-        val pref =
-            Preference(requireContext()).apply {
-                key = "row_$title"
-                this.title = title
-                summary = subtitle
-                isIconSpaceReserved = true
-                isPersistent = false
+        val pref: Preference =
+            if (onRestore == null) {
+                Preference(requireContext())
+            } else {
+                BambooClick(requireContext())
             }
+        (pref as? BambooClick)?.onRestore = onRestore
+        pref.apply {
+            key = "row_$title"
+            this.title = title
+            summary = subtitle
+            isIconSpaceReserved = true
+            isPersistent = false
+        }
         if (onClick != null) pref.setOnPreferenceClickListener { onClick(); true }
         addPreference(pref)
         return pref

@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.app.Activity
 
 import android.content.Context
@@ -38,6 +40,7 @@ import com.osfans.trime.actions.phrase.PhrasePrefs
 import com.osfans.trime.actions.phrase.PhraseStore
 import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.common.InterceptScrollView
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
 import com.osfans.trime.ui.main.PhraseEditActivity
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
@@ -99,6 +102,10 @@ class PhraseSettingsFragment : PaddingPreferenceFragment() {
                         "启用自定义短语",
                         "输入编码后，命中的短语排在候选第一位；关掉立即恢复原样",
                         current = PhrasePrefs.enabled,
+                        onRestore = {
+                            PhrasePrefs.enabled = true
+                            rebuildScreen()
+                        },
                     ) {
                         PhrasePrefs.enabled = it
                     }
@@ -149,6 +156,11 @@ class PhraseSettingsFragment : PaddingPreferenceFragment() {
                         confirmClearAll()
                     }
                     addRow("文件位置", PhraseStore.file().absolutePath)
+                }
+
+                addDelegateRestoreAll {
+                    PhrasePrefs.enabled = true
+                    rebuildScreen()
                 }
             }
     }
@@ -483,6 +495,7 @@ class PhraseSettingsFragment : PaddingPreferenceFragment() {
         title: String,
         subtitle: String,
         current: Boolean,
+        onRestore: (() -> Unit)? = null,
         onChange: (Boolean) -> Unit,
     ) {
         addPreference(
@@ -492,6 +505,7 @@ class PhraseSettingsFragment : PaddingPreferenceFragment() {
                 summary = subtitle
                 isChecked = current
                 isPersistent = false
+                this.onRestore = onRestore
                 setOnPreferenceChangeListener { _, value ->
                     onChange(value as Boolean)
                     true

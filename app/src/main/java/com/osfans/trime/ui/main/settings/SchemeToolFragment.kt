@@ -55,6 +55,8 @@ import com.osfans.trime.data.scheme.SchemeRepair
 import com.osfans.trime.data.scheme.DiffStatus
 import com.osfans.trime.data.scheme.SchemeHistoryStore
 import com.osfans.trime.data.scheme.SchemeHost
+import com.osfans.trime.data.scheme.SchemeUpdateChecker
+import com.osfans.trime.data.scheme.SchemeUpdateStatus
 import com.osfans.trime.data.scheme.SchemeImport
 import com.osfans.trime.data.scheme.SchemeManifestSource
 import com.osfans.trime.data.scheme.SchemeManifestStore
@@ -1566,7 +1568,8 @@ class SchemeToolFragment : Fragment() {
     // ───────────────────────────── 状态卡与工具区 ─────────────────────────────
 
     private fun refreshStatusCard() {
-        val pkg = SchemaPackageManager.getActivePackage()
+        // 这里只用到包名和目录，不解析每个 scheme 的显示名，避免主线程走 native YAML
+        val pkg = SchemaPackageManager.getActivePackage(parseNames = false)
         if (pkg == null) {
             statusTitle.text = "当前方案：未选择"
             statusSubtitle.text = "先把一个方案拉进「方案目录」，再到方案包管理里切换。"
@@ -1590,21 +1593,53 @@ class SchemeToolFragment : Fragment() {
             }
         }
         setBadges("正在检查本地改动…" to R.color.st_sub)
+        val ctx = requireContext()
         viewLifecycleOwner.lifecycleScope.launch {
-            val status = withContext(Dispatchers.IO) {
-                manifest?.let { runCatching { SchemeStatus.detect(dir, it) }.getOrNull() }
+            val (status, cachedUpdate) = withContext(Dispatchers.IO) {
+                val local = manifest?.let { runCatching { SchemeStatus.detect(dir, it) }.getOrNull() }
+                // 更新状态：先用 6 小时缓存，没有缓存再联网查一次
+                local to runCatching { SchemeUpdateChecker.cached() }.getOrNull()
             }
             if (!isAdded) return@launch
+            val badges = mutableListOf<Pair<String, Int>>()
             when {
-                status == null -> setBadges()
-                status.hasChanges -> setBadges("⚠ 本地有改动：${status.summary}" to R.color.st_danger)
-                else -> setBadges("✓ 本地与上次同步一致" to R.color.st_success)
+                status == null -> Unit
+                status.hasChanges -> badges += "⚠ 本地有改动：${status.summary}" to R.color.st_danger
+                else -> badges += "✓ 本地与上次同步一致" to R.color.st_success
+            }
+            updateBadgeOf(cachedUpdate)?.let { badges += it }
+            setBadgesWithAction(badges, tapActionFor(cachedUpdate))
+            if (cachedUpdate != null) return@launch
+            val fresh = runCatching { SchemeUpdateChecker.check(ctx) }.getOrNull() ?: return@launch
+            if (!isAdded) return@launch
+            updateBadgeOf(fresh)?.let { badge ->
+                setBadgesWithAction(badges + badge, tapActionFor(fresh))
             }
         }
     }
 
+    /** 更新状态徽标；没有同步清单就不额外提示（副标题已经说明来路）。 */
+    private fun updateBadgeOf(status: SchemeUpdateStatus?): Pair<String, Int>? =
+        when (status) {
+            SchemeUpdateStatus.HasUpdate -> "有新版本可用" to R.color.st_warn
+            SchemeUpdateStatus.UpToDate -> "已是最新" to R.color.st_success
+            SchemeUpdateStatus.Unknown -> "待检查" to R.color.st_sub
+            SchemeUpdateStatus.NoManifest, null -> null
+        }
+
+    /** 有新版本时点徽标直接看 diff，省得再找「检查更新」那一行。 */
+    private fun tapActionFor(status: SchemeUpdateStatus?): (() -> Unit)? =
+        if (status == SchemeUpdateStatus.HasUpdate) fun() { previewActiveDiff() } else null
+
     /** 状态卡下方的徽标（每个徽标一个独立胶囊 TextView）。 */
     private fun setBadges(vararg badges: Pair<String, Int>) {
+        setBadgesWithAction(badges.toList(), null)
+    }
+
+    private fun setBadgesWithAction(
+        badges: List<Pair<String, Int>>,
+        onTap: (() -> Unit)? = null,
+    ) {
         statusBadges.removeAllViews()
         badges.forEach { (text, color) ->
             if (text.isEmpty()) return@forEach
@@ -1619,6 +1654,10 @@ class SchemeToolFragment : Fragment() {
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                     ).apply { rightMargin = dp(6) }
+                    if (onTap != null) {
+                        isClickable = true
+                        setOnClickListener { onTap() }
+                    }
                 },
             )
         }
@@ -1813,10 +1852,6 @@ class SchemeToolFragment : Fragment() {
                     if (status.missing.isNotEmpty()) {
                         append("\n缺失 ${status.missing.size} 个：\n")
                         status.missing.take(10).forEach { append("· $it\n") }
-                    }
-                    if (status.untracked.isNotEmpty()) {
-                        append("\n新增（清单外）${status.untracked.size} 个：\n")
-                        status.untracked.take(10).forEach { append("· $it\n") }
                     }
                 }
             }

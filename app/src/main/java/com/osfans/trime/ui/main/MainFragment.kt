@@ -57,7 +57,7 @@ class MainFragment : PaddingPreferenceFragment() {
 
     /** 首页入口说明：固定一句话，不随状态变化。 */
     private fun wanxiangSummary(): String =
-        "不用自己的方案包、也不懂改 custom 的，直接进「设置向导」配置就好。"
+        "不用自己的方案包、也不懂改 custom 的，直接进「输入方案配置向导」配置就好。"
 
     /**
      * 「释放内置主题」：把 5 套出厂主题（.lua + lib/<id>/）与内置字体无条件写回主题目录。

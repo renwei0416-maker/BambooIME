@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -21,6 +23,7 @@ import com.osfans.trime.actions.autopunct.AutoPunctPrefs
 import com.osfans.trime.infer.PunctModelActions
 import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.buildDialog
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 import com.osfans.trime.util.addPreference
@@ -67,8 +70,6 @@ class AutoPunctSettingsFragment : PaddingPreferenceFragment() {
         val resetters = mutableListOf<() -> Unit>()
         preferenceScreen =
             preferenceManager.createPreferenceScreen(requireContext()).apply {
-                addRestoreAll(resetters)
-
                 addCategory("自动标点", "每写完一句，把这一段交给标点模型补标点；改完立即生效") {
                     addSwitch(
                         "自动标点",
@@ -107,6 +108,12 @@ class AutoPunctSettingsFragment : PaddingPreferenceFragment() {
                         "回退键照常",
                         "改完的这一段仍然算「一次上屏」，回退一次删掉整段（含补上的标点）",
                     )
+                }
+
+                addDelegateRestoreAll {
+                    resetters.forEach { runCatching { it() } }
+                    AutoPunctPrefs.enders = AutoPunctPrefs.DEFAULT_ENDERS
+                    rebuildScreen()
                 }
             }
     }
@@ -345,30 +352,6 @@ class AutoPunctSettingsFragment : PaddingPreferenceFragment() {
             pref.value = def
             pref.refreshSummary()
         }
-    }
-
-    private fun PreferenceScreen.addRestoreAll(resetters: MutableList<() -> Unit>) {
-        addPreference(
-            Preference(requireContext()).apply {
-                key = "restore_all_autopunct"
-                title = "恢复本页默认"
-                summary = "把自动标点、断句符号恢复成出厂值（不动模型）"
-                isIconSpaceReserved = true
-                isPersistent = false
-                setOnPreferenceClickListener {
-                    requireContext()
-                        .buildDialog()
-                        .setTitle("恢复本页默认")
-                        .setMessage("本页的设置都会恢复成默认值，确定吗？")
-                        .setNegativeButton(R.string.cancel, null)
-                        .setPositiveButton("恢复") { _, _ ->
-                            resetters.forEach { runCatching { it() } }
-                            rebuildScreen()
-                        }.show()
-                    true
-                }
-            },
-        )
     }
 
     private fun PreferenceScreen.addCategory(

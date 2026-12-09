@@ -26,14 +26,14 @@ import com.osfans.trime.R
 /**
  * 把设计 token 刷到设置界面的窗口、工具栏和列表上。
  *
- * P0 视觉重构后这里**不再使用主题派生的 6 个颜色**：底色、卡片、文字、分隔线
- * 一律取 [SettingsTokens]（固定值），只有强调色可能跟随键盘主题。
- * 为了不动调用方，`applyWindow` / `applyToolbar` / `applyPreferenceList`
- * 仍保留原来的 `SettingsPalette` 参数，内部忽略其颜色值。
+ * P11 起 [SettingsTokensResolver] 会按「跟随键盘主题配色」开关决定 token 来路：
+ * 开启时整页用主题派生的底色/卡片/文字/强调色，关闭时用固定的石墨·雾蓝。
+ * `applyWindow` / `applyToolbar` 仍保留原来的 `SettingsPalette` 参数，仅为不破坏调用方签名，
+ * 内部一律以 token 为准。
  */
 object SettingsStyler {
-    private const val SIDE_PADDING_DP = 20f
-    private const val CATEGORY_TEXT_SP = 13f
+    private const val SIDE_PADDING_DP = 14f
+    private const val CATEGORY_TEXT_SP = 11.5f
 
     /** 窗口底色与状态栏 / 导航栏图标的深浅。 */
     fun applyWindow(activity: Activity, palette: SettingsPalette) {
@@ -61,14 +61,16 @@ object SettingsStyler {
         val tint = ColorStateList.valueOf(tokens.textPrimary)
         toolbar.navigationIcon = toolbar.navigationIcon?.apply { setTintList(tint) }
         toolbar.overflowIcon = toolbar.overflowIcon?.apply { setTintList(tint) }
+        applyToolbarMenu(toolbar.menu, toolbar.context)
     }
 
-    /** 工具栏菜单图标同样跟主文字色走。 */
+    /** 工具栏菜单图标同样跟主文字色走（按 token 取色，避免和「跟随主题」不一致）。 */
     fun applyToolbarMenu(
         menu: Menu,
-        palette: SettingsPalette,
+        context: android.content.Context,
     ) {
-        val tint = ColorStateList.valueOf(palette.textPrimary)
+        val tokens = SettingsTokensResolver.resolve(context)
+        val tint = ColorStateList.valueOf(tokens.textPrimary)
         for (index in 0 until menu.size()) menu.getItem(index).icon?.setTintList(tint)
     }
 
@@ -83,7 +85,9 @@ object SettingsStyler {
         val side = (SIDE_PADDING_DP * list.resources.displayMetrics.density).toInt()
         list.setBackgroundColor(tokens.background)
         list.clipToPadding = false
-        list.setPadding(side, 0, side, 0)
+        val top = (4f * list.resources.displayMetrics.density).toInt()
+        val bottom = (24f * list.resources.displayMetrics.density).toInt()
+        list.setPadding(side, top, side, bottom)
         while (list.itemDecorationCount > 0) list.removeItemDecorationAt(0)
         list.addItemDecoration(SettingsCardDecoration(list.context, tokens.card, tokens.divider))
         list.addOnChildAttachStateChangeListener(
@@ -99,6 +103,8 @@ object SettingsStyler {
         )
         retintVisible(list, tokens)
         list.post { retintVisible(list, tokens) }
+        // rebind 后系统会按主题重设颜色（深色下标题变黑）；每次布局完成都重涂一遍
+        list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> retintVisible(list, tokens) }
         observeAdapterChanges(list, tokens)
     }
 
@@ -153,6 +159,15 @@ object SettingsStyler {
         }
         if (item is BambooClick && item.selfStyled) return
         tintText(view, tokens, isCategory = item is PreferenceCategory)
+        // 旧页（系统布局）也压一压行高：左右留白保持，垂直 padding 收到 6dp
+        val styled = item == null || item is BambooClick || item is BambooCategoryPreference ||
+            item is BambooRestorePreference || item.javaClass.simpleName == "BambooSwitch" ||
+            item.javaClass.simpleName == "ValueSliderPreference"
+        if (!styled && item !is PreferenceCategory) {
+            val density = view.resources.displayMetrics.density
+            val v = (6f * density).toInt()
+            view.setPaddingRelative(view.paddingLeft, v, view.paddingRight, v)
+        }
     }
 
     private fun tintText(view: View, tokens: SettingsTokens, isCategory: Boolean) {
@@ -161,6 +176,7 @@ object SettingsStyler {
             R.id.bamboo_cat_title -> (view as? TextView)?.apply {
                 setTextColor(tokens.textSecondary)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, CATEGORY_TEXT_SP)
+                letterSpacing = 0.02f
             }
             R.id.bamboo_cat_subtitle -> (view as? TextView)?.apply {
                 setTextColor(tokens.textSecondary)
@@ -172,12 +188,16 @@ object SettingsStyler {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, CATEGORY_TEXT_SP)
                 } else {
                     setTextColor(tokens.textPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 }
             }
-            android.R.id.summary -> (view as? TextView)?.setTextColor(tokens.textSecondary)
+            android.R.id.summary -> (view as? TextView)?.apply {
+                setTextColor(tokens.textSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            }
             android.R.id.icon -> (view as? ImageView)?.setColorFilter(tokens.accent, PorterDuff.Mode.SRC_IN)
             else -> when (view) {
-                is SwitchCompat -> tintSwitch(view, tokens)
+                is SwitchCompat -> tintBambooSwitch(view, tokens)
                 is SeekBar -> tintSeekBar(view, tokens)
                 is TextView -> setTextColorSafe(view, tokens.textSecondary)
             }
@@ -192,7 +212,7 @@ object SettingsStyler {
         view.setTextColor(color)
     }
 
-    private fun tintSwitch(view: SwitchCompat, tokens: SettingsTokens) {
+    internal fun tintBambooSwitch(view: SwitchCompat, tokens: SettingsTokens) {
         val thumb = ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(tokens.accent, if (tokens.isDark) 0xFF6E7773.toInt() else 0xFFC9D1CC.toInt()),

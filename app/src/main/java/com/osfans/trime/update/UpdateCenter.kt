@@ -74,6 +74,11 @@ object UpdateCenter {
     private const val KEY_IGNORE = "ignored_version_code"
     private const val KEY_SOURCE = "source"
 
+    /** 最近一次（静默或主动）检查到「有更新」的清单，供设置首页放绿点。 */
+    private const val KEY_PENDING = "pending_manifest"
+    private const val KEY_PENDING_AT = "pending_manifest_at_ms"
+    private const val PENDING_TTL_MS = 24 * 60 * 60 * 1000L
+
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -156,7 +161,45 @@ object UpdateCenter {
     suspend fun silentCheck(context: Context): UpdateManifest? {
         if (!isAutoCheck(context)) return null
         val manifest = fetchManifest(context).getOrNull() ?: return null
+        val update = manifest.takeIf { hasUpdate(context, it) }
+        rememberPending(context, update)
+        return update
+    }
+
+    /** 上次检查到、且仍未被忽略/未被覆盖的更新清单；超过 TTL 视为过期。 */
+    fun cachedUpdate(context: Context): UpdateManifest? {
+        val raw = sp(context).getString(KEY_PENDING, null) ?: return null
+        val at = sp(context).getLong(KEY_PENDING_AT, 0L)
+        if (at <= 0L || System.currentTimeMillis() - at > PENDING_TTL_MS) return null
+        val manifest = runCatching { json.decodeFromString(UpdateManifest.serializer(), raw) }.getOrNull() ?: return null
         return manifest.takeIf { hasUpdate(context, it) }
+    }
+
+    /**
+     * 设置首页用：读缓存并顺带做一次限频刷新。
+     *
+     * 6 小时内查过就直接回缓存，避免每次进设置页都联网；返回 null 表示没有可见更新。
+     */
+    suspend fun refreshUpdateCache(
+        context: Context,
+        minIntervalMs: Long = 6 * 60 * 60 * 1000L,
+    ): UpdateManifest? {
+        val last = sp(context).getLong(KEY_LAST, 0L)
+        if (last > 0L && System.currentTimeMillis() - last < minIntervalMs) return cachedUpdate(context)
+        val manifest = fetchManifest(context).getOrNull() ?: return cachedUpdate(context)
+        val update = manifest.takeIf { hasUpdate(context, it) }
+        rememberPending(context, update)
+        return update
+    }
+
+    private fun rememberPending(
+        context: Context,
+        manifest: UpdateManifest?,
+    ) {
+        sp(context).edit()
+            .putString(KEY_PENDING, manifest?.let { json.encodeToString(UpdateManifest.serializer(), it) })
+            .putLong(KEY_PENDING_AT, System.currentTimeMillis())
+            .apply()
     }
 
     suspend fun download(

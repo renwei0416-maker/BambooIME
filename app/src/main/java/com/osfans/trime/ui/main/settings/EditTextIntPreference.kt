@@ -13,7 +13,7 @@ import android.util.AttributeSet
 import androidx.preference.EditTextPreference
 import java.util.Locale
 
-class EditTextIntPreference
+open class EditTextIntPreference
 @JvmOverloads
 constructor(
     context: Context,
@@ -26,6 +26,8 @@ constructor(
     var unit: String = ""
 
     private var default: Int = 0
+
+    val defaultValue: Int get() = default
 
     override fun persistInt(value: Int): Boolean = super.persistInt(value).also {
         if (it) this@EditTextIntPreference.value = value

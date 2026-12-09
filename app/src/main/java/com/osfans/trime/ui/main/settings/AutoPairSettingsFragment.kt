@@ -5,8 +5,9 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.os.Bundle
-import androidx.appcompat.app.AlertDialog
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceScreen
@@ -14,6 +15,7 @@ import com.osfans.trime.R
 import com.osfans.trime.actions.bamboo.AutoPairPrefs
 import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 import com.osfans.trime.util.addPreference
 
@@ -39,8 +41,6 @@ class AutoPairSettingsFragment : PaddingPreferenceFragment() {
         val resetters = mutableListOf<() -> Unit>()
         preferenceScreen =
             preferenceManager.createPreferenceScreen(requireContext()).apply {
-                addRestoreAll(resetters)
-
                 addCategory("成对符号", "打左半边自动补右半边，光标停在中间") {
                     addSwitch(
                         "自动补全",
@@ -95,30 +95,12 @@ class AutoPairSettingsFragment : PaddingPreferenceFragment() {
                         "一次提交多个字符时（点候选、剪贴板、AI 结果、拍照结果）不做补全",
                     )
                 }
-            }
-    }
 
-    private fun PreferenceScreen.addRestoreAll(resetters: MutableList<() -> Unit>) {
-        addPreference(
-            Preference(requireContext()).apply {
-                key = "restore_all_autopair"
-                title = "恢复本页默认"
-                summary = "把成对符号的四项设置全部恢复成出厂值"
-                isIconSpaceReserved = true
-                isPersistent = false
-                setOnPreferenceClickListener {
-                    AlertDialog.Builder(requireContext())
-                        .setTitle("恢复本页默认")
-                        .setMessage("本页所有设置都会恢复成默认值，确定吗？")
-                        .setNegativeButton(R.string.cancel, null)
-                        .setPositiveButton("恢复") { _, _ ->
-                            resetters.forEach { runCatching { it() } }
-                            rebuildScreen()
-                        }.show()
-                    true
+                addDelegateRestoreAll {
+                    resetters.forEach { runCatching { it() } }
+                    rebuildScreen()
                 }
-            },
-        )
+            }
     }
 
     private fun PreferenceScreen.addCategory(

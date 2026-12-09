@@ -11,10 +11,14 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.annotation.Keep
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.preference.PreferenceScreen
 import com.osfans.trime.BuildConfig
 import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.data.prefs.PreferenceDelegate
 import com.osfans.trime.data.prefs.PreferenceDelegateFragment
+import com.osfans.trime.ui.common.DelegateSection
+import com.osfans.trime.ui.common.addDelegateRestoreAll
+import com.osfans.trime.ui.common.applyDelegateSections
 
 class AdvancedSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInstance().advanced) {
 
@@ -41,6 +45,25 @@ class AdvancedSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInst
         super.onCreate(savedInstanceState)
         uiMode.registerOnChangeListener(onUiModeChange)
         showAppIcon.registerOnChangeListener(onShowAppIconChange)
+    }
+
+    override fun onPreferenceUiCreated(screen: PreferenceScreen) {
+        super.onPreferenceUiCreated(screen)
+        screen.applyDelegateSections(
+            listOf(
+                DelegateSection(
+                    "界面与系统栏",
+                    "应用明暗模式、桌面图标，以及全面屏手势条留白",
+                    listOf(
+                        AppPrefs.Advanced.UI_MODE,
+                        AppPrefs.Advanced.SHOW_APP_ICON,
+                        AppPrefs.Advanced.IGNORE_SYSTEM_GESTURE_INSETS,
+                        AppPrefs.Advanced.CUSTOM_GESTURE_INSET_HEIGHT,
+                    ),
+                ),
+            ),
+        )
+        screen.addDelegateRestoreAll()
     }
 
     override fun onDestroy() {

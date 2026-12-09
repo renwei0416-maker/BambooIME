@@ -80,7 +80,7 @@ object SchemaHintCard {
 
         card.addView(
             TextView(ctx).apply {
-                text = "进设置向导设置好才能打字"
+                text = "进输入方案配置向导设置好才能打字"
                 setTextColor(BODY)
                 textSize = 13f
                 setPadding(0, dp(ctx, 4), 0, 0)

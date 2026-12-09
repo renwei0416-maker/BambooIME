@@ -65,7 +65,7 @@ object AppUtils {
 
     fun launchMainToKeyboard(context: Context) = launchMainToDest(context, NavigationRoute.VirtualKeyboard)
 
-    /** 「打不出字」提示卡：去万象设置向导。 */
+    /** 「打不出字」提示卡：去「输入方案配置向导」。 */
     fun launchMainToWanxiangWizard(context: Context) =
         launchMainToDest(context, NavigationRoute.WanxiangSetup)
 

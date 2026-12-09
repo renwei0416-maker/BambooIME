@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.os.Bundle
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -20,6 +22,7 @@ import com.osfans.trime.ui.common.BambooClick
 import com.osfans.trime.data.prefs.MemoryPrefs
 import com.osfans.trime.util.memory.IdleReclaimer
 import com.osfans.trime.ui.common.BambooSwitch
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
 import androidx.appcompat.app.AlertDialog
 import androidx.core.widget.doAfterTextChanged
@@ -65,6 +68,10 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
                         refreshScreen()
                         true
                     }
+                    onRestore = {
+                        WanxiangPrefs.restoreKeyboard = true
+                        refreshScreen()
+                    }
                 },
             )
             // 「按方案记忆」是上面那个开关的补充：万象三套方案一直会记，
@@ -80,6 +87,10 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
                         WanxiangPrefs.rememberKeyboardPerSchema = newValue as Boolean
                         refreshScreen()
                         true
+                    }
+                    onRestore = {
+                        WanxiangPrefs.rememberKeyboardPerSchema = true
+                        refreshScreen()
                     }
                 },
             )
@@ -104,6 +115,10 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
                     refreshScreen()
                     true
                 }
+                onRestore = {
+                    WanxiangPrefs.panelOnLongPress = true
+                    refreshScreen()
+                }
             },
         )
         screen.addPreference(
@@ -116,6 +131,10 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
                 setOnPreferenceChangeListener { _, newValue ->
                     WanxiangPrefs.panelShowActions = newValue as Boolean
                     true
+                }
+                onRestore = {
+                    WanxiangPrefs.panelShowActions = true
+                    refreshScreen()
                 }
             },
         )
@@ -149,6 +168,13 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
         )
     
         buildMemorySection(screen)
+        screen.addDelegateRestoreAll {
+            // 公共收集不认 ValueSliderPreference（保留时长）；「键盘」分类里的两行重复写回是幂等的
+            WanxiangPrefs.restoreKeyboard = true
+            WanxiangPrefs.rememberKeyboardPerSchema = true
+            MemoryPrefs.keepAliveMinutes = MemoryPrefs.KEEP_ALIVE_DEFAULT
+            refreshScreen()
+        }
 }
 
     /** 内存占用：空闲后释放语音/手写/识图三个模型。 */
@@ -175,6 +201,10 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
                     MemoryPrefs.idleRelease = newValue as Boolean
                     refreshScreen()
                     true
+                }
+                onRestore = {
+                    MemoryPrefs.idleRelease = true
+                    refreshScreen()
                 }
             },
         )
@@ -222,6 +252,10 @@ class PanelQuickFragment : PaddingPreferenceFragment() {
                     MemoryPrefs.voicePinned = newValue as Boolean
                     refreshScreen()
                     true
+                }
+                onRestore = {
+                    MemoryPrefs.voicePinned = false
+                    refreshScreen()
                 }
             },
         )

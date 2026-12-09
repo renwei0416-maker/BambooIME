@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.os.Bundle
 import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceCategory

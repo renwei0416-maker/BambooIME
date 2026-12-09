@@ -10,6 +10,9 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.data.prefs.PreferenceDelegateFragment
+import com.osfans.trime.ui.common.DelegateSection
+import com.osfans.trime.ui.common.addDelegateRestoreAll
+import com.osfans.trime.ui.common.applyDelegateSections
 import kotlinx.coroutines.launch
 
 class KeyboardSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInstance().keyboard) {
@@ -24,5 +27,69 @@ class KeyboardSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInst
                 true
             }
         }
+        screen.applyDelegateSections(
+            listOf(
+                DelegateSection(
+                    title = "键盘布局",
+                    subtitle = "横屏键盘形态、悬浮键盘与空格键拆分",
+                    keys = listOf(
+                        "keyboard_landscape_mode",
+                        "auto_float_landscape",
+                        "floating_sync_input",
+                        "keyboard_split_space",
+                    ),
+                ),
+                DelegateSection(
+                    title = "按键外观与反馈",
+                    subtitle = "光标、候选栏、音效、振动、语音与按键气泡",
+                    keys = listOf(
+                        "use_soft_cursor",
+                        "hide_input_bar",
+                        "sound_on_keypress",
+                        "sound_volume",
+                        "custom_sound_effect_enabled",
+                        "custom_sound_effect_name",
+                        "vibrate_on_key_press",
+                        "vibrate_on_key_release",
+                        "vibrate_on_key_repeat",
+                        "vibration_duration",
+                        "vibration_amplitude",
+                        "speak_on_keypress",
+                        "speak_on_commit",
+                        "show_key_popup",
+                        "expand_keypress_area",
+                    ),
+                ),
+                DelegateSection(
+                    title = "手势与按键时序",
+                    subtitle = "滑动手势的阈值与长按、双击、连发的时间",
+                    keys = listOf(
+                        "key_swipe_travel",
+                        "key_swipe_velocity",
+                        "key_long_press_timeout",
+                        "key_repeat_interval",
+                        "key_double_tap_timeout",
+                        "key_slide_step_size",
+                    ),
+                ),
+                DelegateSection(
+                    title = "组合键与候选栏",
+                    subtitle = "横排候选与 Ctrl/Shift 组合键的行为",
+                    keys = listOf(
+                        "horizontal_candidate_mode",
+                        "max_span_count",
+                        "hook_ctrl_a",
+                        "hook_ctrl_cv",
+                        "hook_ctrl_lr",
+                        "hook_ctrl_zy",
+                        "hook_shift_space",
+                        "hook_shift_num",
+                        "hook_shift_symbol",
+                        "hook_shift_arrow",
+                    ),
+                ),
+            ),
+        )
+        screen.addDelegateRestoreAll()
     }
 }

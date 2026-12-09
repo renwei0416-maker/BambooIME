@@ -29,7 +29,8 @@ import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.actions.wenquxing.WenquxingStore
 import com.osfans.trime.ui.common.BambooClick
 import com.osfans.trime.ui.common.BambooSwitch
-import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.BambooDialogs
+import com.osfans.trime.ui.common.BambooValuePreference
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 import com.osfans.trime.util.addPreference
 import java.io.File
@@ -42,7 +43,7 @@ import java.io.File
  *
  * 每一项右侧有「↺」，页首有「恢复本页默认」，都不动已导入的词包。
  */
-class WenquxingFragment : PaddingPreferenceFragment() {
+class WenquxingFragment : BambooActionBaseFragment() {
 
     private val importPack =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -61,8 +62,6 @@ class WenquxingFragment : PaddingPreferenceFragment() {
         preferenceScreen =
             preferenceManager.createPreferenceScreen(requireContext()).apply {
                 addBambooCategory("文曲星", "把查到的诗词名句接在编码后面，逗号/句号直接上屏") {
-                    addRestoreAll(resetters, "把运行方式、触发码、显示条数、条目显示字数、两个字数门槛和上屏键恢复成出厂值（不动已导入的词包）")
-
                     addSwitchSetting(
                         title = "启用文曲星",
                         summary = "关掉后不查词包、不显示提示，触发码也失效",
@@ -223,52 +222,15 @@ class WenquxingFragment : PaddingPreferenceFragment() {
                         true
                     }
                 }
+
+                addRestoreAll(
+                    resetters,
+                    "只重置本页：运行方式、触发码、显示条数、条目显示字数、两个字数门槛和上屏键；\n已导入的词包不受影响。",
+                )
             }
     }
 
     // ---------------------------------------------------------------- 行构造
-
-    private fun PreferenceScreen.addBambooCategory(
-        title: String,
-        subtitle: String,
-        block: PreferenceGroup.() -> Unit,
-    ) {
-        val header =
-            BambooCategoryPreference(context).apply {
-                layoutResource = R.layout.preference_bamboo_category
-                isIconSpaceReserved = false
-                isPersistent = false
-                setTitle(title)
-                setSubtitle(subtitle)
-            }
-        addPreference(header)
-        header.block()
-    }
-
-    private fun PreferenceGroup.addRestoreAll(
-        resetters: MutableList<() -> Unit>,
-        detail: String,
-    ) {
-        addPreference(
-            Preference(context).apply {
-                title = "恢复本页默认"
-                summary = detail
-                isIconSpaceReserved = false
-                isPersistent = false
-                setOnPreferenceClickListener {
-                    AlertDialog.Builder(context)
-                        .setTitle("恢复本页默认")
-                        .setMessage("本页所有设置都会恢复成默认值，确定吗？")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("恢复") { _, _ ->
-                            resetters.forEach { runCatching { it() } }
-                            rebuildPreferencesKeepingScroll { buildScreen() }
-                        }.show()
-                    true
-                }
-            },
-        )
-    }
 
     private fun PreferenceGroup.addSwitchSetting(
         title: String,
@@ -349,28 +311,26 @@ class WenquxingFragment : PaddingPreferenceFragment() {
         resetters: MutableList<() -> Unit>,
         onPick: (Int) -> Unit,
     ) {
+        val start = current.coerceIn(0, labels.lastIndex)
         val pref =
-            BambooClick(context).apply {
+            BambooValuePreference(context).apply {
                 this.title = title
-                this.summary = summary + "（当前：" + labels[current.coerceIn(0, labels.lastIndex)] + "）"
+                this.hint = summary
+                this.value = labels[start]
                 isIconSpaceReserved = false
                 isPersistent = false
                 setOnPreferenceClickListener {
-                    AlertDialog.Builder(context)
-                        .setTitle(title)
-                        .setSingleChoiceItems(labels, current.coerceIn(0, labels.lastIndex)) { dialog, which ->
-                            onPick(which)
-                            this.summary = summary + "（当前：" + labels[which] + "）"
-                            dialog.dismiss()
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
+                    val now = labels.indexOf(value).let { if (it < 0) start else it }
+                    BambooDialogs.choose(context, title, labels.toList(), now) { which ->
+                        onPick(which)
+                        value = labels[which]
+                    }
                     true
                 }
             }
         val restore = {
             onPick(default.coerceIn(0, labels.lastIndex))
-            pref.summary = summary + "（当前：" + labels[default.coerceIn(0, labels.lastIndex)] + "）"
+            pref.value = labels[default.coerceIn(0, labels.lastIndex)]
         }
         pref.onRestore = restore
         resetters.add(restore)
@@ -378,46 +338,33 @@ class WenquxingFragment : PaddingPreferenceFragment() {
     }
 
     private fun PreferenceGroup.addCodeSetting(resetters: MutableList<() -> Unit>) {
-        val summaryOf = { code: String -> "$code（发送 Ctrl+; / jt;，退出 tc;）" }
         val pref =
-            BambooClick(context).apply {
+            BambooValuePreference(context).apply {
                 title = "触发码"
-                summary = summaryOf(BambooPrefs.wenquxingCode)
+                hint = "打到编码区就进入文曲星模式，写法和 AI 模式码一样（字母 + 一个终结键）"
+                value = BambooPrefs.wenquxingCode
                 isIconSpaceReserved = false
                 isPersistent = false
                 setOnPreferenceClickListener {
-                    val input =
-                        EditText(context).apply {
-                            inputType = InputType.TYPE_CLASS_TEXT
-                            setText(BambooPrefs.wenquxingCode)
-                            setSelection(text.length)
+                    BambooDialogs.input(
+                        context,
+                        "触发码",
+                        BambooPrefs.wenquxingCode,
+                        "例如 mj;",
+                    ) { code ->
+                        if (code.length < 2) {
+                            Toast.makeText(context, "至少两个字", Toast.LENGTH_SHORT).show()
+                        } else {
+                            BambooPrefs.wenquxingCode = code
+                            value = code
                         }
-                    val wrap =
-                        LinearLayout(context).apply {
-                            setPadding(dp(20), dp(8), dp(20), 0)
-                            addView(input)
-                        }
-                    AlertDialog.Builder(context)
-                        .setTitle("触发码")
-                        .setMessage("打到编码区就进入文曲星模式，写法和 AI 模式码一样（字母 + 一个终结键）")
-                        .setView(wrap)
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("好") { _, _ ->
-                            val code = input.text.toString().trim()
-                            if (code.length < 2) {
-                                Toast.makeText(context, "至少两个字", Toast.LENGTH_SHORT).show()
-                            } else {
-                                BambooPrefs.wenquxingCode = code
-                                summary = summaryOf(code)
-                            }
-                        }
-                        .show()
+                    }
                     true
                 }
             }
         val restore = {
             BambooPrefs.wenquxingCode = DEFAULT_CODE
-            pref.summary = summaryOf(DEFAULT_CODE)
+            pref.value = DEFAULT_CODE
         }
         pref.onRestore = restore
         resetters.add(restore)
@@ -451,19 +398,21 @@ class WenquxingFragment : PaddingPreferenceFragment() {
     private fun showDirDialog() {
         val dir = WenquxingStore.userDir()
         if (!dir.exists()) dir.mkdirs()
-        AlertDialog.Builder(requireContext())
-            .setTitle("词包目录")
-            .setMessage(dir.absolutePath)
-            .setNeutralButton("复制路径") { _, _ ->
-                runCatching {
-                    val manager = requireContext().getSystemService(ClipboardManager::class.java)
-                    manager?.setPrimaryClip(ClipData.newPlainText("path", dir.absolutePath))
-                }
-                Toast.makeText(requireContext(), "路径已复制", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("取消", null)
-            .setPositiveButton("打开文件夹") { _, _ -> openFolder(dir) }
-            .show()
+        BambooDialogs.actions(
+            requireContext(),
+            "词包目录",
+            dir.absolutePath,
+            listOf(
+                "复制路径" to {
+                    runCatching {
+                        val manager = requireContext().getSystemService(ClipboardManager::class.java)
+                        manager?.setPrimaryClip(ClipData.newPlainText("path", dir.absolutePath))
+                    }
+                    Toast.makeText(requireContext(), "路径已复制", Toast.LENGTH_SHORT).show()
+                },
+                "打开文件夹" to { openFolder(dir) },
+            ),
+        )
     }
 
     private fun openFolder(dir: File) {
@@ -515,15 +464,10 @@ class WenquxingFragment : PaddingPreferenceFragment() {
             Toast.makeText(requireContext(), "没有找到词包", Toast.LENGTH_SHORT).show()
             return
         }
-        val labels = titles.toTypedArray()
         val checked = BooleanArray(ids.size) { WenquxingPrefs.isPackEnabled(ids[it]) }
-        AlertDialog.Builder(requireContext())
-            .setTitle("选择要用的词包")
-            .setMultiChoiceItems(labels, checked) { _, which, value ->
-                WenquxingPrefs.setPackEnabled(ids[which], value)
-            }
-            .setPositiveButton("好") { _, _ -> refresh() }
-            .show()
+        BambooDialogs.multiChoose(requireContext(), "选择要用的词包", titles, checked) { index, value ->
+            WenquxingPrefs.setPackEnabled(ids[index], value)
+        }
     }
 
     private fun importFrom(uri: Uri) {

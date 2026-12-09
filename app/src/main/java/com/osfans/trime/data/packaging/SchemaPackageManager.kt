@@ -64,15 +64,20 @@ object SchemaPackageManager {
         return hasDefault && hasSchema
     }
 
-    private fun buildPackage(dir: File): SchemaPackage {
+    private fun buildPackage(dir: File, parseNames: Boolean): SchemaPackage {
         val id = dir.name
-        val schemas = discoverSchemasInDir(dir)
+        val schemas = discoverSchemasInDir(dir, parseNames)
         val customName = PackageStateManager.getCustomName(dir.name)
         val name = customName ?: dir.name
         return SchemaPackage(id = id, name = name, schemas = schemas, path = dir)
     }
 
-    fun discoverPackages(): List<SchemaPackage> {
+    /**
+     * @param parseNames 是否解析每个 `.schema.yaml` 里的显示名。
+     *   解析要走 native YAML，包和方案多时很贵；设置页首屏先传 `false`
+     *   （方案名先显示 id），后台再补一遍完整结果，页面就不必等扫描。
+     */
+    fun discoverPackages(parseNames: Boolean = true): List<SchemaPackage> {
         val candidates = mutableMapOf<String, File>()
 
         val sharedDir = DataManager.externalFilesDir
@@ -101,7 +106,7 @@ object SchemaPackageManager {
             }
         }
 
-        val result = candidates.values.map { buildPackage(it) }.sortedBy { it.name }
+        val result = candidates.values.map { buildPackage(it, parseNames) }.sortedBy { it.name }
         Timber.d("discoverPackages: result size=${result.size}, packages=${result.map { it.id }}")
         result.forEach { pkg ->
             Timber.d("discoverPackages: pkg id=${pkg.id} name=${pkg.name} schemas=${pkg.schemas.map { it.id }}")
@@ -109,20 +114,25 @@ object SchemaPackageManager {
         return result
     }
 
-    private fun discoverSchemasInDir(dir: File): List<SchemaItem> = dir.listFiles()
+    private fun discoverSchemasInDir(dir: File, parseNames: Boolean): List<SchemaItem> = dir.listFiles()
         ?.filter { it.name.endsWith(".schema.yaml") }
         ?.map { file ->
             val id = file.nameWithoutExtension.removeSuffix(".schema")
-            val name = runCatching {
-                val json = LuaThemeBridge.nativeParseYaml(file.absolutePath, "schema.name")
-                com.osfans.trime.data.theme.Theme.json.decodeFromString<String>(json)
-            }.getOrDefault(id)
+            val name = if (parseNames) {
+                runCatching {
+                    val json = LuaThemeBridge.nativeParseYaml(file.absolutePath, "schema.name")
+                    com.osfans.trime.data.theme.Theme.json.decodeFromString<String>(json)
+                }.getOrDefault(id)
+            } else {
+                id
+            }
             SchemaItem(id = id, name = name)
         }
         ?.sortedBy { it.name }
         ?: emptyList()
 
-    fun getActivePackage(): SchemaPackage? = discoverPackages().find { it.id == activePackageId }
+    fun getActivePackage(parseNames: Boolean = true): SchemaPackage? =
+        discoverPackages(parseNames).find { it.id == activePackageId }
 
     fun getEnabledSchemaIds(packageId: String): Set<String> {
         val customFile = File(DataManager.userDataBaseDir, "$packageId/default.custom.yaml")
@@ -140,8 +150,18 @@ object SchemaPackageManager {
         }
     }
 
-    fun getAllEnabledSchemaIds(): Map<String, Set<String>> = discoverPackages().associate { pkg ->
-        pkg.id to getEnabledSchemaIds(pkg.id)
+    fun getAllEnabledSchemaIds(): Map<String, Set<String>> = getAllEnabledSchemaIds(discoverPackages())
+
+    /** 复用调用方已经扫描好的包列表，避免为启用清单再全量扫一遍目录。 */
+    fun getAllEnabledSchemaIds(packages: List<SchemaPackage>): Map<String, Set<String>> =
+        packages.associate { pkg -> pkg.id to getEnabledSchemaIds(pkg.id) }
+
+    /**
+     * 一次拿到「包列表 + 启用清单」。设置页首屏用 `parseNames=false` 即可秒开。
+     */
+    fun readSnapshot(parseNames: Boolean = false): Pair<List<SchemaPackage>, Map<String, Set<String>>> {
+        val packages = discoverPackages(parseNames)
+        return packages to getAllEnabledSchemaIds(packages)
     }
 
     fun getAllSchemas(): List<Pair<SchemaItem, SchemaPackage>> {

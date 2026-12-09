@@ -74,6 +74,7 @@ object WanxiangPrefs {
     private const val KEY_CONTEXTUAL = "contextual"
     private const val KEY_FUZZY = "fuzzy"
     private const val KEY_WIZARD_DONE = "wizard_done"
+    private const val KEY_WIZARD_AUTO_SHOWN = "wizard_auto_shown"
     private const val KEY_HINT_STATE = "first_run_hint"
     private const val KEY_HINT_STAMP = "first_run_hint_stamp"
     private const val KEY_APPLIED = "applied_signature"
@@ -212,6 +213,11 @@ object WanxiangPrefs {
         get() = ready().getBoolean(KEY_WIZARD_DONE, false)
         set(v) = ready().edit { putBoolean(KEY_WIZARD_DONE, v) }
 
+    /** 首次打开设置时是否已经自动弹过「输入方案配置向导」（弹过或跳过都为 true，不再骚扰）。 */
+    var wizardAutoShown: Boolean
+        get() = ready().getBoolean(KEY_WIZARD_AUTO_SHOWN, false)
+        set(v) = ready().edit { putBoolean(KEY_WIZARD_AUTO_SHOWN, v) }
+
     /** 首次「打不出字」提示卡的状态，见 `HINT_*`。非 0 即不再弹。 */
     var hintState: Int
         get() {
@@ -300,7 +306,7 @@ object WanxiangPrefs {
     /**
      * 只重置「万象拼音」设置页那三项：候选个数 / 模糊音 / 是否调频。
      *
-     * 编码方式、键盘形态、辅助码都归「设置向导」管，这里一个都不碰 —— 否则点一次
+     * 编码方式、键盘形态、辅助码都归「输入方案配置向导」管，这里一个都不碰 —— 否则点一次
      * 「恢复官方默认」就把用户在向导里做的选择全清掉，方案会当场变样。
      */
     fun resetScopeDefaults() {

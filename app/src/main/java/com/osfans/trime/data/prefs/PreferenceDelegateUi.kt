@@ -7,12 +7,16 @@ package com.osfans.trime.data.prefs
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.preference.EditTextPreference
-import androidx.preference.ListPreference
 import androidx.preference.Preference
-import androidx.preference.SwitchPreference
 import com.osfans.trime.R
+import com.osfans.trime.ui.common.BambooDialogs
+import com.osfans.trime.ui.common.BambooEditTextIntPreference
+import com.osfans.trime.ui.common.BambooEditTextPreference
+import com.osfans.trime.ui.common.BambooField
+import com.osfans.trime.ui.common.BambooListPreference
+import com.osfans.trime.ui.common.BambooSeekBarPreference
+import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.main.settings.DialogSeekBarPreference
-import com.osfans.trime.ui.main.settings.EditTextIntPreference
 import android.widget.EditText as AndroidEditText
 
 abstract class PreferenceDelegateUi<T : Preference>(
@@ -52,8 +56,8 @@ abstract class PreferenceDelegateUi<T : Preference>(
         @StringRes
         val summary: Int? = null,
         enableUiOn: (() -> Boolean)? = null,
-    ) : PreferenceDelegateUi<SwitchPreference>(key, enableUiOn) {
-        override fun createUi(context: Context) = SwitchPreference(context).apply {
+    ) : PreferenceDelegateUi<BambooSwitch>(key, enableUiOn) {
+        override fun createUi(context: Context) = BambooSwitch(context).apply {
             key = this@Switch.key
             isIconSpaceReserved = false
             isSingleLineTitle = false
@@ -62,6 +66,7 @@ abstract class PreferenceDelegateUi<T : Preference>(
                 setSummary(this@Switch.summary)
             }
             setTitle(this@Switch.title)
+            onRestore = { isChecked = defaultValue }
         }
     }
 
@@ -75,17 +80,17 @@ abstract class PreferenceDelegateUi<T : Preference>(
         @StringRes
         val entryLabels: List<Int>,
         enableUiOn: (() -> Boolean)? = null,
-    ) : PreferenceDelegateUi<ListPreference>(key, enableUiOn) {
-        override fun createUi(context: Context) = ListPreference(context).apply {
+    ) : PreferenceDelegateUi<BambooListPreference>(key, enableUiOn) {
+        override fun createUi(context: Context) = BambooListPreference(context).apply {
             key = this@StringList.key
             isIconSpaceReserved = false
             isSingleLineTitle = false
             entryValues = this@StringList.entryValues.map { serializer.serialize(it) }.toTypedArray()
-            summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
             setDefaultValue(serializer.serialize(defaultValue))
             setTitle(this@StringList.title)
             entries = this@StringList.entryLabels.map { context.getString(it) }.toTypedArray()
             setDialogTitle(this@StringList.title)
+            onRestore = { value = serializer.serialize(defaultValue) }
         }
     }
 
@@ -97,17 +102,17 @@ abstract class PreferenceDelegateUi<T : Preference>(
         val entryValues: (() -> List<String>),
         val entryLabels: ((Context) -> List<CharSequence>),
         enableUiOn: (() -> Boolean)? = null,
-    ) : PreferenceDelegateUi<ListPreference>(key, enableUiOn) {
-        override fun createUi(context: Context) = ListPreference(context).apply {
+    ) : PreferenceDelegateUi<BambooListPreference>(key, enableUiOn) {
+        override fun createUi(context: Context) = BambooListPreference(context).apply {
             key = this@UniversalStringList.key
             isIconSpaceReserved = false
             isSingleLineTitle = false
             entryValues = this@UniversalStringList.entryValues().toTypedArray()
-            summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
             setDefaultValue(defaultValue.toString())
             setTitle(this@UniversalStringList.title)
             entries = this@UniversalStringList.entryLabels(context).toTypedArray()
             setDialogTitle(this@UniversalStringList.title)
+            onRestore = { value = defaultValue.toString() }
         }
     }
 
@@ -123,8 +128,8 @@ abstract class PreferenceDelegateUi<T : Preference>(
         @StringRes
         val summaryCountFormat: Int? = null,
         val password: Boolean = false,
-    ) : PreferenceDelegateUi<EditTextPreference>(key, enableUiOn) {
-        override fun createUi(context: Context) = EditTextPreference(context).apply {
+    ) : PreferenceDelegateUi<BambooEditTextPreference>(key, enableUiOn) {
+        override fun createUi(context: Context) = BambooEditTextPreference(context).apply {
             key = this@EditText.key
             isIconSpaceReserved = false
             isSingleLineTitle = false
@@ -152,12 +157,27 @@ abstract class PreferenceDelegateUi<T : Preference>(
             }
             setDefaultValue(this@EditText.defaultValue)
             setTitle(this@EditText.title)
-            setDialogTitle(this@EditText.title)
-            if (this@EditText.message != null) {
-                setDialogMessage(this@EditText.message)
-            }
-            if (this@EditText.onBindEditText != null) {
-                setOnBindEditTextListener(this@EditText.onBindEditText)
+            onRestore = { text = defaultValue }
+            setOnPreferenceClickListener {
+                val multiline = this@EditText.summaryCountFormat != null
+                BambooDialogs.editor(
+                    context,
+                    context.getString(this@EditText.title),
+                    listOf(
+                        BambooField(
+                            label = "",
+                            initial = text.orEmpty(),
+                            hint = this@EditText.message?.let(context::getString),
+                            numeric = false,
+                            password = this@EditText.password,
+                            multiline = multiline,
+                        ),
+                    ),
+                    { values -> text = values.firstOrNull().orEmpty() },
+                    null,
+                    null,
+                )
+                true
             }
         }
     }
@@ -171,18 +191,29 @@ abstract class PreferenceDelegateUi<T : Preference>(
         val max: Int,
         val unit: String = "",
         enableUiOn: (() -> Boolean)? = null,
-    ) : PreferenceDelegateUi<EditTextPreference>(key, enableUiOn) {
-        override fun createUi(context: Context) = EditTextIntPreference(context).apply {
+    ) : PreferenceDelegateUi<BambooEditTextIntPreference>(key, enableUiOn) {
+        override fun createUi(context: Context) = BambooEditTextIntPreference(context).apply {
             key = this@EditTextInt.key
             isIconSpaceReserved = false
             isSingleLineTitle = false
-            summaryProvider = EditTextIntPreference.SimpleSummaryProvider
             setDefaultValue(this@EditTextInt.defaultValue)
             setTitle(this@EditTextInt.title)
-            setDialogTitle(this@EditTextInt.title)
             min = this@EditTextInt.min
             max = this@EditTextInt.max
             unit = this@EditTextInt.unit
+            onRestore = { setText(this@EditTextInt.defaultValue.toString()) }
+            setOnPreferenceClickListener {
+                val current = shownValue.toString()
+                val rangeHint = "范围 ${this@EditTextInt.min} – ${this@EditTextInt.max}".trim()
+                BambooDialogs.input(
+                    context,
+                    context.getString(this@EditTextInt.title),
+                    current,
+                    rangeHint,
+                    numeric = true,
+                ) { value -> setText(value) }
+                true
+            }
         }
     }
 
@@ -199,8 +230,8 @@ abstract class PreferenceDelegateUi<T : Preference>(
         val defaultLabel: Int? = null,
         val useMinAsDefault: Boolean = false,
         enableUiOn: (() -> Boolean)? = null,
-    ) : PreferenceDelegateUi<DialogSeekBarPreference>(key, enableUiOn) {
-        override fun createUi(context: Context) = DialogSeekBarPreference(context).apply {
+    ) : PreferenceDelegateUi<BambooSeekBarPreference>(key, enableUiOn) {
+        override fun createUi(context: Context) = BambooSeekBarPreference(context).apply {
             key = this@SeekBarInt.key
             isIconSpaceReserved = false
             isSingleLineTitle = false
@@ -213,6 +244,7 @@ abstract class PreferenceDelegateUi<T : Preference>(
             unit = this@SeekBarInt.unit
             step = this@SeekBarInt.step
             useMinAsDefault = this@SeekBarInt.useMinAsDefault
+            onRestore = { restoreDefaultValue() }
         }
     }
 }

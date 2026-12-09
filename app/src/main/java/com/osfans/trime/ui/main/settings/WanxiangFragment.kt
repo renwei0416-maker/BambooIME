@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -25,6 +27,7 @@ import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.ui.common.BambooClick
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 import com.osfans.trime.util.addPreference
 import com.osfans.trime.util.isStorageAvailable
@@ -109,7 +112,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                 )
                 addBambooCategory("方案设置", "改完点「应用并部署」生效") {
                     addAccentRow(
-                        title = "设置向导",
+                        title = "输入方案配置向导",
                         summary = "键盘 → 编码 → 方案，选完自动应用",
                     ) {
                         runCatching {
@@ -138,6 +141,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                             "${WanxiangPrefs.pageSize} 个（最大 6）"
                         },
                         enabled = editable,
+                        restore = { WanxiangPrefs.pageSize = 6; refresh() },
                     ) {
                         pickInt(
                             "候选个数",
@@ -156,6 +160,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                             WanxiangPrefs.fuzzy.sorted().joinToString("、") { WanxiangPrefs.FUZZY_LABELS[it] ?: it }
                         },
                         enabled = editable,
+                        restore = { WanxiangPrefs.fuzzy = emptySet(); refresh() },
                     ) {
                         pickFuzzy()
                     }
@@ -170,6 +175,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                             "关闭"
                         },
                         enabled = editable,
+                        restore = { WanxiangPrefs.contextual = false; refresh() },
                     ) {
                         pickBool("是否调频", WanxiangPrefs.contextual) {
                             WanxiangPrefs.contextual = it
@@ -191,7 +197,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                     settingRow(
                         title = "恢复官方默认",
                         summary = "只把候选个数（6）、模糊音（全关）、是否调频（关）恢复成官方默认，然后应用；" +
-                            "编码方式、键盘形态、辅助码不动（那些在「设置向导」里）",
+                            "编码方式、键盘形态、辅助码不动（那些在「输入方案配置向导」里）",
                     ) {
                         confirmRestoreDefaults()
                     }
@@ -224,6 +230,12 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                             )
                         }
                     }
+                }
+
+                // 三项默认值取自 WanxiangPrefs 的初始化：候选 6、模糊音全关、调频关
+                addDelegateRestoreAll {
+                    WanxiangPrefs.resetScopeDefaults()
+                    refresh()
                 }
             }
     }
@@ -334,7 +346,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
             .setTitle("先配好万象拼音")
             .setMessage("这些设置要先走向导配一次，配好之后回来就能改。")
             .setNegativeButton("取消", null)
-            .setPositiveButton("去设置向导") { _, _ ->
+            .setPositiveButton("去输入方案配置向导") { _, _ ->
                 runCatching {
                     findNavController().navigate(
                         com.osfans.trime.ui.main.NavigationRoute.WanxiangSetup,
@@ -355,9 +367,10 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         title: String,
         summary: String,
         enabled: Boolean = true,
+        restore: (() -> Unit)? = null,
         onClick: () -> Unit,
     ) {
-        addRow(title = title, summary = summary) {
+        addRow(title = title, summary = summary, restore = restore) {
             if (enabled && ensureWritable()) onClick()
         }.apply { isEnabled = enabled }
     }
@@ -373,7 +386,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         WanxiangCustom.Scope.BASE_9 -> "九键方案没有独立的配置文件，这三项在这里改不了"
         WanxiangCustom.Scope.FOREIGN ->
             "您使用的不是内置的 Base 方案以及万象 Pro 方案。不对您自己的方案提供修改。"
-        WanxiangCustom.Scope.NONE -> "请先在「设置向导」里配置你的输入方案"
+        WanxiangCustom.Scope.NONE -> "请先在「输入方案配置向导」里配置你的输入方案"
         else -> "当前方案不支持"
     }
 
@@ -554,7 +567,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                     "· 候选个数 → 6\n" +
                     "· 模糊音 → 全部关闭\n" +
                     "· 是否调频 → 关闭\n\n" +
-                    "编码方式、键盘形态、辅助码不受影响（那些在「设置向导」里改）。\n" +
+                    "编码方式、键盘形态、辅助码不受影响（那些在「输入方案配置向导」里改）。\n" +
                     "改完会立刻写盘并重新部署一次。",
             )
             .setNegativeButton("取消", null)
@@ -610,12 +623,14 @@ class WanxiangFragment : PaddingPreferenceFragment() {
     private fun PreferenceGroup.addRow(
         title: String,
         summary: String,
+        restore: (() -> Unit)? = null,
         onClick: (() -> Unit)? = null,
     ) {
         addPreference(
             BambooClick(context).apply {
                 this.title = title
                 this.summary = summary
+                onRestore = restore
                 isIconSpaceReserved = false
                 isPersistent = false
                 // 纯说明行（onClick == null）绑一个永远返回 false 的监听：

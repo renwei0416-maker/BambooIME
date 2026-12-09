@@ -32,11 +32,11 @@ class SettingsCardDecoration(
     private val dividerColor: Int,
 ) : RecyclerView.ItemDecoration() {
     private val density = context.resources.displayMetrics.density
-    private val radius = 16f * density
-    private val sidePadding = 20f * density
+    private val radius = 12f * density
+    private val sidePadding = 14f * density
     private val dividerInset = 16f * density
     private val dividerHeight = (1f * density).coerceAtLeast(1f)
-    private val groupGap = 20f * density
+    private val groupGap = 16f * density
 
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor }
     private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

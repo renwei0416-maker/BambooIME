@@ -26,6 +26,9 @@ import com.osfans.trime.link.SherpaSpeechClient
 import com.osfans.trime.link.VoiceBackend
 import com.osfans.trime.link.VoiceBackendSelector
 import com.osfans.trime.link.VoiceModelManager
+import com.osfans.trime.ui.common.DelegateSection
+import com.osfans.trime.ui.common.addDelegateRestoreAll
+import com.osfans.trime.ui.common.applyDelegateSections
 import com.osfans.trime.ui.common.buildDialog
 import com.osfans.trime.ui.common.confirmDialog
 import com.osfans.trime.ui.common.progressDialog
@@ -231,6 +234,67 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
         refreshWxUi()
         updateWxEnabled()
         refreshMmUi()
+        // 页尾恢复要先于分组收集：addDelegateRestoreAll 只扫顶层行，分组后的行在类别里扫不到；
+        // 分组会把未列入分类的胶囊按原序补到末尾，所以它仍在页尾。
+        screen.addDelegateRestoreAll()
+        screen.applyDelegateSections(
+            listOf(
+                DelegateSection(
+                    title = "语音引擎",
+                    subtitle = "选择识别通道；打开豆包在线语音时会收起其它离线引擎选项",
+                    keys = listOf(
+                        AppPrefs.VoiceInput.ASRKB_AIDL_VOICE_INPUT,
+                        AppPrefs.VoiceInput.DOUBAO_VOICE_ENABLED,
+                        AppPrefs.VoiceInput.DOUBAO_API_KEY,
+                        AppPrefs.VoiceInput.DOUBAO_RESOURCE_ID,
+                        AppPrefs.VoiceInput.VOICE_ANIMATION_STYLE,
+                        AppPrefs.VoiceInput.VOICE_ENGINE,
+                        AppPrefs.VoiceInput.PREFERRED_VOICE_INPUT,
+                    ),
+                ),
+                DelegateSection(
+                    title = "模型与下载",
+                    subtitle = "下载源、内置 Sherpa 模型与多模型包的下载、导入和删除",
+                    keys = listOf(
+                        AppPrefs.VoiceInput.VOICE_DOWNLOAD_HOST,
+                        "voice_model_download",
+                        "voice_model_import",
+                        "voice_model_delete",
+                        "mm_pack_paraformer",
+                        "mm_pack_sensevoice",
+                        "mm_pack_xasr",
+                        "mm_pack_punct",
+                    ),
+                ),
+                DelegateSection(
+                    title = "识别与标点",
+                    subtitle = "静音灵敏度、分段长度、多模型分工与标点、润色选项",
+                    keys = listOf(
+                        AppPrefs.VoiceInput.VOICE_SENSITIVITY,
+                        AppPrefs.VoiceInput.VOICE_CHUNK_SIZE,
+                        AppPrefs.VoiceInput.MULTI_MODEL_ZH,
+                        AppPrefs.VoiceInput.MULTI_MODEL_JA,
+                        AppPrefs.VoiceInput.MULTI_MODEL_EN,
+                        AppPrefs.VoiceInput.VOICE_PUNCT_AUTO,
+                        AppPrefs.VoiceInput.VOICE_PAUSE_SPACE,
+                        AppPrefs.VoiceInput.VOICE_RECORRECT_ZH,
+                        AppPrefs.VoiceInput.VOICE_RECORRECT_EN,
+                        AppPrefs.VoiceInput.VOICE_FINALIZE_ZH,
+                    ),
+                ),
+                DelegateSection(
+                    title = "微信语音",
+                    subtitle = "微信离线引擎的语音包下载、导入与流式识别",
+                    keys = listOf(
+                        AppPrefs.VoiceInput.VOICE_WX_STREAMING,
+                        "wx_pack_download",
+                        "wx_pack_import",
+                        "wx_pack_delete",
+                    ),
+                ),
+            ),
+        )
+        // 分类头此时才存在，重建一次可见性才能把它们也纳入「随整段内容收起」
         applyEngineVisibility()
     }
 
@@ -727,6 +791,12 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
             "mm_pack_xasr",
             "mm_pack_punct",
         ).forEach { visibility[it] = !doubao && multi }
+
+        // 分类头跟着整段内容走，避免整段收起后只剩一个空标题；
+        // 分类 key 由 applyDelegateSections 按顺序生成（0 语音引擎 / 1 模型与下载 / 2 识别与标点 / 3 微信语音）。
+        visibility["section_1"] = !doubao
+        visibility["section_2"] = !doubao && (sherpa || multi)
+        visibility["section_3"] = !doubao && wechat
 
         visibility.forEach { (key, visible) ->
             cachedScreen?.findPreference<Preference>(key)?.isVisible = visible

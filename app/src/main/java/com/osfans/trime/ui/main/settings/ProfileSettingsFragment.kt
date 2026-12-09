@@ -16,6 +16,8 @@ import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import com.osfans.trime.R
 import com.osfans.trime.daemon.launchOnReady
@@ -25,7 +27,12 @@ import com.osfans.trime.data.base.DataManager
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.data.prefs.PreferenceDelegate
+import com.osfans.trime.ui.common.BambooCategoryPreference
+import com.osfans.trime.ui.common.BambooClick
+import com.osfans.trime.ui.common.BambooEditTextPreference
+import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.buildDialog
 import com.osfans.trime.ui.common.pickMultiple
 import com.osfans.trime.ui.common.withLoadingDialog
@@ -148,10 +155,10 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
     ) {
         val ctx = requireContext()
         preferenceScreen = preferenceManager.createPreferenceScreen(ctx).apply {
-            addCategory(R.string.storage) {
+            addBambooCategory(ctx.getString(R.string.storage), "用户文件夹与 App 数据目录的位置") {
                 isIconSpaceReserved = false
                 addPreference(
-                    Preference(requireContext()).apply {
+                    BambooClick(requireContext()).apply {
                         key = AppPrefs.Profile.USER_DATA_DIR
                         isIconSpaceReserved = false
                         setTitle(R.string.user_data_dir)
@@ -209,13 +216,17 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                                 .show()
                             true
                         }
+                        onRestore = {
+                            prefs.userDataDir.setValue(DataManager.defaultDataDir.absolutePath)
+                            summary = DataManager.defaultDataDir.absolutePath
+                        }
                     },
                 )
                 addPreference(R.string.app_data_folder, R.string.app_data_folder_summary) {
                     startActivity(requireContext().buildAppDataFolderIntent())
                 }
             }
-            addCategory(R.string.synchronization) {
+            addBambooCategory(ctx.getString(R.string.synchronization), "立即同步、后台定时同步与 WebDAV 云同步") {
                 isIconSpaceReserved = false
                 addPreference(R.string.sync_user_data_immediately) {
                     lifecycleScope.launch {
@@ -229,7 +240,7 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                     }
                 }
                 addPreference(
-                    SwitchPreferenceCompat(ctx).apply {
+                    BambooSwitch(ctx).apply {
                         key = AppPrefs.Profile.PERIODIC_BACKGROUND_SYNC
                         isIconSpaceReserved = false
                         setTitle(R.string.periodic_background_sync)
@@ -254,6 +265,10 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                                 ""
                             }
                         }
+                        onRestore = {
+                            prefs.periodicBackgroundSync.setValue(false)
+                            isChecked = false
+                        }
                     },
                 )
                 addPreference(
@@ -276,16 +291,20 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                     },
                 )
                 addPreference(
-                    SwitchPreferenceCompat(ctx).apply {
+                    BambooSwitch(ctx).apply {
                         key = AppPrefs.Profile.WEBDAV_ENABLED
                         isIconSpaceReserved = false
                         setTitle(R.string.webdav_enabled)
                         setSummary(R.string.webdav_sync_hint)
                         setDefaultValue(false)
+                        onRestore = {
+                            prefs.webdavEnabled.setValue(false)
+                            isChecked = false
+                        }
                     },
                 )
                 addPreference(
-                    EditTextPreference(ctx).apply {
+                    BambooEditTextPreference(ctx).apply {
                         webdavUrlPreference = this
                         key = AppPrefs.Profile.WEBDAV_URL
                         isIconSpaceReserved = false
@@ -296,10 +315,14 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                         summaryProvider = Preference.SummaryProvider<EditTextPreference> {
                             it.text?.takeIf { t -> t.isNotEmpty() } ?: getString(R.string.disable)
                         }
+                        onRestore = {
+                            text = ""
+                            reload()
+                        }
                     },
                 )
                 addPreference(
-                    EditTextPreference(ctx).apply {
+                    BambooEditTextPreference(ctx).apply {
                         webdavUsernamePreference = this
                         key = AppPrefs.Profile.WEBDAV_USERNAME
                         isIconSpaceReserved = false
@@ -310,10 +333,14 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                         summaryProvider = Preference.SummaryProvider<EditTextPreference> {
                             it.text?.takeIf { t -> t.isNotEmpty() } ?: getString(R.string.disable)
                         }
+                        onRestore = {
+                            text = ""
+                            reload()
+                        }
                     },
                 )
                 addPreference(
-                    EditTextPreference(ctx).apply {
+                    BambooEditTextPreference(ctx).apply {
                         webdavPasswordPreference = this
                         key = AppPrefs.Profile.WEBDAV_PASSWORD
                         isIconSpaceReserved = false
@@ -325,10 +352,14 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                             it.text?.takeIf { t -> t.isNotEmpty() }
                                 ?.let { "••••••••" } ?: getString(R.string.disable)
                         }
+                        onRestore = {
+                            text = ""
+                            reload()
+                        }
                     },
                 )
                 addPreference(
-                    EditTextPreference(ctx).apply {
+                    BambooEditTextPreference(ctx).apply {
                         webdavRemotePathPreference = this
                         key = AppPrefs.Profile.WEBDAV_REMOTE_PATH
                         isIconSpaceReserved = false
@@ -338,6 +369,10 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                         isEnabled = webdavEnabled.getValue()
                         summaryProvider = Preference.SummaryProvider<EditTextPreference> {
                             it.text?.takeIf { t -> t.isNotEmpty() } ?: getString(R.string.disable)
+                        }
+                        onRestore = {
+                            text = "Rime"
+                            reload()
                         }
                     },
                 )
@@ -417,7 +452,7 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                     },
                 )
             }
-            addCategory(R.string.maintenance) {
+            addBambooCategory(ctx.getString(R.string.maintenance), "重置方案资源文件") {
                 isIconSpaceReserved = false
                 addPreference(R.string.reset, R.string.reset_hint) {
                     val pkgId = SchemaPackageManager.activePackageId
@@ -449,7 +484,7 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                         }.show()
                 }
             }
-            addCategory(R.string.backup_and_restore) {
+            addBambooCategory(ctx.getString(R.string.backup_and_restore), "备份与恢复设置和用户数据") {
                 isIconSpaceReserved = false
                 addPreference(R.string.backup, R.string.backup_hint) {
                     backupRestoreDialog.showBackupDialog()
@@ -458,7 +493,27 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                     backupRestoreDialog.showRestoreDialog()
                 }
             }
+            addDelegateRestoreAll {
+                editSyncTimePreference.setTimeAndPersist("02:00")
+            }
         }
+    }
+
+    private fun PreferenceScreen.addBambooCategory(
+        title: String,
+        subtitle: String,
+        block: PreferenceCategory.() -> Unit,
+    ) {
+        val category =
+            BambooCategoryPreference(requireContext()).apply {
+                layoutResource = R.layout.preference_bamboo_category
+                isIconSpaceReserved = false
+                isPersistent = false
+                setTitle(title)
+                setSubtitle(subtitle)
+            }
+        addPreference(category)
+        category.block()
     }
 
     override fun onDestroy() {

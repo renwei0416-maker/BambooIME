@@ -14,11 +14,13 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.navigation.fragment.findNavController
 import androidx.preference.Preference
+import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceScreen
 import com.osfans.trime.BuildConfig
 import com.osfans.trime.R
+import com.osfans.trime.ui.common.BambooCategoryPreference
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
 import com.osfans.trime.util.Const
-import com.osfans.trime.util.addCategory
 import com.osfans.trime.util.addPreference
 import com.osfans.trime.util.formatDateTime
 
@@ -30,6 +32,7 @@ class AboutFragment : PaddingPreferenceFragment() {
         rootKey: String?,
     ) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
+            addInfoSection("版本信息", "当前版本、内核组件与构建信息") {
             addPreference(R.string.current_version, Const.VERSION_NAME) {
                 startActivity(
                     Intent(
@@ -80,8 +83,8 @@ class AboutFragment : PaddingPreferenceFragment() {
                     )
                 },
             )
-            addCategory("") {
-                isIconSpaceReserved = false
+            }
+            addInfoSection("开源与许可", "源码仓库、许可证与第三方库清单") {
                 addPreference(R.string.source_code, R.string.git_repo) {
                     startActivity(
                         Intent(
@@ -105,8 +108,7 @@ class AboutFragment : PaddingPreferenceFragment() {
                     findNavController().navigate(NavigationRoute.License)
                 }
             }
-            addCategory("") {
-                isIconSpaceReserved = false
+            addInfoSection("交流反馈", "遇到问题或想提建议，加群反馈") {
                 addPreference(R.string.qq_group_1, Const.QQ_GROUP_1_NUM) {
                     // 先让 QQ 直接打开加群页；装不上 QQ 再退回网页链接；都不行就复制群号
                     val opened = runCatching {
@@ -141,6 +143,23 @@ class AboutFragment : PaddingPreferenceFragment() {
                 }
             }
         }
+    }
+
+    private fun PreferenceScreen.addInfoSection(
+        title: String,
+        subtitle: String,
+        block: PreferenceGroup.() -> Unit,
+    ) {
+        val header =
+            BambooCategoryPreference(context).apply {
+                layoutResource = R.layout.preference_bamboo_category
+                isIconSpaceReserved = false
+                isPersistent = false
+                setTitle(title)
+                setSubtitle(subtitle)
+            }
+        addPreference(header)
+        header.block()
     }
 
     companion object {

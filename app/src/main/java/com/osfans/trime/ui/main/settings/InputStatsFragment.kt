@@ -12,13 +12,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceScreen
 import com.osfans.trime.R
 import com.osfans.trime.data.stats.InputStatsRepository
 import com.osfans.trime.data.stats.InputStatsSnapshot
 import com.osfans.trime.data.stats.InputStatsTotals
+import com.osfans.trime.ui.common.BambooCategoryPreference
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
 import com.osfans.trime.ui.common.confirmDialog
-import com.osfans.trime.util.addCategory
 import com.osfans.trime.util.formatDateTime
 import com.osfans.trime.util.toast
 import kotlinx.coroutines.launch
@@ -42,7 +43,7 @@ class InputStatsFragment : PaddingPreferenceFragment() {
         rootKey: String?,
     ) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-            addCategory(R.string.stats_keyboard_category) {
+            addBambooCategory(getString(R.string.stats_keyboard_category), "总输入量、今日输入、速度与活跃天数") {
                 isIconSpaceReserved = false
                 keyboardTotalPref = addStatPreference(R.string.stats_input_total)
                 keyboardTodayPref = addStatPreference(R.string.stats_today_input)
@@ -50,7 +51,7 @@ class InputStatsFragment : PaddingPreferenceFragment() {
                 activeDaysPref = addStatPreference(R.string.stats_active_days)
             }
 
-            addCategory(R.string.stats_length_category) {
+            addBambooCategory(getString(R.string.stats_length_category), "单字到五字以上各档的输入分布") {
                 isIconSpaceReserved = false
                 bucketPrefs[1] = addStatPreference(R.string.stats_bucket_single)
                 bucketPrefs[2] = addStatPreference(R.string.stats_bucket_two)
@@ -59,19 +60,23 @@ class InputStatsFragment : PaddingPreferenceFragment() {
                 bucketPrefs[5] = addStatPreference(R.string.stats_bucket_more)
             }
 
-            addCategory(R.string.stats_voice_category) {
+            addBambooCategory(getString(R.string.stats_voice_category), "内置语音与 AIDL 语音的累计和今日统计") {
                 isIconSpaceReserved = false
                 voiceBuiltinPref = addStatPreference(R.string.stats_voice_builtin)
                 voiceAidlPref = addStatPreference(R.string.stats_voice_aidl)
             }
 
-            schemaCategory = PreferenceCategory(requireContext()).apply {
-                setTitle(R.string.stats_schema_category)
-                isIconSpaceReserved = false
-            }
+            schemaCategory =
+                BambooCategoryPreference(requireContext()).apply {
+                    layoutResource = R.layout.preference_bamboo_category
+                    setTitle(R.string.stats_schema_category)
+                    setSubtitle("各方案的使用次数、字数与最近使用时间")
+                    isIconSpaceReserved = false
+                    isPersistent = false
+                }
             addPreference(schemaCategory)
 
-            addCategory(R.string.stats_data_category) {
+            addBambooCategory(getString(R.string.stats_data_category), "清空已记录的输入统计数据") {
                 isIconSpaceReserved = false
                 addPreference(
                     Preference(requireContext()).apply {
@@ -219,5 +224,22 @@ class InputStatsFragment : PaddingPreferenceFragment() {
     ): String {
         if (total <= 0L) return "0.00"
         return String.format(Locale.getDefault(), "%.2f", part * 100.0 / total)
+    }
+
+    private fun PreferenceScreen.addBambooCategory(
+        title: String,
+        subtitle: String,
+        block: PreferenceCategory.() -> Unit,
+    ) {
+        val category =
+            BambooCategoryPreference(requireContext()).apply {
+                layoutResource = R.layout.preference_bamboo_category
+                isIconSpaceReserved = false
+                isPersistent = false
+                setTitle(title)
+                setSubtitle(subtitle)
+            }
+        addPreference(category)
+        category.block()
     }
 }

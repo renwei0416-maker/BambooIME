@@ -5,6 +5,8 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.app.AlertDialog
 import android.os.Bundle
 import android.text.InputType
@@ -19,6 +21,7 @@ import com.osfans.trime.actions.bamboo.VoiceAiPrefs
 import com.osfans.trime.ui.common.BambooClick
 import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 import com.osfans.trime.util.addPreference
 
@@ -42,11 +45,6 @@ class VoiceAiFragment : PaddingPreferenceFragment() {
         val resetters = mutableListOf<() -> Unit>()
         preferenceScreen =
             preferenceManager.createPreferenceScreen(requireContext()).apply {
-                addRestoreAll(
-                    resetters,
-                    "把发送时机、提示词、失败处理、超时与字数限制全部恢复成出厂值",
-                )
-
                 addCategory("发送", "什么时候把语音识别到的文字交给 AI") {
                     addChoiceSetting(
                         title = "发送时机",
@@ -138,35 +136,15 @@ class VoiceAiFragment : PaddingPreferenceFragment() {
                     addRow("没进任何模式", "按上面「发送时机」：仅已进模式时什么都不做，和以前一样")
                     addRow("语音后端选了别的输入法", "那种情况文字由对方的输入法上屏，我们既不发送也不提示")
                 }
+
+                addDelegateRestoreAll {
+                    resetters.forEach { runCatching { it() } }
+                    rebuildPreferencesKeepingScroll { buildScreen() }
+                }
             }
     }
 
     // ---------------------------------------------------------------- 行构造
-
-    private fun PreferenceScreen.addRestoreAll(
-        resetters: MutableList<() -> Unit>,
-        detail: String,
-    ) {
-        addPreference(
-            Preference(requireContext()).apply {
-                title = "恢复本页默认"
-                summary = detail
-                isIconSpaceReserved = false
-                isPersistent = false
-                setOnPreferenceClickListener {
-                    AlertDialog.Builder(requireContext())
-                        .setTitle("恢复本页默认")
-                        .setMessage("本页所有设置都会恢复成默认值，确定吗？")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("恢复") { _, _ ->
-                            resetters.forEach { runCatching { it() } }
-                            rebuildPreferencesKeepingScroll { buildScreen() }
-                        }.show()
-                    true
-                }
-            },
-        )
-    }
 
     private fun PreferenceScreen.addCategory(
         title: String,

@@ -5,16 +5,16 @@
 
 package com.osfans.trime.ui.main.settings
 
-import android.content.DialogInterface
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.os.Bundle
-import androidx.appcompat.app.AlertDialog
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import com.osfans.trime.R
 import com.osfans.trime.data.prefs.HardwareKeyboardPrefs
-import com.osfans.trime.ui.common.BambooClick
 import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 
 /**
@@ -33,8 +33,6 @@ class HardwareKeyboardFragment : PaddingPreferenceFragment() {
     private fun buildScreen(screen: PreferenceScreen) {
         val context = requireContext()
         val restorers = mutableListOf<() -> Unit>()
-
-        screen.addRestoreAll(restorers)
 
         screen.addNote(
             title = "使用前提",
@@ -150,11 +148,14 @@ class HardwareKeyboardFragment : PaddingPreferenceFragment() {
         screen.addRow(
             title = "重置状态条位置",
             subtitle = "把状态条挪回右上角；平时直接拖动它就行",
-            restorers = restorers,
-            restore = {},
         ) {
             HardwareKeyboardPrefs.statusBarX = Float.NaN
             HardwareKeyboardPrefs.statusBarY = Float.NaN
+            refresh()
+        }
+
+        screen.addDelegateRestoreAll {
+            restorers.forEach { runCatching { it() } }
             refresh()
         }
     }
@@ -195,28 +196,6 @@ class HardwareKeyboardFragment : PaddingPreferenceFragment() {
         pref.onRestore = restore
         restorers.add(restore)
         addPreference(pref)
-    }
-
-    private fun PreferenceScreen.addRestoreAll(restorers: List<() -> Unit>) {
-        addPreference(
-            Preference(requireContext()).apply {
-                key = "restore_all"
-                title = "恢复本页默认"
-                summary = "把本页 ${restorers.size} 项设置恢复成出厂值"
-                setOnPreferenceClickListener {
-                    AlertDialog.Builder(requireContext())
-                        .setTitle("恢复本页默认？")
-                        .setMessage("本页设置会恢复成出厂值，其他设置不受影响。")
-                        .setPositiveButton("恢复") { _: DialogInterface, _: Int ->
-                            restorers.forEach { it() }
-                            refresh()
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
-                    true
-                }
-            },
-        )
     }
 
     private fun PreferenceScreen.addCategory(
@@ -265,21 +244,14 @@ class HardwareKeyboardFragment : PaddingPreferenceFragment() {
     private fun PreferenceScreen.addRow(
         title: String,
         subtitle: String,
-        restorers: MutableList<() -> Unit>,
-        restore: () -> Unit,
         onClick: () -> Unit,
     ) {
         addPreference(
-            BambooClick(requireContext()).apply {
+            Preference(requireContext()).apply {
                 key = "hw_${title.hashCode()}"
                 this.title = title
                 this.summary = subtitle
                 isIconSpaceReserved = false
-                onRestore = {
-                    restore()
-                    refresh()
-                }
-                restorers += restore
                 setOnPreferenceClickListener {
                     onClick()
                     true

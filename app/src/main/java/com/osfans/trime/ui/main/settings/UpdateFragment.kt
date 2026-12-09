@@ -10,15 +10,18 @@ import android.os.Bundle
 import android.provider.Settings
 import android.content.Intent
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.ListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceScreen
 import androidx.annotation.StringRes
-import androidx.preference.SwitchPreferenceCompat
 import com.osfans.trime.R
+import com.osfans.trime.ui.common.BambooCategoryPreference
+import com.osfans.trime.ui.common.BambooListPreference
+import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.update.UpdateCenter
 import com.osfans.trime.update.UpdateManifest
-import com.osfans.trime.util.addCategory
 import com.osfans.trime.util.addPreference
 import com.osfans.trime.util.toast
 import kotlinx.coroutines.launch
@@ -35,20 +38,19 @@ class UpdateFragment : PaddingPreferenceFragment() {
     private var busy = false
     private var checking = false
 
-    private var checkPref: Preference? = null
     private var latestPref: Preference? = null
     private var apkPref: Preference? = null
     private var themePref: Preference? = null
     private var ignorePref: Preference? = null
-    private var autoPref: SwitchPreferenceCompat? = null
-    private var sourcePref: ListPreference? = null
+    private var autoPref: BambooSwitch? = null
+    private var sourcePref: BambooListPreference? = null
 
     override fun onCreatePreferences(
         savedInstanceState: Bundle?,
         rootKey: String?,
     ) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-            addCategory("") {
+            addBambooCategory("版本信息", "当前版本、检查更新与最新版本提示") {
                 isIconSpaceReserved = false
                 addPreference(R.string.update_current, UpdateCenter.currentVersionName())
                 addPreference(R.string.update_check, R.string.update_check_summary) { doCheck() }
@@ -59,7 +61,7 @@ class UpdateFragment : PaddingPreferenceFragment() {
                 }
                 addPreference(latestPref!!)
             }
-            addCategory("") {
+            addBambooCategory("下载与安装", "下载 APK 更新、主题资源包，或忽略当前版本") {
                 isIconSpaceReserved = false
                 apkPref = actionPreference(
                     R.string.update_download_apk,
@@ -77,9 +79,9 @@ class UpdateFragment : PaddingPreferenceFragment() {
                 addPreference(themePref!!)
                 addPreference(ignorePref!!)
             }
-            addCategory("") {
+            addBambooCategory("自动更新", "是否在后台自动检查新版本") {
                 isIconSpaceReserved = false
-                autoPref = SwitchPreferenceCompat(requireContext()).apply {
+                autoPref = BambooSwitch(requireContext()).apply {
                     isIconSpaceReserved = false
                     key = KEY_AUTO
                     title = getString(R.string.update_auto_check)
@@ -89,9 +91,16 @@ class UpdateFragment : PaddingPreferenceFragment() {
                         UpdateCenter.setAutoCheck(requireContext(), value as Boolean)
                         true
                     }
+                    onRestore = {
+                        UpdateCenter.setAutoCheck(requireContext(), true)
+                        isChecked = true
+                    }
                 }
                 addPreference(autoPref!!)
-                sourcePref = ListPreference(requireContext()).apply {
+            }
+            addBambooCategory("更新源", "检查更新时使用哪个下载源") {
+                isIconSpaceReserved = false
+                sourcePref = BambooListPreference(requireContext()).apply {
                     isIconSpaceReserved = false
                     key = KEY_SOURCE
                     title = getString(R.string.update_source)
@@ -118,13 +127,15 @@ class UpdateFragment : PaddingPreferenceFragment() {
                         }
                         true
                     }
+                    onRestore = {
+                        UpdateCenter.setSource(requireContext(), UpdateCenter.SOURCE_AUTO)
+                        value = UpdateCenter.SOURCE_AUTO.toString()
+                        summary = getString(R.string.update_source_auto)
+                    }
                 }
                 addPreference(sourcePref!!)
             }
-            addCategory("") {
-                isIconSpaceReserved = false
-                checkPref = null
-            }
+            addDelegateRestoreAll()
         }
         refreshActions()
     }
@@ -268,6 +279,23 @@ class UpdateFragment : PaddingPreferenceFragment() {
         UpdateCenter.ignore(requireContext(), code)
         requireContext().toast(R.string.update_ignored)
         refreshActions()
+    }
+
+    private fun PreferenceScreen.addBambooCategory(
+        title: String,
+        subtitle: String,
+        block: PreferenceCategory.() -> Unit,
+    ) {
+        val category =
+            BambooCategoryPreference(requireContext()).apply {
+                layoutResource = R.layout.preference_bamboo_category
+                isIconSpaceReserved = false
+                isPersistent = false
+                setTitle(title)
+                setSubtitle(subtitle)
+            }
+        addPreference(category)
+        category.block()
     }
 
     companion object {

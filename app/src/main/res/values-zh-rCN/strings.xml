@@ -779,4 +779,5 @@
     <string name="release_bundled_themes_failed">释放异常</string>
     <string name="theme_bundled_hint_title">关于内置主题</string>
     <string name="theme_bundled_hint_summary">内置主题可随时用首页「释放内置主题」恢复出厂；想保留自己的改动，请先复制一份再改。</string>
+    <string name="bamboo_ime_name">苍竹输入法</string>
 </resources>

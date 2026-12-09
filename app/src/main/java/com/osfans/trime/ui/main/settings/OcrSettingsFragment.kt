@@ -5,12 +5,13 @@
 
 package com.osfans.trime.ui.main.settings
 
+import com.osfans.trime.ui.common.BambooCategoryPreference
+
 import android.os.Bundle
-import androidx.appcompat.app.AlertDialog
-import androidx.preference.Preference
 import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceScreen
 import com.osfans.trime.ui.common.BambooSwitch
+import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 import com.osfans.trime.R
 import com.osfans.trime.actions.ocr.OcrPrefs
@@ -24,7 +25,7 @@ import com.osfans.trime.util.addPreference
  * 这些值存在 [OcrPrefs]（独立的 SharedPreferences `bamboo_ocr`）里，改完立即生效，
  * 三个阈值会当场下发给 C++ 引擎（`nativeSetThresholds`），不用重启输入法。
  *
- * 每一项的标题行最右侧有一个「↺」恢复默认按钮，页首还有「恢复本页默认」，都不动识别模型本身。
+ * 每一项的标题行最右侧有一个「↺」恢复默认按钮，页尾还有「恢复本页默认」，都不动识别模型本身。
  */
 class OcrSettingsFragment : PaddingPreferenceFragment() {
     override fun onCreatePreferences(
@@ -45,8 +46,6 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
         preferenceScreen =
             preferenceManager.createPreferenceScreen(requireContext()).apply {
                 addBambooCategory("拍照识字", "相机取景、实时预览文字、识别结果的处理方式") {
-                    addRestoreAll(resetters)
-
                     addSwitchSetting(
                         title = "边写边认（实时预览）",
                         summary = "开＝取景框里一稳定就把文字显示在提示行；关＝只在按「拍照」时识别",
@@ -61,7 +60,7 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = 250,
                         max = 2000,
                         step = 50,
-                        default = 550,
+                        default = OcrPrefs.DEFAULT_LIVE_INTERVAL,
                         current = OcrPrefs.liveIntervalMs,
                         unit = " 毫秒",
                         resetters = resetters,
@@ -73,7 +72,7 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = 30,
                         max = 100,
                         step = 5,
-                        default = 75,
+                        default = OcrPrefs.DEFAULT_CARD_OPACITY,
                         current = OcrPrefs.cardOpacity,
                         resetters = resetters,
                     ) { OcrPrefs.cardOpacity = it }
@@ -84,7 +83,7 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = 0,
                         max = 100,
                         step = 5,
-                        default = 60,
+                        default = OcrPrefs.DEFAULT_HINT_ALPHA,
                         current = OcrPrefs.hintAlpha,
                         resetters = resetters,
                     ) { OcrPrefs.hintAlpha = it }
@@ -95,7 +94,7 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = 20,
                         max = 100,
                         step = 5,
-                        default = 80,
+                        default = OcrPrefs.DEFAULT_FRAME_WIDTH,
                         current = OcrPrefs.frameWidth,
                         resetters = resetters,
                     ) { OcrPrefs.frameWidth = it }
@@ -106,7 +105,7 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = 5,
                         max = 60,
                         step = 1,
-                        default = 30,
+                        default = OcrPrefs.DEFAULT_FRAME_HEIGHT,
                         current = OcrPrefs.frameHeight,
                         resetters = resetters,
                     ) { OcrPrefs.frameHeight = it }
@@ -117,7 +116,7 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = -25,
                         max = 25,
                         step = 5,
-                        default = -10,
+                        default = OcrPrefs.DEFAULT_FRAME_OFFSET,
                         current = OcrPrefs.frameOffset,
                         unit = "",
                         resetters = resetters,
@@ -129,7 +128,7 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = 20,
                         max = 50,
                         step = 1,
-                        default = 32,
+                        default = (OcrPrefs.DEFAULT_SINGLE_RATIO * 100).toInt(),
                         current = (OcrPrefs.singleFrameRatio * 100).toInt(),
                         resetters = resetters,
                     ) { OcrPrefs.singleFrameRatio = it / 100f }
@@ -140,7 +139,7 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = 30,
                         max = 90,
                         step = 5,
-                        default = 50,
+                        default = (OcrPrefs.DEFAULT_CONFIDENCE * 100).toInt(),
                         current = (OcrPrefs.confidence * 100).toInt(),
                         resetters = resetters,
                     ) {
@@ -154,7 +153,7 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = 10,
                         max = 70,
                         step = 5,
-                        default = 30,
+                        default = (OcrPrefs.DEFAULT_DET * 100).toInt(),
                         current = (OcrPrefs.detThreshold * 100).toInt(),
                         resetters = resetters,
                     ) {
@@ -168,13 +167,18 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
                         min = 10,
                         max = 90,
                         step = 5,
-                        default = 50,
+                        default = (OcrPrefs.DEFAULT_BOX * 100).toInt(),
                         current = (OcrPrefs.boxScore * 100).toInt(),
                         resetters = resetters,
                     ) {
                         OcrPrefs.boxScore = it / 100f
                         OcrRecognizer.applyThresholds()
                     }
+                }
+
+                addDelegateRestoreAll {
+                    resetters.forEach { runCatching { it() } }
+                    rebuildPreferencesKeepingScroll { buildScreen() }
                 }
             }
     }
@@ -194,29 +198,6 @@ class OcrSettingsFragment : PaddingPreferenceFragment() {
             }
         addPreference(header)
         header.block()
-    }
-
-    /** 页首的「恢复本页默认」。 */
-    private fun PreferenceGroup.addRestoreAll(resetters: MutableList<() -> Unit>) {
-        addPreference(
-            Preference(context).apply {
-                title = "恢复本页默认"
-                summary = "把这一页的取景框、透明度、识别门槛全部恢复成出厂值"
-                isIconSpaceReserved = false
-                isPersistent = false
-                setOnPreferenceClickListener {
-                    AlertDialog.Builder(context)
-                        .setTitle("恢复本页默认")
-                        .setMessage("本页所有设置都会恢复成默认值，确定吗？")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("恢复") { _, _ ->
-                            resetters.forEach { runCatching { it() } }
-                            rebuildPreferencesKeepingScroll { buildScreen() }
-                        }.show()
-                    true
-                }
-            },
-        )
     }
 
     private fun PreferenceGroup.addSwitchSetting(

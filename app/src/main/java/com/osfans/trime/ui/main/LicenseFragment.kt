@@ -8,13 +8,14 @@ package com.osfans.trime.ui.main
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.Preference
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.License
 import com.osfans.trime.R
+import com.osfans.trime.ui.common.BambooCategoryPreference
+import com.osfans.trime.ui.common.BambooClick
+import com.osfans.trime.ui.common.BambooDialogs
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
 import kotlinx.coroutines.launch
 
@@ -31,16 +32,27 @@ class LicenseFragment : PaddingPreferenceFragment() {
                 val jsonString = resources.openRawResource(R.raw.aboutlibraries)
                     .bufferedReader()
                     .use { it.readText() }
-                Libs
-                    .Builder()
-                    .withJson(jsonString)
-                    .build()
-                    .libraries
-                    .sortedBy {
-                        if (it.tag == "native") it.uniqueId.uppercase() else it.uniqueId.lowercase()
-                    }.forEach {
+                val libraries =
+                    Libs
+                        .Builder()
+                        .withJson(jsonString)
+                        .build()
+                        .libraries
+                        .sortedBy {
+                            if (it.tag == "native") it.uniqueId.uppercase() else it.uniqueId.lowercase()
+                        }
+                addPreference(
+                    BambooCategoryPreference(context).apply {
+                        layoutResource = R.layout.preference_bamboo_category
+                        isIconSpaceReserved = false
+                        isPersistent = false
+                        setTitle("第三方库")
+                        setSubtitle("共 ${libraries.size} 个库，点开后跳转到许可证原文")
+                    },
+                )
+                libraries.forEach {
                         addPreference(
-                            Preference(context).apply {
+                            BambooClick(context).apply {
                                 isIconSpaceReserved = false
                                 title = "${it.uniqueId}:${it.artifactVersion}"
                                 summary = it.licenses.joinToString { l -> l.spdxId ?: l.name }
@@ -71,13 +83,13 @@ class LicenseFragment : PaddingPreferenceFragment() {
             else -> {
                 val licenseArray = licenses.toTypedArray()
                 val licenseNames = licenseArray.map { it.spdxId ?: it.name }.toTypedArray()
-                AlertDialog
-                    .Builder(requireContext())
-                    .setTitle(uniqueId)
-                    .setItems(licenseNames) { _, idx ->
-                        showLicenseContent(licenseArray[idx])
-                    }.setPositiveButton(android.R.string.cancel, null)
-                    .show()
+                BambooDialogs.choose(
+                    context = requireContext(),
+                    title = uniqueId,
+                    options = licenseNames.toList(),
+                    checked = -1,
+                    onPick = { idx -> showLicenseContent(licenseArray[idx]) },
+                )
             }
         }
         return true

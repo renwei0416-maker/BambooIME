@@ -783,4 +783,8 @@
     <string name="release_bundled_themes_failed">Release failed</string>
     <string name="theme_bundled_hint_title">About bundled themes</string>
     <string name="theme_bundled_hint_summary">The bundled themes can be restored any time with &quot;Release bundled themes&quot; on the Home screen. To keep your own edits, copy the theme first.</string>
+    <string name="bamboo_ime_name">苍竹输入法</string>
+    <string name="settings_restore_page_caption">只重置本页全部项目，不影响其它设置</string>
+    <string name="settings_restore_page_confirm_title">恢复本页默认</string>
+    <string name="settings_restore_page_confirm_message">本页所有项目都会恢复为默认值，已保存的自定义内容不会删除。</string>
 </resources>

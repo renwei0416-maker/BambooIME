@@ -10,8 +10,10 @@ import androidx.navigation.NavController
 import androidx.navigation.createGraph
 import androidx.navigation.fragment.fragment
 import com.osfans.trime.R
+import com.osfans.trime.ui.main.hub.SettingsHubFragment
 import com.osfans.trime.ui.main.settings.AdvancedSettingsFragment
 import com.osfans.trime.ui.main.settings.BambooActionFragment
+import com.osfans.trime.ui.main.settings.BambooAiFragment
 import com.osfans.trime.ui.main.settings.AutoPairSettingsFragment
 import com.osfans.trime.ui.main.settings.AutoPunctSettingsFragment
 import com.osfans.trime.ui.main.settings.BambooAppearanceFragment
@@ -76,6 +78,10 @@ sealed class NavigationRoute : Parcelable {
 
     @Serializable
     data object BambooAction : NavigationRoute()
+
+    @Serializable
+    data object BambooAi : NavigationRoute()
+
     @Serializable
     data object BambooTokens : NavigationRoute()
 
@@ -185,8 +191,8 @@ data object IdsReverse : NavigationRoute()
         fun createGraph(controller: NavController) = controller.createGraph(Main) {
             val ctx = controller.context
 
-            fragment<MainFragment, Main> {
-                label = ctx.getString(R.string.trime_app_name)
+            fragment<SettingsHubFragment, Main> {
+                label = "设置"
             }
 
             fragment<PackageListFragment, PackageList> {
@@ -229,7 +235,10 @@ data object IdsReverse : NavigationRoute()
                 label = ctx.getString(R.string.clipboard)
             }
             fragment<BambooActionFragment, BambooAction> {
-                label = "回退与AI"
+                label = "回退"
+            }
+            fragment<BambooAiFragment, BambooAi> {
+                label = "AI 助手"
             }
             fragment<BambooTokensFragment, BambooTokens> {
                 label = "按键动作调用"
@@ -290,7 +299,7 @@ data object IdsReverse : NavigationRoute()
                 label = "万象拼音"
             }
             fragment<WanxiangSetupFragment, WanxiangSetup> {
-                label = "万象拼音设置向导"
+                label = "输入方案配置向导"
             }
             fragment<WanxiangDownloadFragment, WanxiangDownload> {
                 label = "方案包下载"
