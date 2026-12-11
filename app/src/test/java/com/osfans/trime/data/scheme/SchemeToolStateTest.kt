@@ -55,7 +55,7 @@ class SchemeToolStateTest : StringSpec({
         stored[0].written shouldBe 99
     }
 
-    "本地状态：改过、缺失、多出都能识别" {
+    "本地状态：改过、缺失能识别，多出文件不计" {
         tempDir = tmp(prefix = "scheme-status-")
         val dir = newPackageDir()
         File(dir, "default.yaml").writeText("patch:\n  schema_list: []\n")
@@ -74,11 +74,9 @@ class SchemeToolStateTest : StringSpec({
         val status = SchemeStatus.detect(dir, manifest)
         status.modified shouldBe listOf("default.yaml")
         status.missing shouldBe listOf("s.yaml")
-        status.untracked shouldBe listOf("extra.yaml")
         status.hasChanges shouldBe true
         status.summary shouldContain "修改 1 个"
         status.summary shouldContain "缺失 1 个"
-        status.summary shouldContain "新增 1 个"
     }
 
     "本地状态：没改动时一致" {

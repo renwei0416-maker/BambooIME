@@ -10,14 +10,17 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.inputmethod.EditorInfo
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -25,6 +28,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
 import com.osfans.trime.R
 import com.osfans.trime.BuildConfig
@@ -49,6 +54,11 @@ import com.osfans.trime.ui.settings.theme.ColorPickerDialog
 import com.osfans.trime.ui.settings.theme.ThemeDraft
 import com.osfans.trime.ui.settings.theme.KeyPath
 import com.osfans.trime.ui.settings.theme.ThemePreviewView
+import com.osfans.trime.ui.settings.theme.LayoutEditor
+import com.osfans.trime.ui.settings.theme.LayoutCanvasOverlay
+import com.osfans.trime.ui.settings.theme.LayoutOps
+import com.osfans.trime.ui.settings.theme.LayoutHistory
+import com.osfans.trime.ui.settings.theme.EditorKeyBounds
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -86,6 +96,7 @@ class ThemeStyleFragment : Fragment() {
 
     private lateinit var previewBox: FrameLayout
     private lateinit var preview: ThemePreviewView
+    private lateinit var layoutOverlay: LayoutCanvasOverlay
     private lateinit var chipsRow: LinearLayout
     private var titleView: TextView? = null
     private var modeChip: TextView? = null
@@ -108,6 +119,18 @@ class ThemeStyleFragment : Fragment() {
     private var tab: Int = 0
     private lateinit var draft: ThemeDraft
     private var selectedKey: KeyPath? = null
+
+    /** 布局页多选（P2）：画布、行卡、属性面板共用。 */
+    private val layoutSelection = LinkedHashSet<KeyPath>()
+
+    /** 画布无障碍朗读用：键路径 → 显示文字，渲染布局页时重建。 */
+    private var layoutLabels: Map<KeyPath, String> = emptyMap()
+
+    /** 预览区左侧的行数控制（+ / 数字 / −），只在布局页签显示。 */
+    private var rowStepper: View? = null
+    private var rowCountValue: TextView? = null
+    private var rowUndoView: View? = null
+    private var rowRedoView: View? = null
 
     /** 从「按键」页跳到「配色」页时要高亮的色键；渲染一次后清空。 */
     private var highlightColorKey: String? = null
@@ -142,26 +165,28 @@ class ThemeStyleFragment : Fragment() {
         val style: GeneralStyle,
         val schemes: List<ColorScheme>,
         val patches: Map<KeyPath, Map<String, kotlinx.serialization.json.JsonElement?>>,
+        val overrides: Map<String, TextKeyboard> = emptyMap(),
     )
 
     /**
-     * 页签顺序：键盘、配色、按键靠前，其余在后。
+     * 页签顺序：键盘、布局、配色、按键靠前，其余在后。
      * 序号一律走 [Tabs] 常量，禁止再写裸数字——否则挪页签必错位。
      */
     private val tabs = listOf(
-        "键盘", "配色", "按键", "动作", "候选栏", "预编辑", "气泡", "工具栏", "液态键盘", "高级",
+        "键盘", "布局", "配色", "按键", "动作", "候选栏", "预编辑", "气泡", "工具栏", "液态键盘", "高级",
     )
 
     private object Tabs {
         const val KEYBOARD = 0
-        const val COLORS = 1
-        const val KEY = 2
-        const val ACTIONS = 3
-        const val CANDIDATE = 4
-        const val PREEDIT = 5
-        const val POPUP = 6
-        const val TOOLBAR = 7
-        const val LIQUID = 8
+        const val LAYOUT = 1
+        const val COLORS = 2
+        const val KEY = 3
+        const val ACTIONS = 4
+        const val CANDIDATE = 5
+        const val PREEDIT = 6
+        const val POPUP = 7
+        const val TOOLBAR = 8
+        const val LIQUID = 9
     }
 
     private companion object {
@@ -224,6 +249,10 @@ class ThemeStyleFragment : Fragment() {
             showInputTestDialog()
         }
 
+        view.findViewById<View>(R.id.theme_style_back)?.setOnClickListener {
+            requireActivity().onBackPressedDispatcher.onBackPressed()
+        }
+
         loadState()
         setupPreviewBox(view)
         setupActions(view)
@@ -231,6 +260,34 @@ class ThemeStyleFragment : Fragment() {
         rebuildChips()
         renderTab(Tabs.KEYBOARD, keepScroll = false)
         refreshPreview()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyEditingChrome(hidden = true)
+    }
+
+    override fun onPause() {
+        applyEditingChrome(hidden = false)
+        super.onPause()
+    }
+
+    /**
+     * 主题编辑页全屏：隐藏 Activity 顶栏和状态栏，把整页高度让给预览；
+     * 页面里只保留「主题名」行最左侧的返回箭头。离开本页时在 [onPause] 恢复。
+     */
+    private fun applyEditingChrome(hidden: Boolean) {
+        val act = activity ?: return
+        act.findViewById<View>(R.id.mainToolbar)?.visibility = if (hidden) View.GONE else View.VISIBLE
+        val window = act.window ?: return
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (hidden) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
     }
 
     private fun loadState() {
@@ -242,7 +299,9 @@ class ThemeStyleFragment : Fragment() {
         schemeId = schemes.firstOrNull()?.id ?: "default"
         keyboardName = pickDefaultKeyboard()
         draft = ThemeDraft(themeId, style, schemes, schemeId, keyboardName)
+        layoutHistory = LayoutHistory(draft, keyboardName)
         selectedKey = null
+        layoutSelection.clear()
         undoStack.clear()
         dirty = false
     }
@@ -272,6 +331,64 @@ class ThemeStyleFragment : Fragment() {
             renderTab(Tabs.KEY, keepScroll = false)
         }
 
+        // 布局画布：只在「布局」页签显示，盖在预览上负责选中/拖拽与每行的「＋」
+        layoutOverlay = LayoutCanvasOverlay(requireContext()).apply {
+            target = preview
+            visibility = View.GONE
+            boundsProvider = { layoutKeyBounds() }
+            onToggleSelect = { path ->
+                if (!layoutSelection.add(path)) layoutSelection.remove(path)
+                selectedKey = layoutSelection.lastOrNull()
+                syncLayoutSelection()
+                renderTab(Tabs.LAYOUT, keepScroll = true)
+            }
+            onSelectOnly = { path ->
+                layoutSelection.clear()
+                layoutSelection.add(path)
+                selectedKey = path
+                syncLayoutSelection()
+                renderTab(Tabs.LAYOUT, keepScroll = true)
+            }
+            onClearSelection = {
+                layoutSelection.clear()
+                selectedKey = null
+                syncLayoutSelection()
+                renderTab(Tabs.LAYOUT, keepScroll = true)
+            }
+            onShowInspector = { path ->
+                if (!layoutSelection.contains(path)) {
+                    layoutSelection.clear()
+                    layoutSelection.add(path)
+                }
+                selectedKey = path
+                syncLayoutSelection()
+                renderTab(Tabs.LAYOUT, keepScroll = true)
+            }
+            onMove = { src, dstRow, dstIndex -> moveLayoutKey(src, dstRow, dstIndex) }
+            onSwap = { src, dst -> swapLayoutKeys(src, dst) }
+            onAddKey = { row ->
+                layoutController().chooseAddPanel(row)
+            }
+        }
+        previewBox.addView(
+            layoutOverlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        // 行数控制加在画布之后，保证它盖在画布上仍可点击
+        setupRowStepper()
+
+        preview.onLayoutKeyTapped = { path ->
+            selectedKey = path
+            layoutSelection.clear()
+            layoutSelection.add(path)
+            syncLayoutSelection()
+            renderTab(Tabs.LAYOUT, keepScroll = true)
+        }
+        preview.onGeometryChanged = { layoutOverlay.invalidate() }
+
         val handle = root.findViewById<FrameLayout>(R.id.theme_style_handle)
         val detector = GestureDetector(
             requireContext(),
@@ -300,6 +417,135 @@ class ThemeStyleFragment : Fragment() {
             }
             true
         }
+    }
+
+    /** 预览区左侧的行数控制：＋ 从底部追加、数字框直接改行数、－ 从底部删除（可删到 0 行）。 */
+    private fun setupRowStepper() {
+        val ctx = requireContext()
+        val rail = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(0xCC0B0D10.toInt())
+                setStroke(dp(1), 0x33FFFFFF)
+            }
+            // 子项已是 26dp 定宽；左右再留 2dp padding 会让 26dp 的子项超出 22dp 可用宽，
+            // 被父布局右侧裁掉 2dp，＋/数字/− 整体偏右且贴边。左右 padding 归零让三行严格居中对齐。
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        fun stepButton(text: String, onClick: () -> Unit): TextView = TextView(ctx).apply {
+            this.text = text
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(textColor)
+            gravity = Gravity.CENTER
+            setOnClickListener { onClick() }
+        }
+        val plus = stepButton("＋") { runLayoutOp { it.addRow(it.rowsCount) } }
+        // U+2212 减号：比全角「－」短，居中后不再像一条长横。
+        val minus = stepButton("\u2212") { requestRemoveBottomRow() }
+        val value = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(textColor)
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        rowCountValue = value
+        fun arrowButton(iconRes: Int, onClick: () -> Unit): ImageView = ImageView(ctx).apply {
+            setImageResource(iconRes)
+            setColorFilter(textColor)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xCC0B0D10.toInt())
+                setStroke(dp(1), 0x33FFFFFF)
+            }
+            setOnClickListener { onClick() }
+        }
+        // 与每行右侧圆形「＋」同尺寸：直径 26dp（plusRadius = 13dp），图标居中。
+        val undoBtn = arrowButton(R.drawable.ic_baseline_undo_24) { undo() }
+        val redoBtn = arrowButton(R.drawable.ic_baseline_redo_24) { redoLayout() }
+        rowUndoView = undoBtn
+        rowRedoView = redoBtn
+        rail.addView(plus, LinearLayout.LayoutParams(dp(26), dp(30)))
+        rail.addView(value, LinearLayout.LayoutParams(dp(26), dp(28)))
+        rail.addView(minus, LinearLayout.LayoutParams(dp(26), dp(30)))
+        // 行数块与撤销/重做分成两组：撤销、重做是两个独立圆形按钮，竖排在行数块下方。
+        val column = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        column.addView(rail, LinearLayout.LayoutParams(dp(26), ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(
+            View(ctx),
+            LinearLayout.LayoutParams(1, dp(10)),
+        )
+        column.addView(undoBtn, LinearLayout.LayoutParams(dp(26), dp(26)))
+        column.addView(
+            View(ctx),
+            LinearLayout.LayoutParams(1, dp(8)),
+        )
+        column.addView(redoBtn, LinearLayout.LayoutParams(dp(26), dp(26)))
+        rowStepper = column
+        previewBox.addView(
+            column,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                // 行数块 + 撤销/重做作为一组，整体在预览区垂直居中。
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                marginStart = dp(4)
+            },
+        )
+        updateRowCountLabel()
+        updateActionState()
+    }
+
+    private fun updateRowCountLabel() {
+        rowStepper?.visibility = if (tab == Tabs.LAYOUT) View.VISIBLE else View.GONE
+        rowCountValue?.text = (layoutEditor()?.rows?.size ?: 0).toString()
+    }
+
+    private fun setLayoutRowCount(target: Int) {
+        val editor = layoutEditor() ?: return
+        val current = editor.rows.size
+        if (target == current) {
+            updateRowCountLabel()
+            return
+        }
+        if (target > current) {
+            runLayoutOp { ops ->
+                repeat(target - current) { ops.addRow(ops.rowsCount) }
+                true
+            }
+            updateRowCountLabel()
+            return
+        }
+        val remove = current - target
+        AlertDialog.Builder(requireContext())
+            .setTitle("删除行")
+            .setMessage("将从底部删除 $remove 行；这些行里的键会一起删除，可用右上角「撤销」恢复。")
+            .setPositiveButton("删除") { _, _ ->
+                runLayoutOp { ops ->
+                    repeat(remove) { ops.removeRow(ops.rowsCount - 1) }
+                    true
+                }
+                updateRowCountLabel()
+            }
+            .setNegativeButton("取消") { _, _ -> updateRowCountLabel() }
+            .show()
+    }
+
+    private fun requestRemoveBottomRow() {
+        val editor = layoutEditor() ?: return
+        if (editor.rows.isEmpty()) {
+            toast("已经是 0 行")
+            return
+        }
+        setLayoutRowCount(editor.rows.size - 1)
     }
 
     private fun currentPreviewDp(): Int =
@@ -369,9 +615,15 @@ class ThemeStyleFragment : Fragment() {
                 ) { index ->
                     val name = kbNames.getOrNull(index) ?: return@showPickerOverlay
                     keyboardName = name
+                    draft.keyboardName = name
+                    layoutHistory = LayoutHistory(draft, name)
+                    layoutTabController?.clearRowPins()
                     ThemeStylePrefs.previewKeyboard = name
+                    selectedKey = null
+                    layoutSelection.clear()
                     rebuildChips()
                     refreshPreview()
+                    if (tab == Tabs.LAYOUT) renderTab(Tabs.LAYOUT, keepScroll = false)
                 }
             },
             chipParams(),
@@ -625,7 +877,10 @@ class ThemeStyleFragment : Fragment() {
 
     private fun updateActionState() {
         applyBtn.alpha = if (dirty) 1f else 0.45f
-        undoBtn.alpha = if (undoStack.isEmpty()) 0.45f else 1f
+        val canUndo = if (tab == Tabs.LAYOUT) layoutHistory?.canUndo == true else undoStack.isNotEmpty()
+        undoBtn.alpha = if (canUndo) 1f else 0.45f
+        rowUndoView?.alpha = if (canUndo) 1f else 0.45f
+        rowRedoView?.alpha = if (tab == Tabs.LAYOUT && layoutHistory?.canRedo == true) 1f else 0.45f
     }
 
     private fun showMoreMenu() {
@@ -810,6 +1065,7 @@ class ThemeStyleFragment : Fragment() {
         content.removeAllViews()
         when (index) {
             Tabs.KEYBOARD -> renderKeyboardAll()
+            Tabs.LAYOUT -> renderLayoutTab()
             Tabs.COLORS -> renderColors()
             Tabs.KEY -> renderKeyTab()
             Tabs.ACTIONS -> renderActions()
@@ -820,9 +1076,21 @@ class ThemeStyleFragment : Fragment() {
             Tabs.LIQUID -> renderLiquidTab()
             else -> renderAdvanced()
         }
+        val layoutTab = index == Tabs.LAYOUT
+        preview.layoutMode = layoutTab
+        if (::layoutOverlay.isInitialized) {
+            layoutOverlay.visibility = if (layoutTab) View.VISIBLE else View.GONE
+            if (layoutTab) {
+                layoutOverlay.bringToFront()
+                rowStepper?.bringToFront()
+            }
+        }
+        updateRowCountLabel()
         scroll.scrollTo(0, savedScroll)
         // 重排后子视图尚未测量，直接 scrollTo 可能被夹回 0；布局完成后再补一次
         scroll.post { scroll.scrollTo(0, savedScroll) }
+        // 布局页看 layoutHistory，其它页签看 undoStack；切页签后按钮状态要跟着变
+        updateActionState()
     }
 
     // ---------------------------------------------------------------- 配色
@@ -1767,7 +2035,27 @@ class ThemeStyleFragment : Fragment() {
             .show()
     }
 
-    /** 当前键盘里按键自带字号的档位：字号值 -> 该值的所有键路径。 */
+    /**
+     * 该键该字号字段的**当前有效值**：草稿补丁优先，没有补丁才回退键盘自带值。
+     *
+     * 必须和写入端（[batchNumberRow] 的 onApply 写 draft）用同一份数据，
+     * 否则拖完重建页面会从键盘原始 JSON 读回旧值，滑块弹回默认。
+     */
+    private fun effectiveKeySizeOf(path: KeyPath, k: TextKeyboard.TextKey, field: String): Float? {
+        if (draft.hasField(path, field)) {
+            val el = draft.rawField(path, field) ?: return null
+            return (el as? JsonPrimitive)?.content?.toFloatOrNull()?.takeIf { it > 0f }
+        }
+        return ownKeySizeOf(k, field)
+    }
+
+    /**
+     * 本键盘按键字号的**原始档位**：主题/键盘 JSON 里写死的原值 -> 该值的所有键路径。
+     *
+     * 分组只用原始值、不读草稿：拖动一档后，即使两个档位变成同一个字号，它们仍是两行、
+     * 各管各的键，不会在重建时合并、重排或消失（用户要求「记录原始字号对应哪些按键」）。
+     * 行的当前值另由 [effectiveKeySizeOf] 提供。
+     */
     private fun sizeGroups(field: String): List<Pair<Float, List<KeyPath>>> {
         val raw = ThemeManager.getKeyboard(keyboardName) ?: return emptyList()
         val map = LinkedHashMap<Float, MutableList<KeyPath>>()
@@ -2504,7 +2792,7 @@ class ThemeStyleFragment : Fragment() {
      *
      * 只改显示、不改 click；原字段的分段带样式时保留第一段的样式，只替换文字。
      */
-    private fun keyTextRow(title: String, path: KeyPath, field: String, tk: TextKey?): View {
+    private fun keyTextRow(title: String, path: KeyPath, field: String, tk: TextKey?, afterTab: Int = Tabs.KEY): View {
         val raw = draft.rawField(path, field)
         val rawSegs = raw?.let {
             runCatching { LabelSpecParser.parseElement(it, field, allowString = true) }.getOrNull()
@@ -2517,16 +2805,26 @@ class ThemeStyleFragment : Fragment() {
         val sourceSegs = if (raw != null) rawSegs else themeSegs
         // 已经改过就读补丁里的文字，没改过就读这个键当前实际会显示的文字
         val current = if (raw != null) rawSegs.joinToString("") { it.text } else keyShownText(tk, field, path.keyboard)
+        // 布局页的编辑也走 LayoutHistory，保证「撤销」能回退布局里的文字改动；
+        // 其它页签仍用旧的通用 Snapshot 栈。
+        fun recordEdit(desc: String, block: () -> Unit) {
+            val history = layoutHistory
+            if (afterTab == Tabs.LAYOUT && history != null) {
+                history.edit(desc) { block(); true }
+            } else {
+                pushUndo()
+                block()
+            }
+        }
         return fieldRow(
             title = title,
             value = current.ifEmpty { "继承" },
             swatch = null,
             onRestore = {
                 if (draft.hasField(path, field)) {
-                    pushUndo()
-                    draft.removeField(path, field)
+                    recordEdit("恢复$title") { draft.removeField(path, field) }
                     onChange()
-                    renderTab(Tabs.KEY)
+                    renderTab(afterTab)
                 } else {
                     toast("已经是继承")
                 }
@@ -2547,29 +2845,30 @@ class ThemeStyleFragment : Fragment() {
                         toast("没有变化")
                         return@setPositiveButton
                     }
-                    pushUndo()
-                    if (text.isEmpty()) {
-                        draft.removeField(path, field)
-                    } else {
-                        // 必须写成 JsonObject：TextKeySerializer 解析 label/ascii_label 时
-                        // allowString=false，裸字符串会抛异常并被 ThemeDraft 的 runCatching 吞掉，
-                        // 表现就是「行值变了、预览和真键盘都没变」。
-                        // 原分段带样式时保留第一段的颜色/缩放/粗细/对齐，只替换文字。
-                        val seg = sourceSegs.firstOrNull()
-                        draft.setField(
-                            path, field,
-                            buildJsonObject {
-                                put("text", JsonPrimitive(text))
-                                seg?.color?.let { put("color", JsonPrimitive(it)) }
-                                seg?.scale?.let { put("scale", JsonPrimitive(it)) }
-                                if (seg?.bold == true) put("bold", JsonPrimitive(true))
-                                seg?.align?.let { put("align", JsonPrimitive(it.name.lowercase())) }
-                                seg?.valign?.let { put("valign", JsonPrimitive(it.name.lowercase())) }
-                            },
-                        )
+                    recordEdit("修改$title") {
+                        if (text.isEmpty()) {
+                            draft.removeField(path, field)
+                        } else {
+                            // 必须写成 JsonObject：TextKeySerializer 解析 label/ascii_label 时
+                            // allowString=false，裸字符串会抛异常并被 ThemeDraft 的 runCatching 吞掉，
+                            // 表现就是「行值变了、预览和真键盘都没变」。
+                            // 原分段带样式时保留第一段的颜色/缩放/粗细/对齐，只替换文字。
+                            val seg = sourceSegs.firstOrNull()
+                            draft.setField(
+                                path, field,
+                                buildJsonObject {
+                                    put("text", JsonPrimitive(text))
+                                    seg?.color?.let { put("color", JsonPrimitive(it)) }
+                                    seg?.scale?.let { put("scale", JsonPrimitive(it)) }
+                                    if (seg?.bold == true) put("bold", JsonPrimitive(true))
+                                    seg?.align?.let { put("align", JsonPrimitive(it.name.lowercase())) }
+                                    seg?.valign?.let { put("valign", JsonPrimitive(it.name.lowercase())) }
+                                },
+                            )
+                        }
                     }
                     onChange()
-                    renderTab(Tabs.KEY)
+                    renderTab(afterTab)
                 }
                 .setNegativeButton("取消", null)
                 .show()
@@ -2604,13 +2903,21 @@ class ThemeStyleFragment : Fragment() {
         return text
     }
 
-    /** 按键自带字号的档位滑块：与 sliderRow 同一套排版，拖动结束后把该档所有键一起写成新值。 */
+    /**
+     * 按键自带字号的档位滑块：与 sliderRow 同一套排版，拖动结束后把该档所有键一起写成新值。
+     *
+     * [onReset] 不为 null 时显示 ↺；它的语义是「恢复这些键在主题里的原始字号」，
+     * 由调用方按原始键盘逐键写回（有原值写原值、没有则删掉覆盖），
+     * 不能用「打开编辑器时的显示值」当原点——那正是之前点了没反应的原因。
+     */
     private fun batchNumberRow(
         title: String,
         value: Float,
         min: Float,
         max: Float,
         step: Float,
+        origin: Float? = null,
+        onReset: (() -> Unit)? = null,
         onApply: (Float) -> Unit,
     ): View {
         val wrap = LinearLayout(requireContext()).apply {
@@ -2627,7 +2934,8 @@ class ThemeStyleFragment : Fragment() {
             setTextColor(textColor)
         }
         val valView = TextView(requireContext()).apply {
-            text = fmt(value)
+            // 标题保留「原始字号」这一档的身份；当前值在右侧，改动后用 → 标出。
+            text = if (origin != null && value != origin) "→ ${fmt(value)}" else fmt(value)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(accentColor)
             gravity = Gravity.END
@@ -2652,7 +2960,7 @@ class ThemeStyleFragment : Fragment() {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 pending = min + progress * step
-                valView.text = fmt(pending)
+                valView.text = if (origin != null && pending != origin) "→ ${fmt(pending)}" else fmt(pending)
             }
 
             override fun onStartTrackingTouch(bar: SeekBar) = Unit
@@ -2665,6 +2973,24 @@ class ThemeStyleFragment : Fragment() {
             bar,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(26)),
         )
+
+        // ↺：把这些键恢复成主题原始字号（调用方逐键写回，见 onReset 说明）。
+        if (onReset != null) {
+            head.addView(
+                TextView(requireContext()).apply {
+                    text = "↺"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    setTextColor(subColor)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), 0, 0, 0)
+                    setOnClickListener { onReset() }
+                },
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
         return LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
             addView(wrap, rowParams())
@@ -2895,6 +3221,225 @@ class ThemeStyleFragment : Fragment() {
         toast("改 $colorKey 会同时影响所有继承它的按键")
     }
 
+    // ---------------------------------------------------------------- 布局
+
+    private fun layoutBase(): TextKeyboard? = runCatching { ThemeManager.getKeyboard(keyboardName) }.getOrNull()
+
+    private fun layoutEditor(): LayoutEditor? {
+        val base = layoutBase() ?: return null
+        return LayoutEditor(keyboardName, draft.keyboardOverride ?: base)
+    }
+
+    private fun keyChipLabel(k: TextKey): String = when {
+        k.spacer -> "空白"
+        k.label.isNotEmpty() -> k.label.joinToString("") { it.text }.ifBlank { k.click }
+        k.click.isNotBlank() -> k.click
+        else -> "?"
+    }
+
+    // ---------------------------------------------------------------- 布局页控制器（P2）
+
+    private var layoutTabController: LayoutTabController? = null
+
+    /** 布局页专属撤销栈（S5）：只记录本键盘的布局/patch，不碰配色等其它页签。 */
+    private var layoutHistory: LayoutHistory? = null
+
+    private fun patchedKey(path: KeyPath): TextKey? {
+        val base = layoutBase() ?: return null
+        return runCatching {
+            draft.patchedKeyboard(base).rows.getOrNull(path.row)?.keys?.getOrNull(path.column)
+        }.getOrNull()
+    }
+
+    private fun showLayoutKeyboardPicker() {
+        val kbNames = ThemeManager.keyboardNames.ifEmpty { listOf("default") }.sortedBy { keyboardOrder(it) }
+        showPickerOverlay(
+            "选择键盘",
+            kbNames.map { PickerItem(keyboardLabels[it] ?: it, it == keyboardName) },
+        ) { index ->
+            val name = kbNames.getOrNull(index) ?: return@showPickerOverlay
+            keyboardName = name
+            draft.keyboardName = name
+            layoutHistory = LayoutHistory(draft, name)
+            layoutTabController?.clearRowPins()
+            ThemeStylePrefs.previewKeyboard = name
+            selectedKey = null
+            layoutSelection.clear()
+            rebuildChips()
+            refreshPreview()
+            renderTab(Tabs.LAYOUT, keepScroll = false)
+        }
+    }
+
+    private fun layoutController(): LayoutTabController = layoutTabController ?: LayoutTabController(
+        requireContext(),
+        object : LayoutTabController.Host {
+            override val draft: ThemeDraft get() = this@ThemeStyleFragment.draft
+            override val keyboardName: String get() = this@ThemeStyleFragment.keyboardName
+            override var selectedKey: KeyPath?
+                get() = this@ThemeStyleFragment.selectedKey
+                set(value) { this@ThemeStyleFragment.selectedKey = value }
+            override val selection: LinkedHashSet<KeyPath> get() = layoutSelection
+            override val content: LinearLayout get() = this@ThemeStyleFragment.content
+
+            override fun dp(v: Int): Int = this@ThemeStyleFragment.dp(v)
+            override fun fmt(v: Float): String = this@ThemeStyleFragment.fmt(v)
+            override fun toast(msg: String) = this@ThemeStyleFragment.toast(msg)
+            override fun keyboardNames(): List<String> =
+                ThemeManager.keyboardNames.ifEmpty { listOf("default") }.sortedBy { keyboardOrder(it) }
+            override fun keyboardLabel(name: String): String = keyboardLabels[name] ?: name
+            override fun layoutBase(): TextKeyboard? = this@ThemeStyleFragment.layoutBase()
+            override fun originalKeyboard(name: String): TextKeyboard? =
+                // 主题加载时 preset_keyboards 被摘到 keyboardJsons 并把字段清空，
+                // 这里必须读原始键盘仓库，不能读 activeTheme.presetKeyboards（恒空）。
+                runCatching { ThemeManager.getKeyboard(name) }.getOrNull()
+            override fun layoutEditor(): LayoutEditor? = this@ThemeStyleFragment.layoutEditor()
+            override fun runOp(block: (LayoutOps) -> Boolean) = runLayoutOp(block)
+        override fun rowWeights(): List<Float> = layoutOps()?.rowWeights() ?: emptyList()
+            override fun pickKeyboard() = showLayoutKeyboardPicker()
+            override fun keyChipLabel(key: TextKey): String = this@ThemeStyleFragment.keyChipLabel(key)
+            override fun keyTextRowFor(path: KeyPath, field: String, title: String): View =
+                keyTextRow(title, path, field, patchedKey(path), Tabs.LAYOUT)
+            override fun openKeyTabFor(path: KeyPath) {
+                selectedKey = path
+                renderTab(Tabs.KEY, keepScroll = false)
+            }
+            override fun confirmRestore() = confirmRestoreLayout()
+            override fun confirmClear() = confirmClearLayout()
+            override fun applySelection(paths: Collection<KeyPath>) {
+                layoutSelection.clear()
+                layoutSelection.addAll(paths)
+                selectedKey = paths.lastOrNull()
+                syncLayoutSelection()
+                renderTab(Tabs.LAYOUT, keepScroll = true)
+            }
+            override fun clearSelection() {
+                layoutSelection.clear()
+                selectedKey = null
+                syncLayoutSelection()
+                renderTab(Tabs.LAYOUT, keepScroll = true)
+            }
+            override fun refreshPreview() = this@ThemeStyleFragment.refreshPreview()
+        },
+    ).also { layoutTabController = it }
+
+    // ---------------------------------------------------------------- 布局页多选/画布（P2）
+
+    /** 画布键边界：几何取预览缓存的 rect，label 取本次渲染算好的表。 */
+    private fun layoutKeyBounds(): List<EditorKeyBounds> {
+        val paths = preview.displayedKeyPaths
+        val rects = preview.lastKeyRects
+        val count = minOf(paths.size, rects.size)
+        val normal = (0 until count).map { index ->
+            EditorKeyBounds(paths[index], rects[index], layoutLabels[paths[index]].orEmpty())
+        }
+        // 空白键（spacer）不在 displayedKeyPaths 里，单独补上，让它们也能被选中、调宽度。
+        val spacers = preview.lastSpacerRects.map { (path, rect) ->
+            EditorKeyBounds(path, rect, "空白")
+        }
+        return normal + spacers
+    }
+
+    private fun syncLayoutSelection() {
+        layoutOverlay.selected = layoutSelection.toSet()
+        preview.selectedKey = selectedKey
+        preview.invalidate()
+        layoutOverlay.invalidate()
+    }
+
+    private fun buildLayoutLabels(editor: LayoutEditor): Map<KeyPath, String> {
+        val out = HashMap<KeyPath, String>()
+        editor.rows.forEachIndexed { r, row ->
+            row.keys.forEachIndexed { c, key ->
+                out[KeyPath(keyboardName, r, c)] = keyShownText(key, "label", keyboardName)
+            }
+        }
+        return out
+    }
+
+    private fun layoutOps(): LayoutOps? {
+        val base = layoutBase() ?: return null
+        return LayoutOps(draft, base)
+    }
+
+    /** 拖拽/交换落点统一入口：LayoutHistory 一步快照 + 重建。 */
+    private fun runLayoutOp(block: (LayoutOps) -> Boolean) {
+        val ops = layoutOps() ?: return
+        val history = layoutHistory ?: return
+        if (!history.edit("布局编辑") { block(ops) }) return
+        // 不动选中状态：调宽度/高度/间隙后要停在原来的键上，面板不跳走。
+        // 结构变化（拖拽/交换）由调用方先清选中，避免坐标错位。
+        dirty = true
+        updateActionState()
+        refreshPreview()
+        renderTab(Tabs.LAYOUT, keepScroll = true)
+    }
+
+    private fun moveLayoutKey(src: KeyPath, dstRow: Int, dstIndex: Int) {
+        if (src.keyboard != keyboardName) return
+        layoutSelection.clear()
+        selectedKey = null
+        runLayoutOp { it.dropInsert(src.row, src.column, dstRow, dstIndex) }
+    }
+
+    private fun swapLayoutKeys(src: KeyPath, dst: KeyPath) {
+        if (src.keyboard != keyboardName || dst.keyboard != keyboardName) return
+        layoutSelection.clear()
+        selectedKey = null
+        runLayoutOp { it.swapKeys(src.row, src.column, dst.row, dst.column) }
+    }
+
+    private fun renderLayoutTab() {
+        val editor = layoutEditor()
+        content.addView(sectionTitle("布局编辑 · " + (keyboardLabels[keyboardName] ?: keyboardName)))
+        if (editor == null) {
+            content.addView(hint("这个主题没有可编辑的键盘数据。"))
+            return
+        }
+        layoutLabels = buildLayoutLabels(editor)
+        // 结构改动后旧坐标可能失效，直接清掉，避免面板显示到错误的键
+        layoutSelection.removeAll { path ->
+            path.keyboard != keyboardName ||
+                path.row !in editor.rows.indices ||
+                path.column !in editor.rows[path.row].keys.indices
+        }
+        if (selectedKey != null && !layoutSelection.contains(selectedKey)) {
+            selectedKey = layoutSelection.lastOrNull()
+        }
+        syncLayoutSelection()
+        if (layoutBase()?.dynamicMode == true) {
+            content.addView(hint("这个键盘是 dynamic（动态生成行）；这里的结构改动会覆盖动态布局，请谨慎。"))
+        }
+        layoutController().render(editor)
+    }
+
+    private fun confirmRestoreLayout() {
+        AlertDialog.Builder(requireContext())
+            .setTitle("恢复原始布局")
+            .setMessage("把「" + (keyboardLabels[keyboardName] ?: keyboardName) + "」恢复成主题自带的行列；" +
+                "这个键盘的单键覆盖（颜色/字号等）也会一起清除。")
+            .setPositiveButton("恢复") { _, _ ->
+                runLayoutOp { it.restoreOriginal() }
+                layoutTabController?.clearRowPins()
+                toast("已恢复原始布局")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun confirmClearLayout() {
+        AlertDialog.Builder(requireContext())
+            .setTitle("清空布局")
+            .setMessage("会删掉这个键盘的所有行（可用撤销回来，或「恢复原始布局」）。")
+            .setPositiveButton("清空") { _, _ ->
+                runLayoutOp { it.clearLayout() }
+                layoutTabController?.clearRowPins()
+                toast("布局已清空；点「＋ 加一行」重新开始")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     // ---------------------------------------------------------------- 数据流
 
     private fun onChange() {
@@ -2924,21 +3469,51 @@ class ThemeStyleFragment : Fragment() {
             Snapshot(
                 style, schemes.toList(),
                 draft.patches.mapValues { LinkedHashMap(it.value) },
+                LinkedHashMap(draft.keyboardOverrides),
             ),
         )
         updateActionState()
     }
 
     private fun undo() {
+        if (tab == Tabs.LAYOUT) {
+            val history = layoutHistory ?: return
+            if (!history.undo()) {
+                toast("布局页没有可撤销的改动")
+                return
+            }
+            layoutTabController?.clearRowPins()
+            dirty = true
+            updateActionState()
+            refreshPreview()
+            renderTab(Tabs.LAYOUT, keepScroll = true)
+            return
+        }
         val snap = undoStack.pollLast() ?: return
         style = snap.style
         schemes = snap.schemes.toMutableList()
         draft.patches.clear()
         snap.patches.forEach { (k, v) -> draft.patches[k] = LinkedHashMap(v) }
+        draft.keyboardOverrides.clear()
+        draft.keyboardOverrides.putAll(snap.overrides)
         dirty = true
         updateActionState()
         renderTab(tab)
         refreshPreview()
+    }
+
+    private fun redoLayout() {
+        if (tab != Tabs.LAYOUT) return
+        val history = layoutHistory ?: return
+        if (!history.redo()) {
+            toast("布局页没有可重做的改动")
+            return
+        }
+        layoutTabController?.clearRowPins()
+        dirty = true
+        updateActionState()
+        refreshPreview()
+        renderTab(Tabs.LAYOUT, keepScroll = true)
     }
 
     private fun applyOverrides() {
@@ -2949,14 +3524,17 @@ class ThemeStyleFragment : Fragment() {
         val obj = buildJsonObject {
             put("style", styleJson)
             put("preset_color_schemes", schemesJson)
-            val baseKb = runCatching { ThemeManager.getKeyboard(keyboardName) }.getOrNull()
-            if (baseKb != null) {
-                draft.keyboardJsonFor(baseKb)?.let { kbJson ->
-                    put(
-                        "preset_keyboards",
-                        buildJsonObject { put(keyboardName, kbJson) },
-                    )
-                }
+            // 所有动过的键盘（布局结构 + 单键覆盖）一起写，避免切过键盘后丢改动
+            val kbNames = linkedSetOf<String>()
+            kbNames.addAll(draft.keyboardOverrides.keys)
+            draft.patches.keys.forEach { kbNames.add(it.keyboard) }
+            val kbMap = LinkedHashMap<String, JsonElement>()
+            for (name in kbNames) {
+                val baseKb = runCatching { ThemeManager.getKeyboard(name) }.getOrNull() ?: continue
+                draft.keyboardJsonFor(name, baseKb)?.let { kbMap[name] = it }
+            }
+            if (kbMap.isNotEmpty()) {
+                put("preset_keyboards", JsonObject(kbMap))
             }
             // 界面模块（preedit / sync_input / window / tool_bar / candidates_tool / liquid_keyboard）
             for ((moduleName, moduleJson) in moduleDrafts) {
@@ -2973,6 +3551,9 @@ class ThemeStyleFragment : Fragment() {
         runCatching { KeyboardWindow.instance?.refreshKeyboards(isAll = true) }
         dirty = false
         undoStack.clear()
+        // 布局页的历史跨「应用」保留：应用后再撤销/重做只改预览，落盘要再次应用。
+        layoutHistory?.markSaved()
+        layoutTabController?.clearRowPins()
         updateActionState()
         toast("已应用，键盘已更新")
     }
@@ -3054,22 +3635,41 @@ class ThemeStyleFragment : Fragment() {
             content.addView(
                 hint(
                     "这套主题把字号写在每个键上，上面的全局字号对它们无效。" +
-                        "这里按当前键盘里实际存在的值分组，拖动一档即该组所有键一起改。",
+                        "这里按主题**原始**字号分档，一档对应固定的一批键；拖动只改这一档的键，" +
+                        "即使两档拖成同一个值也仍是两行、不会合并或重排。",
                 ),
             )
             for ((tierValue, paths) in sizeTiers) {
+                // 行身份用原始档位；滑条起始值用草稿里的当前有效值（没改过就是原始值）。
+                val current = paths.firstNotNullOfOrNull { p ->
+                    keyOf(p)?.let { k -> effectiveKeySizeOf(p, k, "key_text_size") }
+                } ?: tierValue
                 content.addView(
                     batchNumberRow(
                         "字号 ${tierValue.toInt()}（${paths.size} 个键）",
-                        tierValue,
+                        current,
                         8f,
                         56f,
                         1f,
+                        origin = tierValue,
+                        onReset = {
+                            pushUndo()
+                            for (p in paths) {
+                                val orig = keyOf(p)?.let { ownKeySizeOf(it, "key_text_size") }
+                                if (orig == null) {
+                                    draft.removeField(p, "key_text_size")
+                                } else {
+                                    draft.setField(p, "key_text_size", JsonPrimitive(orig))
+                                }
+                            }
+                            onChange()
+                            renderTab(tab)
+                        },
                     ) { nv ->
                         pushUndo()
                         for (p in paths) draft.setField(p, "key_text_size", JsonPrimitive(nv))
                         onChange()
-                        renderTab(tab)
+                        // 不重建页面：拖动结束后只更新数据与预览，行集合和位置保持不动。
                     },
                 )
             }

@@ -2041,13 +2041,13 @@ class OcrWindow : BoardWindow.BarBoardWindow() {
     }
 
     /**
-     * 把图存到 `<Documents/BambooIME[Debug]>/ocr-debug/`，只用于 debug 排查。
+     * 把图存到 `<用户数据目录>/ocr-debug/`，只用于 debug 排查。
      * 用户可以直接从文件管理取出来，我们据此判断「图本身没字」还是「引擎认不出」。
      */
     private fun dumpDebug(bitmap: Bitmap, name: String) {
         if (!com.osfans.trime.util.LogSwitches.OCR_DUMP) return
         runCatching {
-            val dir = File(DataManager.defaultDataDir, "ocr-debug")
+            val dir = File(DataManager.userDataBaseDir, "ocr-debug")
             if (!dir.exists()) dir.mkdirs()
             val file = File(dir, name + ".png")
             FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }

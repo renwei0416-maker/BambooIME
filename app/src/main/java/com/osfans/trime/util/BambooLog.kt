@@ -22,8 +22,8 @@ import java.util.Locale
  *
  * 打开后行为与以前的 `HandwritingLog` 一致：
  * - logcat 前缀 `bamboo/<module>`；
- * - 同时追加到 `<Documents/BambooIME[Debug]>/logs/handwriting-yyyyMMdd.log`
- *   （沿用旧文件名，方便以前的取日志脚本继续用）。
+ * - 同时追加到 `<用户数据目录>/logs/handwriting-yyyyMMdd.log`
+ *   （沿用旧文件名，方便以前的取日志脚本继续用；目录随「数据迁移」设置变化）。
  *
  * 文件写入只在 `BuildConfig.BAMBOO_LOG_TO_FILE`（debug 为 true、release 为 false）时发生，
  * 且还要该模块开关为 true。
@@ -58,7 +58,9 @@ object BambooLog {
         if (!FILE_ENABLED) return null
         file?.let { return it }
         return runCatching {
-            val dir = File(DataManager.defaultDataDir, "logs")
+            // 跟着用户数据目录走：内部模式在 filesDir，外部模式在 Documents；
+            // 迁移时整个 BambooIME 一起搬走，日志不用单独处理。
+            val dir = File(DataManager.userDataBaseDir, "logs")
             if (!dir.exists()) dir.mkdirs()
             File(dir, "handwriting-${dayFmt.format(Date())}.log").also { file = it }
         }.getOrNull()

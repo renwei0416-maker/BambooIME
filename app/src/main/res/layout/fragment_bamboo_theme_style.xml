@@ -18,13 +18,25 @@
         android:id="@+id/theme_style_header"
         android:layout_width="match_parent"
         android:layout_height="40dp"
+        android:layout_marginTop="15dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
+        android:paddingStart="6dp"
         android:paddingEnd="8dp">
+
+        <!-- 全屏编辑时页面工具栏被隐藏，返回入口放在主题名行最左侧 -->
+        <ImageView
+            android:id="@+id/theme_style_back"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="?selectableItemBackgroundBorderless"
+            android:contentDescription="返回"
+            android:padding="7dp"
+            android:src="@drawable/ic_baseline_arrow_back_24" />
 
         <TextView
             android:id="@+id/theme_style_title"
+            android:layout_marginStart="2dp"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"

@@ -14,6 +14,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.fragment.findNavController
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -37,6 +38,7 @@ import com.osfans.trime.ui.common.buildDialog
 import com.osfans.trime.ui.common.pickMultiple
 import com.osfans.trime.ui.common.withLoadingDialog
 import com.osfans.trime.ui.main.MainViewModel
+import com.osfans.trime.ui.main.NavigationRoute
 import com.osfans.trime.util.ResourceUtils
 import com.osfans.trime.util.addCategory
 import com.osfans.trime.util.addPreference
@@ -44,6 +46,7 @@ import com.osfans.trime.util.buildAppDataFolderIntent
 import com.osfans.trime.util.customFormatTimeInDefault
 import com.osfans.trime.util.getFileFromUri
 import com.osfans.trime.util.getUriForFile
+import com.osfans.trime.util.navigateWithAnim
 import com.osfans.trime.util.toast
 import com.osfans.trime.worker.BackgroundSyncWork
 import kotlinx.coroutines.Dispatchers
@@ -114,12 +117,15 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
             }
         }
 
-    private val onUserDataDirChange = PreferenceDelegate.OnChangeListener<String> { _, newValue ->
-        findPreference<Preference>(AppPrefs.Profile.USER_DATA_DIR)?.summary = newValue
+    private val onUserDataDirChange = PreferenceDelegate.OnChangeListener<String> { _, _ ->
+        // 迁移用 commit 同步写 pref，监听器会在 IO 线程被回调，不能直接改 Preference/UI。
+        val v = view
+        if (v != null) {
+            v.post {
+                findPreference<Preference>(AppPrefs.Profile.USER_DATA_DIR)?.summary = UserDataDirUi.summary()
+            }
+        }
     }
-
-    private lateinit var browseLauncher: ActivityResultLauncher<Uri?>
-    private var launcherResultCallback: ((path: String) -> Unit)? = null
 
     private lateinit var editSyncTimePreference: TimePreference
     private lateinit var webdavUrlPreference: EditTextPreference
@@ -136,17 +142,6 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
         prefs.periodicBackgroundSyncTime.registerOnChangeListener(onSyncTimeChange)
         prefs.userDataDir.registerOnChangeListener(onUserDataDirChange)
         prefs.webdavEnabled.registerOnChangeListener(onWebdavEnable)
-
-        browseLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
-            it ?: return@registerForActivityResult
-            val uri =
-                DocumentsContract.buildDocumentUriUsingTree(
-                    it,
-                    DocumentsContract.getTreeDocumentId(it),
-                ) ?: return@registerForActivityResult
-            val path = requireContext().getFileFromUri(uri)?.absolutePath ?: return@registerForActivityResult
-            launcherResultCallback?.invoke(path)
-        }
     }
 
     override fun onCreatePreferences(
@@ -159,66 +154,23 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
                 isIconSpaceReserved = false
                 addPreference(
                     BambooClick(requireContext()).apply {
-                        key = AppPrefs.Profile.USER_DATA_DIR
                         isIconSpaceReserved = false
                         setTitle(R.string.user_data_dir)
-                        setDefaultValue(DataManager.defaultDataDir.absolutePath)
-                        summary = prefs.userDataDir.getValue()
+                        summary = UserDataDirUi.summary()
                         setOnPreferenceClickListener {
-                            val dirNameText = ctx.editText {
-                                setText(prefs.userDataDir.getValue())
-                            }
-                            launcherResultCallback = { path ->
-                                dirNameText.setText(path)
-                            }
-                            val browseButton = ctx.imageButton {
-                                imageDrawable = ctx.drawable(R.drawable.ic_baseline_more_horiz_24)!!.apply {
-                                    setTint(styledColor(android.R.attr.colorControlNormal))
-                                }
-                                setOnClickListener {
-                                    val currentValue = prefs.userDataDir.getValue()
-                                    browseLauncher.launch(ctx.getUriForFile(File(currentValue)))
-                                }
-                            }
-                            val dialogContent = ctx.constraintLayout {
-                                layoutParams = ViewGroup.LayoutParams(matchParent, wrapContent)
-                                topPadding = dp(8)
-                                add(
-                                    dirNameText,
-                                    lParams(matchConstraints, wrapContent) {
-                                        centerVertically()
-                                        startOfParent(dp(20))
-                                        endToStartOf(browseButton, dp(2))
-                                    },
-                                )
-                                val size = dp(48)
-                                add(
-                                    browseButton,
-                                    lParams(size, size) {
-                                        centerVertically()
-                                        startToEndOf(dirNameText, dp(2))
-                                        endOfParent(dp(20))
-                                    },
-                                )
-                            }
-                            ctx.buildDialog(R.string.user_data_dir)
-                                .setView(dialogContent)
-                                .setPositiveButton(android.R.string.ok) { _, _ ->
-                                    prefs.userDataDir.setValue(dirNameText.text.toString())
-                                }
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .setNeutralButton(R.string.default_) { _, _ ->
-                                    prefs.userDataDir.setValue(DataManager.defaultDataDir.absolutePath)
-                                }
-                                .setOnDismissListener {
-                                    launcherResultCallback = null
-                                }
-                                .show()
+                            UserDataDirUi.openBrowser(this@ProfileSettingsFragment)
                             true
                         }
-                        onRestore = {
-                            prefs.userDataDir.setValue(DataManager.defaultDataDir.absolutePath)
-                            summary = DataManager.defaultDataDir.absolutePath
+                    },
+                )
+                addPreference(
+                    BambooClick(requireContext()).apply {
+                        isIconSpaceReserved = false
+                        title = "数据迁移"
+                        summary = "在程序内部目录与外部存储目录之间整体搬移"
+                        setOnPreferenceClickListener {
+                            findNavController().navigateWithAnim(NavigationRoute.DataMigration)
+                            true
                         }
                     },
                 )

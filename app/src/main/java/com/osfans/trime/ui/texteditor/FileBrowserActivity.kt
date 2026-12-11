@@ -36,6 +36,7 @@ import java.io.File
 
 class FileBrowserActivity : AppCompatActivity() {
 
+
     private sealed class BrowseRoot {
         abstract val path: String
         abstract val displayRoot: Any
@@ -170,6 +171,13 @@ class FileBrowserActivity : AppCompatActivity() {
             },
         )
 
+        val extraRoot = intent.getStringExtra(EXTRA_ROOT_PATH)?.let(::File)?.takeIf { it.isDirectory }
+        if (extraRoot != null) {
+            browseRoot = BrowseRoot.Native(extraRoot)
+            currentDir = extraRoot
+            navigateToNative(extraRoot)
+            return
+        }
         val saved = prefs.getString(PREF_TREE_URI, null)?.let(Uri::parse)
         val persistedOk = saved != null && contentResolver.persistedUriPermissions.any {
             it.uri == saved && it.isReadPermission && it.isWritePermission
@@ -183,8 +191,8 @@ class FileBrowserActivity : AppCompatActivity() {
                 return
             }
         }
-        // Default to native user data directory
-        val userDir = DataManager.defaultDataDir
+        // Default to current user data directory (supports internal storage mode)
+        val userDir = DataManager.userDataBaseDir
         browseRoot = BrowseRoot.Native(userDir)
         currentDir = userDir
         navigateToNative(userDir)
@@ -704,6 +712,8 @@ class FileBrowserActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** 外部指定浏览根目录（绝对路径）；不传则回落到当前用户数据目录。 */
+        const val EXTRA_ROOT_PATH = "extra_root_path"
         private const val PREFS_NAME = "text_editor"
         private const val PREF_TREE_URI = "tree_uri"
     }

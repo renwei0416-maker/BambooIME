@@ -20,6 +20,7 @@ import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import com.osfans.trime.data.clipboard.ClipboardHistoryStore
 import com.osfans.trime.data.clipboard.SyncClipboardManager
+import com.osfans.trime.data.storage.UserDataMigration
 import com.osfans.trime.data.CacheJanitor
 import com.osfans.trime.data.db.ClipboardHelper
 import com.osfans.trime.data.db.SyncEntryType
@@ -140,6 +141,12 @@ class TrimeApplication : Application() {
             }
             val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(applicationContext)
             val appPrefs = AppPrefs.initDefault(sharedPreferences)
+            // 上次数据目录迁移若中途中断，按 journal 收尾（以已写入的 pref 为准）。
+            // 必须放在 AppPrefs.initDefault 之后：recoverIfNeeded 依赖 pref 判断该保留哪一侧，
+            // 否则读不到 pref 会在「pref 已切换、源目录未删」时误删目标目录。
+            runCatching { UserDataMigration.recoverIfNeeded(applicationContext) }
+            // 旧版本把内部目录写成 /data/data/…，统一归位为 canonical 写法并修正被误记的外部位置。
+            runCatching { UserDataMigration.normalizePrefs(applicationContext) }
             // 出厂主题（Gboard）+ 字体先铺到用户主题目录，必须在首次读取主题之前。
             BambooThemeSeed.ensure(this)
             LuaSeed.ensure(this)

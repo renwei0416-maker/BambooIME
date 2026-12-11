@@ -400,6 +400,14 @@
     <string name="doubao_api_key_missing">Fill in the API Key first</string>
     <string name="doubao_error_fmt">Doubao error: %1$s</string>
     <string name="doubao_connect_failed">Cannot reach the Doubao voice service</string>
+    <string name="doubao_backend">Access method</string>
+    <string name="doubao_backend_official">Official API · fill in API Key</string>
+    <string name="doubao_backend_free">No-Key mode · experimental</string>
+    <string name="doubao_free_summary">No API Key needed: registers a random device identity with Doubao and uses its built-in voice channel. Audio is sent to Doubao\'s servers. Unofficial, experimental, and may stop working at any time.</string>
+    <string name="doubao_free_reset">Reset device identity</string>
+    <string name="doubao_free_reset_summary">Tap when recognition keeps failing: clears this device\'s cached Doubao identity, and the next utterance registers a new one.</string>
+    <string name="doubao_free_reset_done">Doubao device identity cleared</string>
+    <string name="doubao_free_register_failed">Cannot register a Doubao device identity</string>
     <string name="builtin_voice_input">Built-in voice input</string>
     <string name="preferred_voice_input">Preferred voice input</string>
     <string name="no_voice_input_installed">No voice input installed</string>

@@ -5,5 +5,4 @@
     android:ellipsize="end"
     android:gravity="center_vertical"
     android:maxLines="1"
-    android:textColor="@color/st_text"
     android:textSize="14sp" />

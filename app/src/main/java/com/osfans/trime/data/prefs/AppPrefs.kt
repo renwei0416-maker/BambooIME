@@ -196,8 +196,13 @@ class AppPrefs(
             const val VOICE_ENGINE = "voice_engine"
 
             const val DOUBAO_VOICE_ENABLED = "doubao_voice_enabled"
+            const val DOUBAO_BACKEND = "doubao_backend"
             const val DOUBAO_API_KEY = "doubao_api_key"
             const val DOUBAO_RESOURCE_ID = "doubao_resource_id"
+
+            /** 免 Key 模式的设备身份缓存（隐藏项，不在设置页显示），点「重置设备身份」清空。 */
+            const val DOUBAO_FREE_DEVICE_ID = "doubao_free_device_id"
+            const val DOUBAO_FREE_DEVICE_PROFILE = "doubao_free_device_profile"
 
             const val MULTI_MODEL_ZH = "multi_model_zh"
             const val MULTI_MODEL_JA = "multi_model_ja"
@@ -265,6 +270,27 @@ class AppPrefs(
             false,
             R.string.doubao_voice_summary,
         )
+
+        /**
+         * 豆包在线语音的两条接入方式，二选一：
+         * [OFFICIAL] 官方 SAUC 接口，需要用户自填火山引擎 API Key；
+         * [FREE] 免 Key 模式，走豆包输入法同款设备注册通道（实验性，协议随时可能失效）。
+         */
+        enum class DoubaoBackend(override val stringRes: Int) : PreferenceDelegateEnum {
+            OFFICIAL(R.string.doubao_backend_official),
+            FREE(R.string.doubao_backend_free),
+        }
+
+        val doubaoBackend = enum(
+            R.string.doubao_backend,
+            DOUBAO_BACKEND,
+            DoubaoBackend.OFFICIAL,
+            enableUiOn = { doubaoVoiceEnabled.getValue() },
+        )
+
+        /** 免 Key 模式的设备身份缓存（隐藏项）：随机机型档案 + 注册拿到的 device_id。 */
+        val doubaoFreeDeviceProfile = string(DOUBAO_FREE_DEVICE_PROFILE, "")
+        val doubaoFreeDeviceId = string(DOUBAO_FREE_DEVICE_ID, "")
 
         val doubaoApiKey = editText(
             R.string.doubao_api_key,
@@ -639,6 +665,9 @@ class AppPrefs(
         companion object {
             const val ACTIVE_PACKAGE_ID = "profile_active_package_id"
             const val USER_DATA_DIR = "profile_user_data_dir"
+
+            /** 外部模式记住的路径（未自定义过时回落到 defaultDataDir）。 */
+            const val USER_DATA_EXTERNAL_DIR = "profile_user_data_external_dir"
             const val PERIODIC_BACKGROUND_SYNC = "periodic_background_sync"
             const val PERIODIC_BACKGROUND_SYNC_TIME = "periodic_background_sync_time"
             const val LAST_BACKGROUND_SYNC_STATUS = "last_background_sync_status"
@@ -652,6 +681,7 @@ class AppPrefs(
         }
 
         val userDataDir = string(USER_DATA_DIR, DataManager.defaultDataDir.path)
+        val userDataExternalDir = string(USER_DATA_EXTERNAL_DIR, DataManager.defaultDataDir.path)
         val activePackageId = string(ACTIVE_PACKAGE_ID, "")
         val periodicBackgroundSync = bool(PERIODIC_BACKGROUND_SYNC, false)
         val periodicBackgroundSyncTime = string(PERIODIC_BACKGROUND_SYNC_TIME, "02:00")

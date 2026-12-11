@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-  方案工具页：固定深色（配色见 values/colors.xml 的 st_*，不受系统深浅与键盘主题影响）。
-  一个下拉框选方案，下面只显示这个方案的选项；再加「添加仓库」和「工具」两个区。
+  方案工具页：配色在运行时由 SchemeToolFragment 按 SettingsTokensResolver 上色，
+  「跟随键盘主题配色」开着时跟随主题，关着时与设置页深浅色一致。
+  这里只保留结构与 android:tag（card / section / text / sub / input / segment / primary / secondary / chip），
+  tag 由 SchemeToolStyle 统一套用，不再引用 st_* 固定色板。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/schemeToolRoot"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/st_bg">
+    android:layout_height="match_parent">
 
     <androidx.core.widget.NestedScrollView
         android:id="@+id/scroll"
@@ -29,12 +31,12 @@
                 android:id="@+id/statusCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_st_card_accent"
                 android:orientation="vertical"
                 android:paddingLeft="16dp"
                 android:paddingTop="16dp"
                 android:paddingRight="16dp"
-                android:paddingBottom="16dp">
+                android:paddingBottom="16dp"
+                android:tag="card">
 
                 <TextView
                     android:id="@+id/statusTitle"
@@ -42,8 +44,8 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
+                    android:tag="text"
                     android:text="当前方案：未选择"
-                    android:textColor="@color/st_text"
                     android:textSize="17sp"
                     android:textStyle="bold" />
 
@@ -53,8 +55,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:lineSpacingExtra="2dp"
+                    android:tag="sub"
                     android:text=""
-                    android:textColor="@color/st_sub"
                     android:textSize="11sp" />
 
                 <LinearLayout
@@ -73,8 +75,8 @@
                 android:layout_marginTop="22dp"
                 android:layout_marginBottom="8dp"
                 android:letterSpacing="0.06"
+                android:tag="section"
                 android:text="安装 / 更新"
-                android:textColor="@color/st_sub"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -82,12 +84,12 @@
                 android:id="@+id/schemeCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_st_card"
                 android:orientation="vertical"
                 android:paddingLeft="16dp"
                 android:paddingTop="16dp"
                 android:paddingRight="16dp"
-                android:paddingBottom="16dp">
+                android:paddingBottom="16dp"
+                android:tag="card">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -99,19 +101,19 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginRight="10dp"
+                        android:tag="sub"
                         android:text="方案"
-                        android:textColor="@color/st_sub"
                         android:textSize="12sp" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="40dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_input"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:paddingLeft="12dp"
-                        android:paddingRight="10dp">
+                        android:paddingRight="10dp"
+                        android:tag="input">
 
                         <Spinner
                             android:id="@+id/schemeSpinner"
@@ -119,15 +121,14 @@
                             android:layout_height="match_parent"
                             android:layout_weight="1"
                             android:background="@null"
-                            android:gravity="center_vertical"
-                            android:popupBackground="@drawable/bg_st_card" />
+                            android:gravity="center_vertical" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginLeft="6dp"
+                            android:tag="sub"
                             android:text="▾"
-                            android:textColor="@color/st_sub"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
@@ -138,8 +139,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="2dp"
+                    android:tag="sub"
                     android:text=""
-                    android:textColor="@color/st_sub"
                     android:textSize="11sp" />
 
                 <TextView
@@ -147,8 +148,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:tag="sub"
                     android:text="未安装"
-                    android:textColor="@color/st_sub"
                     android:textSize="11sp" />
 
                 <RadioGroup
@@ -163,11 +164,10 @@
                         android:layout_width="0dp"
                         android:layout_height="36dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_segment"
                         android:button="@null"
                         android:gravity="center"
+                        android:tag="segment"
                         android:text="全新拉取"
-                        android:textColor="@color/st_segment_text"
                         android:textSize="12sp" />
 
                     <RadioButton
@@ -176,11 +176,10 @@
                         android:layout_height="36dp"
                         android:layout_marginLeft="6dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_segment"
                         android:button="@null"
                         android:gravity="center"
+                        android:tag="segment"
                         android:text="Release 包"
-                        android:textColor="@color/st_segment_text"
                         android:textSize="12sp" />
 
                     <RadioButton
@@ -189,11 +188,10 @@
                         android:layout_height="36dp"
                         android:layout_marginLeft="6dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_segment"
                         android:button="@null"
                         android:gravity="center"
+                        android:tag="segment"
                         android:text="增量拉取"
-                        android:textColor="@color/st_segment_text"
                         android:textSize="12sp" />
                 </RadioGroup>
 
@@ -204,8 +202,8 @@
                     android:layout_marginTop="10dp"
                     android:ellipsize="middle"
                     android:maxLines="2"
+                    android:tag="sub"
                     android:text="目标："
-                    android:textColor="@color/st_sub"
                     android:textSize="11sp" />
 
                 <LinearLayout
@@ -219,13 +217,12 @@
                         android:layout_width="0dp"
                         android:layout_height="40dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_btn_secondary"
                         android:backgroundTint="@null"
                         android:minHeight="0dp"
                         android:minWidth="0dp"
+                        android:tag="secondary"
                         android:text="选择目录"
                         android:textAllCaps="false"
-                        android:textColor="@color/st_text"
                         android:textSize="13sp" />
 
                     <Button
@@ -234,13 +231,12 @@
                         android:layout_height="40dp"
                         android:layout_marginLeft="8dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_btn_secondary"
                         android:backgroundTint="@null"
                         android:minHeight="0dp"
                         android:minWidth="0dp"
+                        android:tag="secondary"
                         android:text="新建目录"
                         android:textAllCaps="false"
-                        android:textColor="@color/st_text"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -249,13 +245,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="46dp"
                     android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_st_btn_primary"
                     android:backgroundTint="@null"
                     android:minHeight="0dp"
                     android:minWidth="0dp"
+                    android:tag="primary"
                     android:text="开始拉取"
                     android:textAllCaps="false"
-                    android:textColor="@color/st_on_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
@@ -282,8 +277,8 @@
                 android:layout_marginTop="22dp"
                 android:layout_marginBottom="8dp"
                 android:letterSpacing="0.06"
+                android:tag="section"
                 android:text="添加仓库"
-                android:textColor="@color/st_sub"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -291,18 +286,17 @@
                 android:id="@+id/customCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_st_card"
                 android:orientation="vertical"
                 android:paddingLeft="16dp"
                 android:paddingTop="16dp"
                 android:paddingRight="16dp"
-                android:paddingBottom="16dp">
+                android:paddingBottom="16dp"
+                android:tag="card">
 
                 <EditText
                     android:id="@+id/repoInput"
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
-                    android:background="@drawable/bg_st_input"
                     android:backgroundTint="@null"
                     android:gravity="center_vertical"
                     android:hint="https://github.com/owner/repo 或 gitee.com/owner/repo"
@@ -312,8 +306,7 @@
                     android:paddingTop="0dp"
                     android:paddingRight="12dp"
                     android:paddingBottom="0dp"
-                    android:textColor="@color/st_text"
-                    android:textColorHint="@color/st_sub"
+                    android:tag="input"
                     android:textSize="13sp" />
 
                 <Button
@@ -321,13 +314,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="40dp"
                     android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_st_btn_secondary"
                     android:backgroundTint="@null"
                     android:minHeight="0dp"
                     android:minWidth="0dp"
+                    android:tag="secondary"
                     android:text="探测方案根"
                     android:textAllCaps="false"
-                    android:textColor="@color/st_text"
                     android:textSize="13sp" />
 
                 <TextView
@@ -336,8 +328,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="2dp"
+                    android:tag="sub"
                     android:text=""
-                    android:textColor="@color/st_sub"
                     android:textSize="11sp" />
 
                 <LinearLayout
@@ -358,11 +350,10 @@
                         android:layout_width="0dp"
                         android:layout_height="36dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_segment"
                         android:button="@null"
                         android:gravity="center"
+                        android:tag="segment"
                         android:text="全新拉取"
-                        android:textColor="@color/st_segment_text"
                         android:textSize="12sp" />
 
                     <RadioButton
@@ -371,11 +362,10 @@
                         android:layout_height="36dp"
                         android:layout_marginLeft="6dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_segment"
                         android:button="@null"
                         android:gravity="center"
+                        android:tag="segment"
                         android:text="Release 包"
-                        android:textColor="@color/st_segment_text"
                         android:textSize="12sp" />
 
                     <RadioButton
@@ -384,11 +374,10 @@
                         android:layout_height="36dp"
                         android:layout_marginLeft="6dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_segment"
                         android:button="@null"
                         android:gravity="center"
+                        android:tag="segment"
                         android:text="增量拉取"
-                        android:textColor="@color/st_segment_text"
                         android:textSize="12sp" />
                 </RadioGroup>
 
@@ -399,8 +388,8 @@
                     android:layout_marginTop="8dp"
                     android:ellipsize="middle"
                     android:maxLines="2"
+                    android:tag="sub"
                     android:text="目标：还没选目录"
-                    android:textColor="@color/st_sub"
                     android:textSize="11sp" />
 
                 <LinearLayout
@@ -414,13 +403,12 @@
                         android:layout_width="0dp"
                         android:layout_height="40dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_btn_secondary"
                         android:backgroundTint="@null"
                         android:minHeight="0dp"
                         android:minWidth="0dp"
+                        android:tag="secondary"
                         android:text="选择目录"
                         android:textAllCaps="false"
-                        android:textColor="@color/st_text"
                         android:textSize="13sp" />
 
                     <Button
@@ -429,13 +417,12 @@
                         android:layout_height="40dp"
                         android:layout_marginLeft="8dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_st_btn_secondary"
                         android:backgroundTint="@null"
                         android:minHeight="0dp"
                         android:minWidth="0dp"
+                        android:tag="secondary"
                         android:text="新建目录"
                         android:textAllCaps="false"
-                        android:textColor="@color/st_text"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -444,15 +431,128 @@
                     android:layout_width="match_parent"
                     android:layout_height="46dp"
                     android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_st_btn_primary"
                     android:backgroundTint="@null"
                     android:minHeight="0dp"
                     android:minWidth="0dp"
+                    android:tag="primary"
                     android:text="开始拉取"
                     android:textAllCaps="false"
-                    android:textColor="@color/st_on_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 用本地文件更新：选一个方案目录，再挑本地目录或 zip 做比对；只写勾选的文件 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="4dp"
+                android:layout_marginTop="22dp"
+                android:layout_marginBottom="8dp"
+                android:letterSpacing="0.06"
+                android:tag="section"
+                android:text="用本地文件更新"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/localCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingLeft="16dp"
+                android:paddingTop="16dp"
+                android:paddingRight="16dp"
+                android:paddingBottom="16dp"
+                android:tag="card">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:tag="sub"
+                    android:text="方案目录（默认当前方案）"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/localTargetPath"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="middle"
+                    android:maxLines="2"
+                    android:tag="text"
+                    android:text=""
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/localTargetPickBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="8dp"
+                    android:backgroundTint="@null"
+                    android:minHeight="0dp"
+                    android:minWidth="0dp"
+                    android:tag="secondary"
+                    android:text="选择方案目录"
+                    android:textAllCaps="false"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/localDirBtn"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="@null"
+                        android:minHeight="0dp"
+                        android:minWidth="0dp"
+                        android:tag="secondary"
+                        android:text="选择更新目录"
+                        android:textAllCaps="false"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/localZipBtn"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginLeft="8dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="@null"
+                        android:minHeight="0dp"
+                        android:minWidth="0dp"
+                        android:tag="secondary"
+                        android:text="选择更新 zip 包"
+                        android:textAllCaps="false"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/localHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:lineSpacingExtra="2dp"
+                    android:tag="sub"
+                    android:text="选好方案目录后，点「选择更新目录」或「选择更新 zip 包」挑本地来源，再点「开始对比并更新」；只对比并写入勾选的文件，写入前先备份。"
+                    android:textSize="11sp" />
+
+                <Button
+                    android:id="@+id/localStartBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="12dp"
+                    android:backgroundTint="@null"
+                    android:enabled="false"
+                    android:minHeight="0dp"
+                    android:minWidth="0dp"
+                    android:tag="primary"
+                    android:text="开始对比并更新"
+                    android:textAllCaps="false"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <!-- 方案检测修复 -->
@@ -463,8 +563,8 @@
                 android:layout_marginTop="22dp"
                 android:layout_marginBottom="8dp"
                 android:letterSpacing="0.06"
+                android:tag="section"
                 android:text="方案检测修复"
-                android:textColor="@color/st_sub"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -472,20 +572,20 @@
                 android:id="@+id/healthCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_st_card"
                 android:orientation="vertical"
                 android:paddingLeft="16dp"
                 android:paddingTop="16dp"
                 android:paddingRight="16dp"
-                android:paddingBottom="16dp">
+                android:paddingBottom="16dp"
+                android:tag="card">
 
                 <TextView
                     android:id="@+id/healthHint"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:lineSpacingExtra="2dp"
+                    android:tag="sub"
                     android:text="检测任意方案目录是否完整：缺 default.yaml、schema_list 对不上、缺词典、BOM 等；可一键补齐，写入前先预览并备份。"
-                    android:textColor="@color/st_sub"
                     android:textSize="11sp" />
 
                 <Button
@@ -493,13 +593,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="40dp"
                     android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_st_btn_secondary"
                     android:backgroundTint="@null"
                     android:minHeight="0dp"
                     android:minWidth="0dp"
+                    android:tag="secondary"
                     android:text="选择目录检测"
                     android:textAllCaps="false"
-                    android:textColor="@color/st_text"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -511,8 +610,8 @@
                 android:layout_marginTop="22dp"
                 android:layout_marginBottom="8dp"
                 android:letterSpacing="0.06"
+                android:tag="section"
                 android:text="工具"
-                android:textColor="@color/st_sub"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -520,10 +619,10 @@
                 android:id="@+id/toolList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_st_card"
                 android:orientation="vertical"
                 android:paddingLeft="16dp"
-                android:paddingRight="16dp" />
+                android:paddingRight="16dp"
+                android:tag="card" />
 
             <TextView
                 android:id="@+id/footer"
@@ -531,8 +630,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:gravity="center"
+                android:tag="sub"
                 android:text=""
-                android:textColor="@color/st_sub"
                 android:textSize="11sp" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
@@ -541,34 +640,32 @@
         android:id="@+id/busyOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#CC171820"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
         android:orientation="vertical"
         android:paddingLeft="28dp"
         android:paddingRight="28dp"
+        android:tag="scrim"
         android:visibility="gone">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_st_overlay"
             android:gravity="center_horizontal"
             android:orientation="vertical"
             android:paddingLeft="20dp"
             android:paddingTop="20dp"
             android:paddingRight="20dp"
-            android:paddingBottom="20dp">
+            android:paddingBottom="20dp"
+            android:tag="overlayCard">
 
             <ProgressBar
                 android:id="@+id/busyBar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="100"
-                android:progressBackgroundTint="@color/st_stroke"
-                android:progressTint="@color/st_primary" />
+                android:max="100" />
 
             <TextView
                 android:id="@+id/busyText"
@@ -578,8 +675,8 @@
                 android:gravity="center"
                 android:lineSpacingExtra="2dp"
                 android:maxLines="3"
+                android:tag="text"
                 android:text=""
-                android:textColor="@color/st_text"
                 android:textSize="12sp" />
 
             <Button
@@ -587,15 +684,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
                 android:layout_marginTop="16dp"
-                android:background="@drawable/bg_st_btn_secondary"
                 android:backgroundTint="@null"
                 android:minHeight="0dp"
                 android:minWidth="96dp"
                 android:paddingLeft="18dp"
                 android:paddingRight="18dp"
+                android:tag="secondary"
                 android:text="取消"
                 android:textAllCaps="false"
-                android:textColor="@color/st_text"
                 android:textSize="13sp"
                 android:visibility="gone" />
         </LinearLayout>

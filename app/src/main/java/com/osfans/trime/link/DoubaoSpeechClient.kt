@@ -124,7 +124,7 @@ object DoubaoSpeechClient {
         if (!BuildConfig.BAMBOO_LOG_TO_FILE) return
         Timber.d("doubao: %s", message)
         runCatching {
-            val dir = DataManager.defaultDataDir
+            val dir = DataManager.userDataBaseDir
             if (!dir.exists()) dir.mkdirs()
             val file = File(dir, "doubao_debug.log")
             if (file.exists() && file.length() > 256 * 1024) file.delete()

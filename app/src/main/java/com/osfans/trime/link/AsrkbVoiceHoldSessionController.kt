@@ -18,6 +18,10 @@ import com.osfans.trime.util.toast
  * When [useAidl] is false and the preferred voice input is built-in, delegates to
  * [SherpaSpeechClient] (local offline ASR). When [useAidl] is false and the preferred
  * voice input is a third-party IME, switches to that IME's voice subtype instead.
+ *
+ * 「豆包在线语音」打开后独占语音通道，其内部再按 [AppPrefs.VoiceInput.DoubaoBackend]
+ * 二选一：官方 SAUC 接口（[DoubaoSpeechClient]，需用户自填 Key）或免 Key 伪装模式
+ * （[DoubaoFreeSpeechClient]，实验性）。
  */
 internal class AsrkbVoiceHoldSessionController(
     private val service: TrimeInputMethodService,
@@ -37,7 +41,11 @@ internal class AsrkbVoiceHoldSessionController(
 
         // 豆包在线语音：打开时它独占语音通道，界面上其它引擎的设置都收起来了。
         if (useDoubaoEngine()) {
-            startLocalOrAidlSession(DoubaoSpeechClient::startHoldSession)
+            startLocalOrAidlSession(if (useDoubaoFree()) {
+                DoubaoFreeSpeechClient::startHoldSession
+            } else {
+                DoubaoSpeechClient::startHoldSession
+            })
             return
         }
 
@@ -71,6 +79,11 @@ internal class AsrkbVoiceHoldSessionController(
 
     private fun useDoubaoEngine(): Boolean =
         AppPrefs.defaultInstance().voiceInput.doubaoVoiceEnabled.getValue()
+
+    /** 免 Key 伪装模式；默认 OFFICIAL（填 Key 走官方接口）。 */
+    private fun useDoubaoFree(): Boolean =
+        AppPrefs.defaultInstance().voiceInput.doubaoBackend.getValue() ==
+            AppPrefs.VoiceInput.DoubaoBackend.FREE
 
     /** Delegate dictation to the selected third-party IME's voice subtype. Returns true when handled. */
     private fun delegateToThirdPartyVoice(): Boolean {
@@ -128,8 +141,12 @@ internal class AsrkbVoiceHoldSessionController(
             onSessionFinished?.invoke()
         }
         if (useDoubaoEngine()) {
-            if (DoubaoSpeechClient.isHolding()) {
-                DoubaoSpeechClient.stopHoldSession()
+            when {
+                useDoubaoFree() -> if (DoubaoFreeSpeechClient.isHolding()) {
+                    DoubaoFreeSpeechClient.stopHoldSession()
+                }
+
+                DoubaoSpeechClient.isHolding() -> DoubaoSpeechClient.stopHoldSession()
             }
         } else if (useAidl()) {
             if (AsrkbSpeechClient.isHolding()) {
@@ -139,10 +156,8 @@ internal class AsrkbVoiceHoldSessionController(
             if (WxSpeechClient.isHolding()) {
                 WxSpeechClient.stopHoldSession()
             }
-        } else {
-            if (SherpaSpeechClient.isHolding()) {
-                SherpaSpeechClient.stopHoldSession()
-            }
+        } else if (SherpaSpeechClient.isHolding()) {
+            SherpaSpeechClient.stopHoldSession()
         }
     }
 }

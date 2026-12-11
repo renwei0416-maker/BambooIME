@@ -34,6 +34,10 @@ data class SettingsTokens(
     @param:ColorInt val divider: Int,
     /** 危险操作。 */
     @param:ColorInt val danger: Int,
+    /** 成功 / 已完成（绿）。 */
+    @param:ColorInt val success: Int,
+    /** 提醒 / 有新版本可更新（琥珀）。 */
+    @param:ColorInt val warning: Int,
     /** 中性 chip 底色（标签、次级按钮）。 */
     @param:ColorInt val chip: Int,
     /** 选中态胶囊底色（墨色 / 深色下反相）。 */
@@ -92,6 +96,8 @@ object SettingsTokensResolver {
     private const val LIGHT_ON_PILL = 0xFFFFFFFF.toInt()
     private const val LIGHT_ACCENT = 0xFF3E6F9E.toInt()
     private const val LIGHT_DANGER = 0xFFC0392B.toInt()
+    private const val LIGHT_SUCCESS = 0xFF2E7D32.toInt()
+    private const val LIGHT_WARNING = 0xFF9A6700.toInt()
 
     private const val DARK_BG = 0xFF0F1115.toInt()
     private const val DARK_CARD = 0xFF171A20.toInt()
@@ -103,6 +109,8 @@ object SettingsTokensResolver {
     private const val DARK_ON_PILL = 0xFF0F1115.toInt()
     private const val DARK_ACCENT = 0xFF8FB4D8.toInt()
     private const val DARK_DANGER = 0xFFE8705F.toInt()
+    private const val DARK_SUCCESS = 0xFF8FD7A0.toInt()
+    private const val DARK_WARNING = 0xFFF2C879.toInt()
 
     /** 旧品牌色，仅保留给尚未迁移的调用方（新界面用 A 配色 accent）。 */
     const val BRAND_LIGHT = 0xFF2F4F43.toInt()
@@ -126,6 +134,8 @@ object SettingsTokensResolver {
                     accent = palette.accent,
                     divider = palette.divider,
                     danger = palette.warning,
+                    success = if (palette.isDark) DARK_SUCCESS else LIGHT_SUCCESS,
+                    warning = if (palette.isDark) DARK_WARNING else LIGHT_WARNING,
                     chip = blend(palette.card, palette.textPrimary, 0.06f),
                     pill = palette.textPrimary,
                     onPill = palette.background,
@@ -152,6 +162,8 @@ object SettingsTokensResolver {
                 accent = DARK_ACCENT,
                 divider = DARK_LINE,
                 danger = DARK_DANGER,
+                success = DARK_SUCCESS,
+                warning = DARK_WARNING,
                 chip = DARK_CHIP,
                 pill = DARK_PILL,
                 onPill = DARK_ON_PILL,
@@ -167,6 +179,8 @@ object SettingsTokensResolver {
                 accent = LIGHT_ACCENT,
                 divider = LIGHT_LINE,
                 danger = LIGHT_DANGER,
+                success = LIGHT_SUCCESS,
+                warning = LIGHT_WARNING,
                 chip = LIGHT_CHIP,
                 pill = LIGHT_PILL,
                 onPill = LIGHT_ON_PILL,

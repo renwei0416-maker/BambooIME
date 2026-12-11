@@ -253,6 +253,9 @@ class Keyboard(
                 c
             }
 
+            // 主题级偏移作为叠加量，见 Key.offsetWithTheme 的说明。
+            fun offsetWithTheme(a: Float, b: Float, theme: Float): Float = firstNonZero(a, b, 0f) + theme
+
             val rowCount = rows.size
             val isSplit = context.isLandscapeMode() && landscapePercent > 0
             val splitRatio = if (isSplit) landscapePercent / 100f else 0f
@@ -395,14 +398,14 @@ class Keyboard(
 
                     val key = Key(this, textKey)
 
-                    key.keyTextOffsetX = firstNonZero(textKey.keyTextOffsetX, selfConfig.keyTextOffsetX, theme.generalStyle.keyTextOffsetX)
-                    key.keyTextOffsetY = firstNonZero(textKey.keyTextOffsetY, selfConfig.keyTextOffsetY, theme.generalStyle.keyTextOffsetY)
-                    key.keySymbolOffsetX = firstNonZero(textKey.keySymbolOffsetX, selfConfig.keySymbolOffsetX, theme.generalStyle.keySymbolOffsetX)
-                    key.keySymbolOffsetY = firstNonZero(textKey.keySymbolOffsetY, selfConfig.keySymbolOffsetY, theme.generalStyle.keySymbolOffsetY)
-                    key.keyHintOffsetX = firstNonZero(textKey.keyHintOffsetX, selfConfig.keyHintOffsetX, theme.generalStyle.keyHintOffsetX)
-                    key.keyHintOffsetY = firstNonZero(textKey.keyHintOffsetY, selfConfig.keyHintOffsetY, theme.generalStyle.keyHintOffsetY)
-                    key.keyPressOffsetX = firstNonZero(textKey.keyPressOffsetX, selfConfig.keyPressOffsetX, theme.generalStyle.keyPressOffsetX)
-                    key.keyPressOffsetY = firstNonZero(textKey.keyPressOffsetY, selfConfig.keyPressOffsetY, theme.generalStyle.keyPressOffsetY)
+                    key.keyTextOffsetX = offsetWithTheme(textKey.keyTextOffsetX, selfConfig.keyTextOffsetX, theme.generalStyle.keyTextOffsetX)
+                    key.keyTextOffsetY = offsetWithTheme(textKey.keyTextOffsetY, selfConfig.keyTextOffsetY, theme.generalStyle.keyTextOffsetY)
+                    key.keySymbolOffsetX = offsetWithTheme(textKey.keySymbolOffsetX, selfConfig.keySymbolOffsetX, theme.generalStyle.keySymbolOffsetX)
+                    key.keySymbolOffsetY = offsetWithTheme(textKey.keySymbolOffsetY, selfConfig.keySymbolOffsetY, theme.generalStyle.keySymbolOffsetY)
+                    key.keyHintOffsetX = offsetWithTheme(textKey.keyHintOffsetX, selfConfig.keyHintOffsetX, theme.generalStyle.keyHintOffsetX)
+                    key.keyHintOffsetY = offsetWithTheme(textKey.keyHintOffsetY, selfConfig.keyHintOffsetY, theme.generalStyle.keyHintOffsetY)
+                    key.keyPressOffsetX = offsetWithTheme(textKey.keyPressOffsetX, selfConfig.keyPressOffsetX, theme.generalStyle.keyPressOffsetX)
+                    key.keyPressOffsetY = offsetWithTheme(textKey.keyPressOffsetY, selfConfig.keyPressOffsetY, theme.generalStyle.keyPressOffsetY)
 
                     key.x = xPos
                     key.y = yPos
@@ -412,6 +415,14 @@ class Keyboard(
                     key.width = if (rightGap <= allowedWidth / 100) allowedWidth - xPos else widthPx
 
                     key.height = currentRowHeight
+                    // P2：单键高度 = 行高的百分比（0 = 占满整行，旧主题行为不变）；
+                    // 高度不足一整行时在行内垂直居中，避免贴着上一行。
+                    if (textKey.height > 0f) {
+                        val h = (currentRowHeight * (textKey.height / 100f).coerceIn(0.01f, 1f))
+                            .toInt().coerceAtLeast(1)
+                        key.height = h
+                        key.y = yPos + (currentRowHeight - h) / 2
+                    }
                     key.row = rowIdx
                     key.column = column
 

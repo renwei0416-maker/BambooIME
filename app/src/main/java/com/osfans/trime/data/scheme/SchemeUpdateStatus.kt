@@ -20,8 +20,11 @@ import java.io.File
 /**
  * 首页「方案状态」用的四种结论。
  *
- * 判定只依赖一份事实：包目录里的 `.bamboo-scheme.json`（[SchemeManifest]）。
- * 有它 = 这个包是方案工具拉下来的；没有 = 内置、手动解压或万象直装，无法检测。
+ * 有同步清单 = 这个包是方案工具拉下来的；没有 = 内置、手动解压或万象直装，无法检测。
+ *
+ * 判定口径与「检查更新」的 diff 弹窗保持一致：拿远端快照和**本地实际文件**按同一套
+ * 摘要算法重算后比对，而不是拿清单里记的 sha 去比。这样弹窗显示「新增 0 / 修改 0」
+ * 时，状态也不会再说「有新版本」。
  */
 sealed class SchemeUpdateStatus {
     /** 没有同步清单：不是方案工具拉的，谈不上「更新」。 */
@@ -33,7 +36,7 @@ sealed class SchemeUpdateStatus {
     /** 远端与上次同步一致。 */
     object UpToDate : SchemeUpdateStatus()
 
-    /** 清单里没有这个包、发布型方案、联网失败等：保持「待检查」。 */
+    /** 清单里没有这个包、联网失败等：保持「待检查」。 */
     object Unknown : SchemeUpdateStatus()
 }
 
@@ -74,27 +77,67 @@ object SchemeUpdateChecker {
         return if (cache.hasUpdate) SchemeUpdateStatus.HasUpdate else SchemeUpdateStatus.UpToDate
     }
 
+    /** 刚同步完就清缓存，首页和方案工具的徽标立刻按新内容判定，不再显示旧的「有新版本」。 */
+    fun invalidate() {
+        val pkg = runCatching { SchemaPackageManager.getActivePackage() }.getOrNull() ?: return
+        cacheFile(pkg.id).delete()
+    }
+
     suspend fun check(context: Context): SchemeUpdateStatus =
         withContext(Dispatchers.IO) {
             val pkg = runCatching { SchemaPackageManager.getActivePackage() }.getOrNull() ?: return@withContext SchemeUpdateStatus.Unknown
             val dir = File(DataManager.userDataBaseDir, pkg.id)
             val manifest = SchemeManifestStore.read(dir) ?: return@withContext SchemeUpdateStatus.NoManifest
             val entry = SchemeCatalog.load(context).firstOrNull { it.id == pkg.id } ?: return@withContext SchemeUpdateStatus.Unknown
-            // Release 型（zip 资产）没有 tree 可比，交给包管理页自己判断。
-            if (entry.isRelease) return@withContext SchemeUpdateStatus.Unknown
-            val remote =
-                runCatching {
-                    SchemeHostClient().fetchTree(entry.repo, entry.branch, entry.root, entry.filter(), entry.hostEnum())
-                }.onFailure { Timber.w(it, "scheme update check: fetch tree failed") }
-                    .getOrNull() ?: return@withContext SchemeUpdateStatus.Unknown
+            val client = SchemeHostClient()
+            // 发布型（含通过 Release 包装的 git 条目）没有可按文件比对的 tree，按最新 release tag 判定。
             val hasUpdate =
-                remote.snapshot.entries.any { (path, entryFile) ->
-                    val old = manifest.files[path]
-                    old == null || old.sha != entryFile.sha || (old.size > 0 && entryFile.size > 0 && old.size != entryFile.size)
-                }
+                if (entry.isRelease || manifest.source.type == "release") {
+                    checkRelease(client, entry, manifest)
+                } else {
+                    checkTree(client, entry, dir)
+                } ?: return@withContext SchemeUpdateStatus.Unknown
             writeCache(pkg.id, Cache(System.currentTimeMillis(), manifest.source.repo, hasUpdate))
             if (hasUpdate) SchemeUpdateStatus.HasUpdate else SchemeUpdateStatus.UpToDate
         }
+
+    /** 远端 tree 与本地实际文件比对；与「检查更新」弹窗完全同一套算法。 */
+    private suspend fun checkTree(
+        client: SchemeHostClient,
+        entry: SchemeCatalogEntry,
+        dir: File,
+    ): Boolean? {
+        val remote =
+            runCatching {
+                client.fetchTree(entry.repo, entry.branch, entry.root, entry.filter(), entry.hostEnum())
+            }.onFailure { Timber.w(it, "scheme update check: fetch tree failed") }
+                .getOrNull() ?: return null
+        val local = if (dir.isDirectory) {
+            runCatching {
+                SchemeSnapshot.fromDirectory(dir, remote.snapshot.shaKind, entry.filter())
+            }.onFailure { Timber.w(it, "scheme update check: snapshot local failed") }
+                .getOrNull()
+        } else {
+            null
+        }
+        val plan = SchemeSyncPlanner.plan(remote.snapshot, local)
+        return plan.added.isNotEmpty() || plan.modified.isNotEmpty()
+    }
+
+    /** 最新 release tag 与清单里记录的 tag 不同即视为有更新；没记录过 tag 时保持「待检查」。 */
+    private suspend fun checkRelease(
+        client: SchemeHostClient,
+        entry: SchemeCatalogEntry,
+        manifest: SchemeManifest,
+    ): Boolean? {
+        val currentTag = manifest.source.tag
+        if (currentTag.isEmpty()) return null
+        val latest =
+            runCatching { client.listReleases(entry.repo, perPage = 1, host = entry.hostEnum()).firstOrNull() }
+                .onFailure { Timber.w(it, "scheme update check: list releases failed") }
+                .getOrNull() ?: return null
+        return latest.tag != currentTag
+    }
 
     private fun writeCache(
         pkgId: String,

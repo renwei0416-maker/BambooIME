@@ -476,8 +476,8 @@ class GlossaryFragment : PaddingPreferenceFragment() {
         }
     }
 
-    /** 用户放 .bge 的公开目录：`Documents/BambooIME[Debug]/glossary/`。 */
-    private fun glossaryFolder(): File = File(DataManager.defaultDataDir, "glossary").also { it.mkdirs() }
+    /** 用户放 .bge 的公开目录：随「数据迁移」变化的 `<数据目录>/glossary/`。 */
+    private fun glossaryFolder(): File = File(DataManager.userDataBaseDir, "glossary").also { it.mkdirs() }
 
     /** 问系统要真文件名——`uri.lastPathSegment` 常常是 `document/primary:Download/x.bge` 这种。 */
     private fun displayNameOf(uri: Uri): String? =

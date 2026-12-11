@@ -26,7 +26,6 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.annotation.DrawableRes
-import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
@@ -79,6 +78,10 @@ class SettingsHubFragment : Fragment() {
 
     /** 已加载到当前输入方案（名称、id），避免每次切 Tab 都查询引擎。 */
     private var schemeTitle: String? = null
+
+    /** 是否已拿到「方案名 + 方案 id」的完整结果；false 时由 [loadScheme] 定时重试。 */
+    private var schemeResolved = false
+    private var schemeRetries = 0
 
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -147,6 +150,12 @@ class SettingsHubFragment : Fragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(KEY_TAB, selected.ordinal)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 迁移后重启时 rime 可能还在重新部署，首次解析会拿到空方案；每次回到设置页都重新识别一次。
+        loadScheme(force = true)
     }
 
     private fun styleWindow() {
@@ -291,7 +300,7 @@ class SettingsHubFragment : Fragment() {
                 background =
                     GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(ContextCompat.getColor(context, R.color.st_success))
+                        setColor(tokens.success)
                     }
             },
             LinearLayout.LayoutParams(dp(8f), dp(8f)).apply { marginEnd = dp(6f) },
@@ -563,7 +572,7 @@ class SettingsHubFragment : Fragment() {
 
     private var updateDotView: View? = null
 
-    /** 「更新」格子：右上角留一个绿点，检测到新版本时显示。 */
+    /** 「更新」格子：左上角留一个绿点，检测到新版本时显示。 */
     private fun updateQuickCell(): View {
         val context = requireContext()
         val cell =
@@ -577,16 +586,16 @@ class SettingsHubFragment : Fragment() {
                 background =
                     GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(ContextCompat.getColor(context, R.color.st_success))
+                        setColor(tokens.success)
                     }
                 visibility = View.GONE
             }
         wrap.addView(
             dot,
             FrameLayout.LayoutParams(dp(7f), dp(7f)).apply {
-                gravity = Gravity.TOP or Gravity.END
+                gravity = Gravity.TOP or Gravity.START
                 topMargin = dp(7f)
-                marginEnd = dp(7f)
+                marginStart = dp(7f)
             },
         )
         updateDotView = dot
@@ -946,21 +955,43 @@ class SettingsHubFragment : Fragment() {
 
     // ---------------------------------------------------------------- data
 
-    private fun loadScheme() {
-        if (schemeTitle != null) return
+    /**
+     * 解析「正在使用」的方案名。
+     *
+     * 迁移后重启的那一刻 rime 还在部署，`availableSchemata()` 为空、`selectedSchemaId()` 也可能是空；
+     * 旧实现只解析一次并永久缓存（`if (schemeTitle != null) return`），空结果会一直留着，只能杀进程重启。
+     * 现在：① 解析不到时先用方案包 id 兜底，不出现空标题；② 没拿到完整结果就每 1.5s 重试（最多 6 次），
+     * 部署完成后自动替换；③ 每次回到设置页（onResume）强制刷新，切换方案后也能立即更新。
+     */
+    private fun loadScheme(force: Boolean = false) {
+        if (!isAdded || view == null) return
+        if (schemeResolved && !force) return
         viewLifecycleOwner.lifecycleScope.launch {
-            val loaded =
+            val result =
                 runCatching {
                     viewModel.rime.runOnReady {
                         val id = selectedSchemaId()
-                        val name = availableSchemata().firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() } ?: id
-                        "$name · $id"
+                        val name = availableSchemata().firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() }
+                        val text =
+                            when {
+                                id.isNotBlank() && name != null -> "$name · $id"
+                                id.isNotBlank() -> id
+                                else -> packageId()
+                            }
+                        text to (id.isNotBlank() && availableSchemata().isNotEmpty())
                     }
                 }.getOrNull()
             if (!isAdded) return@launch
-            schemeTitle = loaded ?: "未配置输入方案"
-            schemeTitleView?.text = schemeTitle
+            val text = result?.first?.takeIf { it.isNotBlank() } ?: packageId()
+            val fully = result?.second == true
+            schemeTitle = text
+            schemeResolved = fully
+            schemeTitleView?.text = text
             schemeMetaView?.text = folderLine()
+            if (!fully && schemeRetries < SCHEME_MAX_RETRIES) {
+                schemeRetries++
+                view?.postDelayed({ loadScheme(force = true) }, SCHEME_RETRY_DELAY_MS)
+            }
         }
     }
 
@@ -1111,6 +1142,7 @@ class SettingsHubFragment : Fragment() {
                 "同步与更新",
                 listOf(
                     HubEntry("配置与同步", "导出、导入与 WebDAV", R.drawable.ic_baseline_share_24, NavigationRoute.Profile),
+                    HubEntry("数据迁移", "内部存储与外部目录整体搬移", R.drawable.ic_baseline_folder_sync_24, NavigationRoute.DataMigration),
                     HubEntry("更新", "检查新版本", R.drawable.ic_baseline_refresh_reversed_24, NavigationRoute.Update),
                     HubEntry("自定义更新", "自定义更新任务", R.drawable.ic_baseline_sync_24, NavigationRoute.CustomTaskSettings),
                     HubEntry(
@@ -1136,6 +1168,10 @@ class SettingsHubFragment : Fragment() {
 
     companion object {
         private const val KEY_TAB = "hub_tab"
+
+        /** 方案名解析不到时的重试间隔与上限（迁移后 rime 重新部署需要几秒）。 */
+        private const val SCHEME_RETRY_DELAY_MS = 1500L
+        private const val SCHEME_MAX_RETRIES = 6
 
         private const val KEYBOARD_HEADER = "布局、按键、手势与声音"
         private const val APPEARANCE_HEADER = "主题、配色与设置页外观"

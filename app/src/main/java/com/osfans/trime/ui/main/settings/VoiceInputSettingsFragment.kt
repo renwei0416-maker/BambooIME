@@ -98,6 +98,9 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
         if (key == AppPrefs.VoiceInput.DOUBAO_VOICE_ENABLED) {
             onDoubaoEnabledChanged()
         }
+        if (key == AppPrefs.VoiceInput.DOUBAO_BACKEND) {
+            applyEngineVisibility()
+        }
     }
 
     /**
@@ -167,6 +170,30 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
                 title = getString(R.string.voice_model_delete_action)
                 setOnPreferenceClickListener {
                     maybeConfirmThenDelete()
+                    true
+                }
+            }.also { screen.addPreference(it) }
+
+        // 豆包免 Key 模式：一段说明 + 一个「重置设备身份」按钮，只在选中免 Key 时显示。
+        val doubaoFreeNote =
+            Preference(requireContext()).apply {
+                key = "doubao_free_note"
+                isIconSpaceReserved = false
+                isSelectable = false
+                title = getString(R.string.doubao_backend_free)
+                summary = getString(R.string.doubao_free_summary)
+            }.also { screen.addPreference(it) }
+
+        val doubaoFreeReset =
+            Preference(requireContext()).apply {
+                key = "doubao_free_reset"
+                isIconSpaceReserved = false
+                title = getString(R.string.doubao_free_reset)
+                summary = getString(R.string.doubao_free_reset_summary)
+                setOnPreferenceClickListener {
+                    voiceInputPrefs.doubaoFreeDeviceId.setValue("")
+                    voiceInputPrefs.doubaoFreeDeviceProfile.setValue("")
+                    requireContext().toast(R.string.doubao_free_reset_done)
                     true
                 }
             }.also { screen.addPreference(it) }
@@ -245,8 +272,11 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
                     keys = listOf(
                         AppPrefs.VoiceInput.ASRKB_AIDL_VOICE_INPUT,
                         AppPrefs.VoiceInput.DOUBAO_VOICE_ENABLED,
+                        AppPrefs.VoiceInput.DOUBAO_BACKEND,
                         AppPrefs.VoiceInput.DOUBAO_API_KEY,
                         AppPrefs.VoiceInput.DOUBAO_RESOURCE_ID,
+                        "doubao_free_note",
+                        "doubao_free_reset",
                         AppPrefs.VoiceInput.VOICE_ANIMATION_STYLE,
                         AppPrefs.VoiceInput.VOICE_ENGINE,
                         AppPrefs.VoiceInput.PREFERRED_VOICE_INPUT,
@@ -750,9 +780,14 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
 
         val visibility = linkedMapOf<String, Boolean>()
 
-        // 豆包通道自己的两项
-        visibility[AppPrefs.VoiceInput.DOUBAO_API_KEY] = doubao
-        visibility[AppPrefs.VoiceInput.DOUBAO_RESOURCE_ID] = doubao
+        // 豆包通道自己的项：接入方式二选一；官方接口才显示 Key/档位，
+        // 免 Key 模式显示风险说明与「重置设备身份」。
+        val freeBackend = voiceInputPrefs.doubaoBackend.getValue() == AppPrefs.VoiceInput.DoubaoBackend.FREE
+        visibility[AppPrefs.VoiceInput.DOUBAO_BACKEND] = doubao
+        visibility[AppPrefs.VoiceInput.DOUBAO_API_KEY] = doubao && !freeBackend
+        visibility[AppPrefs.VoiceInput.DOUBAO_RESOURCE_ID] = doubao && !freeBackend
+        visibility["doubao_free_note"] = doubao && freeBackend
+        visibility["doubao_free_reset"] = doubao && freeBackend
 
         // 与豆包互斥的通用项：豆包开着时收起，关掉立刻恢复
         listOf(

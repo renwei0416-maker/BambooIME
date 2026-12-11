@@ -51,6 +51,38 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
     /** 点选某个键后回调（供「按键」页签编辑）。 */
     var onKeyTapped: ((KeyPath) -> Unit)? = null
 
+    /** 布局编辑模式：点键不跳「按键」页，而是留在布局页选中它。 */
+    var layoutMode: Boolean = false
+    var onLayoutKeyTapped: ((KeyPath) -> Unit)? = null
+
+    /** 最近一次绘制时每个键在**本 View 坐标系**里的矩形（与 [keyPaths] 一一对应）。 */
+    var lastKeyRects: List<RectF> = emptyList()
+        private set
+
+    /** 最近一次绘制时每一行的纵向范围（按 Keyboard 的 row 分组，含该行键的高亮区）。 */
+    var lastRowBands: List<RectF> = emptyList()
+        private set
+
+    /** 与 [lastRowBands] 一一对应的真实行号（空行不进列表，所以不能直接用下标）。 */
+    var lastRowIndices: List<Int> = emptyList()
+
+    /** 空白键（spacer，引擎不绘制但占剩余宽度）的可点选矩形：画布点选/批量调整用。 */
+    var lastSpacerRects: List<Pair<KeyPath, RectF>> = emptyList()
+
+    /** 每行高度权重（来自键盘 JSON 的 rows[i].height）；空行也要画行带，供「＋」使用。 */
+    private var rowHeights: List<Float> = emptyList()
+
+    /** 空白键所在 (行, 列)，绘制时按「整行剩余宽度」补矩形。 */
+    private var spacerCells: List<Pair<Int, Int>> = emptyList()
+        private set
+
+    /** 每次重绘完通知外层（布局画布的「＋」要跟着重画）。 */
+    var onGeometryChanged: (() -> Unit)? = null
+
+    /** 与 [lastKeyRects] 一一对应的键路径。 */
+    val displayedKeyPaths: List<KeyPath>
+        get() = keyPaths
+
     /** 当前选中的键（高亮一圈）。 */
     var selectedKey: KeyPath? = null
         set(value) {
@@ -63,6 +95,33 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
     private var style: GeneralStyle = ThemeManager.activeTheme.generalStyle
     private var schemeId: String = ThemeManager.activeTheme.colorSchemes.firstOrNull()?.id ?: "default"
     private var keyboardName: String = "default"
+
+    /** 原布局选键模式：只读渲染指定 TextKeyboard，不叠加草稿 patch。 */
+    private var pickerKeyboard: TextKeyboard? = null
+
+    /** true = 只画键盘本体（不画候选栏/编码行），用于「从原布局添加」。 */
+    var pickerMode: Boolean = false
+        set(value) {
+            field = value
+            invalidateKeyboard()
+            rebuild()
+        }
+
+    /** 选键顺序 → 键右上角序号。 */
+    var pickerBadges: Map<KeyPath, Int> = emptyMap()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    fun setPickerKeyboard(name: String, tk: TextKeyboard) {
+        keyboardName = name
+        pickerKeyboard = tk
+        keyboard = null
+        lastReferenceWidth = 0
+        pickerMode = true
+        rebuild()
+    }
 
     private var keyboard: Keyboard? = null
     /** 与 keyboard.keys 一一对应的 (行, 列) 定位。 */
@@ -171,14 +230,15 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
 
     private fun rebuild() {
         val theme = draftTheme()
-        val raw = rawKeyboard()
+        val pick = pickerKeyboard
+        val raw = pick ?: rawKeyboard()
         if (raw == null) {
             android.util.Log.w("ThemePreview", "rebuild: no keyboard '$keyboardName'")
             keyboard = null
             invalidate()
             return
         }
-        val selfConfig = draft?.patchedKeyboard(raw)
+        val selfConfig = pick ?: draft?.patchedKeyboard(raw)
         if (selfConfig == null) {
             android.util.Log.w("ThemePreview", "rebuild: patchedKeyboard null '$keyboardName'")
             keyboard = null
@@ -195,6 +255,13 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
         kb.recalculateLayout(refW)
         keyboard = kb
         keyPaths = buildKeyPaths(selfConfig)
+        rowHeights = selfConfig.rows.map { it.height }
+        spacerCells = buildList {
+            selfConfig.rows.forEachIndexed { r, row ->
+                row.keys.forEachIndexed { c, key -> if (key.spacer) add(r to c) }
+            }
+        }
+        lastSpacerRects = emptyList()
         invalidate()
     }
 
@@ -270,7 +337,11 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
                     val path = keyPaths.getOrNull(upIndex)
                     if (path != null) {
                         selectedKey = path
-                        onKeyTapped?.invoke(path)
+                        if (layoutMode) {
+                            onLayoutKeyTapped?.invoke(path)
+                        } else {
+                            onKeyTapped?.invoke(path)
+                        }
                     }
                 }
                 invalidate()
@@ -498,8 +569,19 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
         val plateColor = PLATE_COLOR
         canvas.drawColor(plateColor)
 
-        if (kb.keys.isEmpty() || kb.height <= 0) {
+        if (rowHeights.isEmpty()) {
+            lastKeyRects = emptyList()
+            lastRowBands = emptyList()
+            lastRowIndices = emptyList()
+            lastSpacerRects = emptyList()
             canvas.drawText("没有可预览的键盘（$keyboardName）", w / 2f, h / 2f, hintPaint)
+            onGeometryChanged?.invoke()
+            return
+        }
+        // 没有任何键时引擎算不出键盘高度，用行数给一个可点选的示意高度。
+        if (kb.keys.isEmpty() && kb.height <= 0) {
+            drawEmptyRowsOnly(canvas, kb, rowHeights)
+            onGeometryChanged?.invoke()
             return
         }
 
@@ -514,8 +596,9 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
         val boxAvailH = (h - outerPad * 2f).coerceAtLeast(1f)
 
         // 预览画布 = 候选栏 + 编码行 + 键盘 + 键盘下留白，四段高度全部来自 Theme
-        val candH = candidateBarHeight()
-        val preeditH = preeditHeight()
+        // 原布局选键只画键盘本体，给键位更多高度
+        val candH = if (pickerMode) 0f else candidateBarHeight()
+        val preeditH = if (pickerMode) 0f else preeditHeight()
         val bottomPad = dp(style.keyboardPaddingBottom.toFloat())
         // 键区上沿 = 编码行 + 候选行 + 顶部留白（顶部留白靠整体下移，不缩行高）
         contentTop = candH + preeditH + topPad
@@ -579,8 +662,10 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
         canvas.translate(sidePad, 0f)
 
         // 与真机同序：编码行在上、候选行在下（PreeditUi 在候选栏之上）
-        drawPreeditRow(canvas, kbWidth, 0f, preeditH)
-        drawCandidateBar(canvas, kbWidth, preeditH, candH)
+        if (!pickerMode) {
+            drawPreeditRow(canvas, kbWidth, 0f, preeditH)
+            drawCandidateBar(canvas, kbWidth, preeditH, candH)
+        }
 
         canvas.save()
         canvas.translate(0f, contentTop)
@@ -683,6 +768,32 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
             }
         }
 
+        // 原布局选键：在键右上角画选择顺序
+        if (pickerBadges.isNotEmpty()) {
+            val badgeR = dp(8f)
+            val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3B82F6.toInt() }
+            val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFFFFFFF.toInt()
+                textSize = sp(9f)
+                textAlign = Paint.Align.CENTER
+                this.typeface = Typeface.DEFAULT_BOLD
+            }
+            pickerBadges.forEach { (path, order) ->
+                val index = keyPaths.indexOfFirst { it == path }
+                if (index < 0) return@forEach
+                val key = kb.keys.getOrNull(index) ?: return@forEach
+                val cx = key.x + key.width - badgeR
+                val cy = key.y + badgeR
+                canvas.drawCircle(cx, cy, badgeR, badgeBg)
+                canvas.drawText(
+                    order.toString(),
+                    cx,
+                    cy - (badgeText.ascent() + badgeText.descent()) / 2f,
+                    badgeText,
+                )
+            }
+        }
+
         // 长按气泡：参数与真机 PopupEntryUi / PopupDelegate 一一对应
         popupIndex?.let { index ->
             val key = kb.keys.getOrNull(index)
@@ -697,6 +808,109 @@ class ThemePreviewView(context: Context, attrs: AttributeSet? = null) : View(con
 
         canvas.restore() // contentTop 平移
         canvas.restore() // 整体缩放
+
+        updateGeometry(kb, scale, drawTx, drawTy, contentTop, sidePad)
+    }
+
+    /** 把每个键的绘制矩形换算回 View 坐标，供布局画布做点选/「＋」命中。 */
+    private fun updateGeometry(
+        kb: Keyboard,
+        scale: Float,
+        drawTx: Float,
+        drawTy: Float,
+        contentTop: Float,
+        sidePad: Float,
+    ) {
+        val rects = ArrayList<RectF>(kb.keys.size)
+        val bands = LinkedHashMap<Int, RectF>()
+        kb.keys.forEach { key ->
+            val (sLeft, sTop, sRight, sBottom) = shadowExtents(key, kb)
+            val x0 = drawTx + (sidePad + key.x - key.extraWidthLeft - sLeft) * scale
+            val y0 = drawTy + (contentTop + key.y - sTop) * scale
+            val w = (key.width + key.extraWidthLeft + key.extraWidthRight + sLeft + sRight) * scale
+            val h = (key.height + sTop + sBottom) * scale
+            val rect = RectF(x0, y0, x0 + w, y0 + h)
+            rects.add(rect)
+            val band = bands[key.row]
+            if (band == null) {
+                bands[key.row] = RectF(rect)
+            } else {
+                band.left = minOf(band.left, rect.left)
+                band.top = minOf(band.top, rect.top)
+                band.right = maxOf(band.right, rect.right)
+                band.bottom = maxOf(band.bottom, rect.bottom)
+            }
+        }
+        lastKeyRects = rects
+        // 空行没有可绘制的键，也要给画布一个行带（否则行尾「＋」和插入落点都不存在）。
+        val fractions = rowFractions()
+        val kbCanvasHeight =
+            if (kb.height > 0) kb.height.toFloat() else rowHeights.size * 48f * density
+        var acc = 0f
+        rowHeights.indices.forEach { row ->
+            val y0 = acc
+            acc += fractions.getOrElse(row) { 0f }
+            if (bands.containsKey(row)) return@forEach
+            val band = RectF(
+                drawTx + sidePad * scale,
+                drawTy + (contentTop + y0 * kbCanvasHeight) * scale,
+                drawTx + (sidePad + kb.minWidth) * scale,
+                drawTy + (contentTop + acc * kbCanvasHeight) * scale,
+            )
+            bands[row] = band
+        }
+        lastRowBands = bands.toSortedMap().values.toList()
+        lastRowIndices = bands.toSortedMap().keys.toList()
+        lastSpacerRects = spacerCells.mapNotNull { (row, column) ->
+            val band = bands[row] ?: return@mapNotNull null
+            val keys = boundsInRow(rects, kb, row)
+            val left = keys.maxOfOrNull { it.right } ?: band.left
+            (KeyPath(keyboardName, row, column) as KeyPath) to RectF(left, band.top, band.right, band.bottom)
+        }
+        onGeometryChanged?.invoke()
+    }
+
+    /** 该行（绘制矩形，与 kb.keys 同序）的矩形：用于找 spacer 的起点。 */
+    private fun boundsInRow(rects: List<RectF>, kb: Keyboard, row: Int): List<RectF> =
+        rects.filterIndexed { index, _ -> kb.keys.getOrNull(index)?.row == row }
+
+    /** 每行占总高度的比例：固定行直接用，自动行均分剩余。 */
+    private fun rowFractions(): List<Float> {
+        if (rowHeights.isEmpty()) return emptyList()
+        val sum = rowHeights.sumOf { it.coerceAtLeast(0f).toDouble() }.toFloat()
+        val autoCount = rowHeights.count { it <= 0f }
+        if (autoCount == 0) {
+            return if (sum <= 0f) rowHeights.map { 1f / rowHeights.size } else rowHeights.map { it / sum }
+        }
+        val rest = (1f - sum).coerceAtLeast(0f)
+        return rowHeights.map { if (it > 0f) it else rest / autoCount }
+    }
+
+    /** 一行键都没有的清空布局：只画键盘框和可点选的行带。 */
+    private fun drawEmptyRowsOnly(canvas: Canvas, kb: Keyboard, heights: List<Float>) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val outerPad = dp(OUTER_PAD_DP)
+        val sidePad = dp(style.keyboardPadding.toFloat())
+        val box = RectF(outerPad, outerPad, w - outerPad, h - outerPad)
+        boxBgPaint.color = colorOr("keyboard_back_color", 0xFF1F2023.toInt())
+        canvas.drawRoundRect(box, dp(6f), dp(6f), boxBgPaint)
+        boxBorderPaint.color = boxBorderColor(PLATE_COLOR)
+        canvas.drawRoundRect(box, dp(6f), dp(6f), boxBorderPaint)
+        val fractions = rowFractions()
+        val top = box.top + dp(8f)
+        val avail = (box.height() - dp(16f)).coerceAtLeast(1f)
+        val bands = ArrayList<RectF>(heights.size)
+        var acc = 0f
+        heights.indices.forEach { row ->
+            val y0 = top + avail * acc
+            acc += fractions.getOrElse(row) { 0f }
+            bands.add(RectF(box.left + sidePad, y0, box.right - sidePad, top + avail * acc))
+        }
+        lastKeyRects = emptyList()
+        lastRowBands = bands
+        lastRowIndices = heights.indices.toList()
+        lastSpacerRects = emptyList()
     }
 
     /**

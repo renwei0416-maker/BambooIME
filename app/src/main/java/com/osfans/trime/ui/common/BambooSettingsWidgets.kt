@@ -28,6 +28,14 @@ import com.osfans.trime.ui.main.settings.EditTextIntPreference
  * 放在 ui.common 里，任何设置页都能直接用，不必继承苍竹那两个页的基类。
  */
 
+/** 普通可点击行；禁用时整行降透明度，避免「看起来能点、点了没反应」。 */
+class EnabledDimPreference(context: Context) : Preference(context) {
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        holder.itemView.alpha = if (isEnabled) 1f else 0.4f
+    }
+}
+
 /** 分类头：标题 + 灰色说明，样式见 `preference_bamboo_category.xml`。 */
 class BambooCategoryPreference(context: Context) : PreferenceCategory(context) {
     private var subtitleText: CharSequence? = null

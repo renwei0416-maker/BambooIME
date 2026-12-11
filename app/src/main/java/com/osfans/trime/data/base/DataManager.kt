@@ -55,6 +55,38 @@ object DataManager {
 
     val defaultDataDir = File(Environment.getExternalStorageDirectory(), "Documents/BambooIME${if (BuildConfig.DEBUG) "Debug" else ""}")
 
+    /** App 私有存储里的数据目录（内部模式）；debug 与正式包各用一份。 */
+    val internalDataDir = File(appContext.filesDir, "BambooIME${if (BuildConfig.DEBUG) "Debug" else ""}")
+
+    /** 当前数据目录是否在 App 私有存储（内部模式）。
+     *
+     * 注意 `/data/data/…` 与 `/data/user/0/…` 是同一目录的两种写法（软链接），
+     * 必须按 canonical 路径比较，否则迁移后会被误判成外部模式。
+     */
+    val isInternalMode: Boolean
+        get() {
+            val path = canonicalPath(userDataBaseDir)
+            val root = canonicalPath(internalDataDir)
+            return path == root || path.startsWith(root + File.separator)
+        }
+
+    /** 外部模式下记住的路径（未自定义过即默认 Documents/BambooIME）。
+     *
+     * 旧版本可能把内部路径误写进这个 pref，此时回落到默认外部目录，避免「外部位置」
+     * 显示成内部目录。
+     */
+    val externalTargetDir: File
+        get() {
+            val raw = prefs.profile.userDataExternalDir.getValue().takeIf { it.isNotBlank() }
+            val candidate = raw?.let(::File) ?: return defaultDataDir
+            val internal = canonicalPath(internalDataDir)
+            val path = canonicalPath(candidate)
+            return if (path == internal || path.startsWith(internal + File.separator)) defaultDataDir else candidate
+        }
+
+    private fun canonicalPath(file: File): String =
+        runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+
     internal val externalFilesDir: File
         get() = appContext.getExternalFilesDir(null)!!
 
@@ -68,7 +100,9 @@ object DataManager {
     val voiceDataDir = File(externalFilesDir, "voice").also { it.mkdirs() }
 
     val userDataBaseDir
-        get() = File(prefs.profile.userDataDir.getValue()).also { it.mkdirs() }
+        get() =
+            (prefs.profile.userDataDir.getValue().takeIf { it.isNotBlank() }?.let(::File) ?: defaultDataDir)
+                .also { it.mkdirs() }
 
     val userDataDir: File
         get() {

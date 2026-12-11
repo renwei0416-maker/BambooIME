@@ -399,6 +399,14 @@
     <string name="doubao_api_key_missing">请先填 API Key</string>
     <string name="doubao_error_fmt">豆包识别失败：%1$s</string>
     <string name="doubao_connect_failed">连不上豆包语音服务</string>
+    <string name="doubao_backend">访问方式</string>
+    <string name="doubao_backend_official">官方接口 · 填 API Key</string>
+    <string name="doubao_backend_free">免 Key 模式 · 实验性</string>
+    <string name="doubao_free_summary">无需 API Key：向豆包注册一个随机设备身份，走它内置的语音通道。音频会发往豆包服务器；非官方接口，仅供试验，可能随时失效。</string>
+    <string name="doubao_free_reset">重置设备身份</string>
+    <string name="doubao_free_reset_summary">识别一直失败时点这里：清掉本机缓存的豆包身份，下次说话会重新注册。</string>
+    <string name="doubao_free_reset_done">已清除豆包设备身份</string>
+    <string name="doubao_free_register_failed">注册豆包设备身份失败</string>
     <string name="builtin_voice_input">内置语音输入</string>
     <string name="preferred_voice_input">首选语音输入法</string>
     <string name="no_voice_input_installed">未安装语音输入</string>

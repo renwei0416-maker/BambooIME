@@ -6,12 +6,10 @@
 package com.osfans.trime.ui.main.settings
 
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.widget.Toolbar
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
@@ -32,7 +30,6 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.Spinner
 import android.widget.TextView
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -74,11 +71,12 @@ import com.osfans.trime.data.scheme.ShaKind
 import com.osfans.trime.data.scheme.net.SchemeHostClient
 import com.osfans.trime.receiver.RimeIntentReceiver
 import com.osfans.trime.ui.main.NavigationRoute
-import com.osfans.trime.ui.common.SettingsPaletteResolver
-import com.osfans.trime.ui.common.SettingsStyler
 import com.osfans.trime.ui.common.buildDialog
+import com.osfans.trime.ui.common.SettingsTokens
+import com.osfans.trime.ui.common.SettingsTokensResolver
 import com.osfans.trime.util.navigateWithAnim
 import com.osfans.trime.util.toast
+import com.osfans.trime.util.buildAppDataFolderIntent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -119,6 +117,17 @@ class SchemeToolFragment : Fragment() {
     private lateinit var schemeModeFresh: RadioButton
     private lateinit var schemeModeRelease: RadioButton
     private lateinit var schemeModeIncremental: RadioButton
+    private lateinit var localTargetPath: TextView
+    private lateinit var localDirBtn: Button
+    private lateinit var localZipBtn: Button
+    private lateinit var localTargetPickBtn: Button
+    private lateinit var localStartBtn: Button
+    private lateinit var localHint: TextView
+
+    /** 本地更新：目标=方案目录（默认当前方案目录）；来源=本地目录或 zip 包。 */
+    private var localTargetDir: File? = null
+    private var localSourceDir: File? = null
+    private var localZipUri: Uri? = null
     private lateinit var schemeTarget: TextView
     private lateinit var schemePickBtn: Button
     private lateinit var schemeNewBtn: Button
@@ -143,6 +152,26 @@ class SchemeToolFragment : Fragment() {
     private lateinit var busyText: TextView
     private lateinit var busyCancel: Button
     private lateinit var footer: TextView
+
+    /** 整页配色（随「跟随键盘主题配色」/系统深浅在 onViewCreated、onResume 重算）。 */
+    private lateinit var tokens: SettingsTokens
+    private lateinit var style: SchemeToolStyle
+
+    /** 状态徽标的内容与语义色；换 token 后按 state 重绘。 */
+    private val badgeState = mutableListOf<Pair<String, BadgeTone>>()
+    private var badgeTap: (() -> Unit)? = null
+
+    private enum class BadgeTone { SUB, DANGER, SUCCESS, WARN }
+
+    /** 本地 zip：先选文件，再走与 Release 包相同的差异挑取与写入。 */
+    private val pickLocalZipLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                localZipUri = uri
+                localSourceDir = null
+                updateLocalTargetText()
+            }
+        }
 
     private val client = SchemeHostClient()
     private var entries: List<SchemeCatalogEntry> = emptyList()
@@ -172,6 +201,7 @@ class SchemeToolFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         bindViews(view)
+        applyTheme()
         buildToolList()
         schemeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -189,6 +219,12 @@ class SchemeToolFragment : Fragment() {
             }
         }
         schemeStartBtn.setOnClickListener { startSelected() }
+        localTargetDir = defaultLocalTarget()
+        updateLocalTargetText()
+        localTargetPickBtn.setOnClickListener { pickLocalTargetDir() }
+        localDirBtn.setOnClickListener { pickLocalDir() }
+        localZipBtn.setOnClickListener { launchLocalZipPick() }
+        localStartBtn.setOnClickListener { startLocalUpdate() }
         probeBtn.setOnClickListener { probeCustomRepo() }
         customPickBtn.setOnClickListener { pickDirForCustom() }
         customNewBtn.setOnClickListener {
@@ -207,50 +243,35 @@ class SchemeToolFragment : Fragment() {
 
     override fun onStart() {
         super.onStart()
-        applyDarkChrome()
-    }
-
-    override fun onStop() {
-        restoreHostChrome()
-        super.onStop()
-    }
-
-    /**
-     * 本页是固定深色：进入时把宿主工具栏、窗口与状态栏一起压成 st_bg。
-     * AppBarLayout 用 padding 让出状态栏位置，露出来的是窗口背景，两处都得刷，
-     * 否则头和尾还是设置页原本的浅色，和页面割裂。
-     */
-    @Suppress("DEPRECATION")
-    private fun applyDarkChrome() {
-        val activity = activity ?: return
-        val bg = activity.getColor(R.color.st_bg)
-        val text = activity.getColor(R.color.st_text)
-        val sub = activity.getColor(R.color.st_sub)
-        activity.findViewById<Toolbar>(R.id.toolbar)?.apply {
-            background = ColorDrawable(bg)
-            setTitleTextColor(text)
-            setSubtitleTextColor(sub)
-            val tint = ColorStateList.valueOf(text)
-            navigationIcon = navigationIcon?.apply { setTintList(tint) }
-            overflowIcon = overflowIcon?.apply { setTintList(tint) }
+        if (localTargetDir == null) {
+            localTargetDir = defaultLocalTarget()
         }
-        val window = activity.window
-        window.setBackgroundDrawable(ColorDrawable(bg))
-        window.decorView.setBackgroundColor(bg)
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
+        updateLocalTargetText()
     }
 
-    /** 离开页面时交还给设置页自己的配色，避免其它页面还顶着深色工具栏。 */
-    private fun restoreHostChrome() {
-        val activity = activity ?: return
-        val palette = runCatching { SettingsPaletteResolver.resolve(activity) }.getOrNull() ?: return
-        SettingsStyler.applyWindow(activity, palette)
-        SettingsStyler.applyToolbar(activity.findViewById(R.id.toolbar), palette)
+    override fun onResume() {
+        super.onResume()
+        // 从别的页面回来、或系统深浅/「跟随键盘主题配色」变了，重算一次整页配色。
+        if (isAdded && view != null) applyTheme()
+    }
+
+    /** 按 SettingsTokensResolver 给整页上色：开跟随＝键盘主题色，关跟随＝设置页深浅色。 */
+    private fun applyTheme() {
+        val root = view ?: return
+        val context = context ?: return
+        tokens = SettingsTokensResolver.resolve(context)
+        style = SchemeToolStyle(context, tokens)
+        style.applyTo(root)
+        rebuildSchemeActionsIfReady()
+        renderBadges()
+        if (::localStartBtn.isInitialized) style.syncEnabledAlpha(localStartBtn)
+    }
+
+    /** 换色后快捷按钮条需要按新 tokens 重画（按钮是代码建的，不在布局 tag 里）。 */
+    private fun rebuildSchemeActionsIfReady() {
+        if (!::schemeActions.isInitialized) return
+        val entry = selectedEntry ?: return
+        rebuildSchemeActions(entry)
     }
 
     private fun bindViews(root: View) {
@@ -269,6 +290,12 @@ class SchemeToolFragment : Fragment() {
         schemeNewBtn = root.findViewById(R.id.schemeNewBtn)
         schemeStartBtn = root.findViewById(R.id.schemeStartBtn)
         schemeActions = root.findViewById(R.id.schemeActions)
+        localTargetPath = root.findViewById(R.id.localTargetPath)
+        localTargetPickBtn = root.findViewById(R.id.localTargetPickBtn)
+        localDirBtn = root.findViewById(R.id.localDirBtn)
+        localZipBtn = root.findViewById(R.id.localZipBtn)
+        localStartBtn = root.findViewById(R.id.localStartBtn)
+        localHint = root.findViewById(R.id.localHint)
         customSaved = root.findViewById(R.id.customSaved)
         repoInput = root.findViewById(R.id.repoInput)
         probeBtn = root.findViewById(R.id.probeBtn)
@@ -305,17 +332,31 @@ class SchemeToolFragment : Fragment() {
     private fun renderSchemePanel() {
         shownEntries = entries + customSources.map { it.toCatalogEntry() }
         val names = shownEntries.map { schemeLabel(it) }
-        val adapter = ArrayAdapter(requireContext(), R.layout.item_scheme_spinner, names)
+        val adapter =
+            object : ArrayAdapter<String>(requireContext(), R.layout.item_scheme_spinner, names) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    super.getView(position, convertView, parent).apply {
+                        (this as TextView).setTextColor(tokens.textPrimary)
+                    }
+
+                override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    super.getDropDownView(position, convertView, parent).apply {
+                        (this as TextView).setTextColor(tokens.textPrimary)
+                    }
+            }
         adapter.setDropDownViewResource(R.layout.item_scheme_spinner_dropdown)
         schemeSpinner.adapter = adapter
+        schemeSpinner.setPopupBackgroundDrawable(style.card())
         if (shownEntries.isEmpty()) {
             schemeMeta.text = "内置清单为空，试试「工具」里的「刷新内置方案清单」。"
             schemeBadge.text = ""
             schemeActions.removeAllViews()
             schemeStartBtn.isEnabled = false
+            style.syncEnabledAlpha(schemeStartBtn)
             return
         }
         schemeStartBtn.isEnabled = true
+        style.syncEnabledAlpha(schemeStartBtn)
         val keepId = selectedEntry?.id ?: SchemaPackageManager.activePackageId
         val index = shownEntries.indexOfFirst { it.id == keepId }.coerceAtLeast(0)
         schemeSpinner.setSelection(index, false)
@@ -454,7 +495,8 @@ class SchemeToolFragment : Fragment() {
             val row = TextView(requireContext()).apply {
                 text = "▸ ${source.name} · ${source.host}/${source.repo}@${source.branch}"
                 textSize = 12f
-                setTextColor(requireContext().getColor(R.color.st_text))
+                tag = SchemeToolStyle.TAG_TEXT
+                setTextColor(tokens.textPrimary)
                 setPadding(0, dp(6), 0, dp(6))
                 setOnClickListener {
                     repoInput.setText("https://${source.host}/${source.repo}")
@@ -471,7 +513,8 @@ class SchemeToolFragment : Fragment() {
     private fun hintRow(text: String): TextView = TextView(requireContext()).apply {
         this.text = text
         textSize = 12f
-        setTextColor(requireContext().getColor(R.color.st_sub))
+        tag = SchemeToolStyle.TAG_SUB
+        setTextColor(tokens.textSecondary)
         setPadding(0, dp(6), 0, dp(6))
     }
 
@@ -501,8 +544,7 @@ class SchemeToolFragment : Fragment() {
         Button(requireContext(), null, android.R.attr.buttonBarButtonStyle).apply {
             this.text = text
             textSize = 12f
-            setTextColor(requireContext().getColor(R.color.st_text))
-            setBackgroundResource(R.drawable.bg_st_btn_secondary)
+            tag = SchemeToolStyle.TAG_SECONDARY
             backgroundTintList = null
             isAllCaps = false
             minWidth = 0
@@ -515,6 +557,7 @@ class SchemeToolFragment : Fragment() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { rightMargin = dp(6) }
             setOnClickListener { onClick() }
+            style.applyTags(this)
         }
 
     private fun pickDirForCustom() {
@@ -945,6 +988,20 @@ class SchemeToolFragment : Fragment() {
         mapping: Map<String, String>,
         placement: Placement,
     ) {
+        startZipStaged(entry, target, zipFile, stagedDir, mapping, placement, release.tag, asset.name)
+    }
+
+    /** 本地 zip 与 Release zip 共用的解压 / 校验 / 落盘流程；[tag] 为空表示本地来源。 */
+    private fun startZipStaged(
+        entry: SchemeCatalogEntry,
+        target: File,
+        zipFile: File,
+        stagedDir: File,
+        mapping: Map<String, String>,
+        placement: Placement,
+        tag: String,
+        asset: String,
+    ) {
         launchTask("解压 ${mapping.size} 个文件") {
             val job = currentCoroutineContext()[Job]
             // 解压/哈希是阻塞循环，用 Job 状态做取消检查，点取消后能在下一段 64KB 就停下。
@@ -977,7 +1034,7 @@ class SchemeToolFragment : Fragment() {
                 if (snapshot.entries.isEmpty()) throw IllegalStateException("没有解压出任何文件")
                 val files = snapshot.entries.values.sortedBy { it.path }
                 Timber.d(
-                    "Release 挑取完成：%d 个文件，放置方式 %s，暂存 %s",
+                    "zip 挑取完成：%d 个文件，放置方式 %s，暂存 %s",
                     files.size,
                     placement.displayName,
                     stagedDir.absolutePath,
@@ -989,7 +1046,7 @@ class SchemeToolFragment : Fragment() {
                 host.post {
                     confirmTargetIfNeeded(entry, target) { disposition ->
                         applyStaged(
-                            entry, target, stagedDir, snapshot, files, release.tag, asset.name,
+                            entry, target, stagedDir, snapshot, files, tag, asset,
                             SyncMode.OVERWRITE, disposition, added = files.size, cacheFiles = cacheFiles,
                         )
                     }
@@ -1141,28 +1198,29 @@ class SchemeToolFragment : Fragment() {
             "直接覆盖（不备份）",
             "清空后覆盖（删现有文件，保留旧的 .backup-*）",
         )
-        dialogBuilder()
-            .setTitle("目标目录非空")
-            .setMessage(target.absolutePath)
-            .setItems(items) { _, which ->
-                val disposition = when (which) {
-                    0 -> SchemeSyncApplier.Disposition.BACKUP
-                    1 -> SchemeSyncApplier.Disposition.DIRECT
-                    else -> SchemeSyncApplier.Disposition.CLEAR
+        Timber.d("目标目录非空：%s（%s）", target.absolutePath, items.size)
+        val dialog =
+            dialogBuilder()
+                .setTitle("目标目录非空")
+                .setMessage(target.absolutePath)
+                .setPositiveButton(items[0]) { _, _ ->
+                    Timber.d("处置方式：BACKUP")
+                    onReady(SchemeSyncApplier.Disposition.BACKUP)
                 }
-                if (disposition == SchemeSyncApplier.Disposition.CLEAR) {
-                    dialogBuilder()
-                        .setTitle("确认清空？")
-                        .setMessage("会删除 ${target.name} 下的现有文件（保留 .backup-* 备份），然后写入上游版本。")
-                        .setPositiveButton("清空并写入") { _, _ -> onReady(disposition) }
-                        .setNegativeButton("取消", null)
-                        .show()
-                } else {
-                    onReady(disposition)
+                .setNeutralButton(items[1]) { _, _ ->
+                    Timber.d("处置方式：DIRECT")
+                    onReady(SchemeSyncApplier.Disposition.DIRECT)
                 }
+                .setNegativeButton("取消", null)
+                .show()
+        dialog.setOnShowListener {
+            // 「清空后覆盖」用长按「直接覆盖」触发，避免第三条按钮挤掉取消。
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnLongClickListener {
+                Timber.d("处置方式：CLEAR")
+                onReady(SchemeSyncApplier.Disposition.CLEAR)
+                true
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
     }
 
     // ───────────────────────────── 收尾：清单 / 历史 / 自检 ─────────────────────────────
@@ -1205,6 +1263,7 @@ class SchemeToolFragment : Fragment() {
         val manifest = SchemeManifestStore.build(source, snapshot, lastCommit = commit, files = synced)
         withContext(Dispatchers.IO) {
             SchemeManifestStore.write(target, manifest)
+            SchemeUpdateChecker.invalidate()
             SchemeHistoryStore.append(
                 target,
                 SchemeHistoryStore.newRecord().copy(
@@ -1345,7 +1404,7 @@ class SchemeToolFragment : Fragment() {
             this.text = text
             textSize = sizeSp
             if (bold) setTypeface(typeface, Typeface.BOLD)
-            setTextColor(context.getColor(R.color.st_text))
+            setTextColor(SettingsTokensResolver.resolve(context).textPrimary)
             setPadding(0, dp(5), 0, dp(5))
             setLineSpacing(dp(2).toFloat(), 1f)
         }
@@ -1355,10 +1414,11 @@ class SchemeToolFragment : Fragment() {
         parent: LinearLayout,
         fix: SchemeHealth.Fix,
     ): HealthFixRow {
+        val tk = SettingsTokensResolver.resolve(context)
         val check = CheckBox(context).apply {
             text = healthFixLabel(fix)
             textSize = 12f
-            setTextColor(context.getColor(R.color.st_text))
+            setTextColor(tk.textPrimary)
             isChecked = true
         }
         parent.addView(check)
@@ -1372,7 +1432,7 @@ class SchemeToolFragment : Fragment() {
                 val schemaCheck = CheckBox(context).apply {
                     text = schema.id
                     textSize = 11f
-                    setTextColor(context.getColor(R.color.st_sub))
+                    setTextColor(tk.textSecondary)
                     isChecked = true
                 }
                 nested.addView(schemaCheck)
@@ -1414,7 +1474,7 @@ class SchemeToolFragment : Fragment() {
             body.addView(
                 healthText(context, change.preview.take(4000), 11f, false).apply {
                     setTypeface(Typeface.MONOSPACE)
-                    setTextColor(context.getColor(R.color.st_sub))
+                    setTextColor(SettingsTokensResolver.resolve(context).textSecondary)
                 },
             )
         }
@@ -1592,7 +1652,7 @@ class SchemeToolFragment : Fragment() {
                 append("这个方案不是用方案工具装的，没有同步记录")
             }
         }
-        setBadges("正在检查本地改动…" to R.color.st_sub)
+        setBadges("正在检查本地改动…" to BadgeTone.SUB)
         val ctx = requireContext()
         viewLifecycleOwner.lifecycleScope.launch {
             val (status, cachedUpdate) = withContext(Dispatchers.IO) {
@@ -1601,11 +1661,11 @@ class SchemeToolFragment : Fragment() {
                 local to runCatching { SchemeUpdateChecker.cached() }.getOrNull()
             }
             if (!isAdded) return@launch
-            val badges = mutableListOf<Pair<String, Int>>()
+            val badges = mutableListOf<Pair<String, BadgeTone>>()
             when {
                 status == null -> Unit
-                status.hasChanges -> badges += "⚠ 本地有改动：${status.summary}" to R.color.st_danger
-                else -> badges += "✓ 本地与上次同步一致" to R.color.st_success
+                status.hasChanges -> badges += "⚠ 本地有改动：${status.summary}" to BadgeTone.DANGER
+                else -> badges += "✓ 本地与上次同步一致" to BadgeTone.SUCCESS
             }
             updateBadgeOf(cachedUpdate)?.let { badges += it }
             setBadgesWithAction(badges, tapActionFor(cachedUpdate))
@@ -1619,11 +1679,11 @@ class SchemeToolFragment : Fragment() {
     }
 
     /** 更新状态徽标；没有同步清单就不额外提示（副标题已经说明来路）。 */
-    private fun updateBadgeOf(status: SchemeUpdateStatus?): Pair<String, Int>? =
+    private fun updateBadgeOf(status: SchemeUpdateStatus?): Pair<String, BadgeTone>? =
         when (status) {
-            SchemeUpdateStatus.HasUpdate -> "有新版本可用" to R.color.st_warn
-            SchemeUpdateStatus.UpToDate -> "已是最新" to R.color.st_success
-            SchemeUpdateStatus.Unknown -> "待检查" to R.color.st_sub
+            SchemeUpdateStatus.HasUpdate -> "有新版本可用" to BadgeTone.WARN
+            SchemeUpdateStatus.UpToDate -> "已是最新" to BadgeTone.SUCCESS
+            SchemeUpdateStatus.Unknown -> "待检查" to BadgeTone.SUB
             SchemeUpdateStatus.NoManifest, null -> null
         }
 
@@ -1632,23 +1692,32 @@ class SchemeToolFragment : Fragment() {
         if (status == SchemeUpdateStatus.HasUpdate) fun() { previewActiveDiff() } else null
 
     /** 状态卡下方的徽标（每个徽标一个独立胶囊 TextView）。 */
-    private fun setBadges(vararg badges: Pair<String, Int>) {
+    private fun setBadges(vararg badges: Pair<String, BadgeTone>) {
         setBadgesWithAction(badges.toList(), null)
     }
 
     private fun setBadgesWithAction(
-        badges: List<Pair<String, Int>>,
+        badges: List<Pair<String, BadgeTone>>,
         onTap: (() -> Unit)? = null,
     ) {
+        badgeState.clear()
+        badgeState.addAll(badges.filter { it.first.isNotEmpty() })
+        badgeTap = onTap
+        renderBadges()
+    }
+
+    /** 按当前 tokens 重画徽标；主题切换后在 onResume 里复用。 */
+    private fun renderBadges() {
         statusBadges.removeAllViews()
-        badges.forEach { (text, color) ->
-            if (text.isEmpty()) return@forEach
+        val onTap = badgeTap
+        badgeState.forEach { (text, tone) ->
             statusBadges.addView(
                 TextView(requireContext()).apply {
                     this.text = text
-                    setTextColor(context.getColor(color))
+                    setTextColor(toneColor(tone))
                     textSize = 11f
-                    setBackgroundResource(R.drawable.bg_st_chip)
+                    tag = SchemeToolStyle.TAG_CHIP
+                    background = style.chip()
                     setPadding(dp(10), dp(4), dp(10), dp(4))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1661,6 +1730,13 @@ class SchemeToolFragment : Fragment() {
                 },
             )
         }
+    }
+
+    private fun toneColor(tone: BadgeTone): Int = when (tone) {
+        BadgeTone.SUB -> tokens.textSecondary
+        BadgeTone.DANGER -> tokens.danger
+        BadgeTone.SUCCESS -> tokens.success
+        BadgeTone.WARN -> tokens.warning
     }
 
     private fun humanTime(iso: String): String {
@@ -1707,6 +1783,7 @@ class SchemeToolFragment : Fragment() {
     ): SchemeToolRowView = SchemeToolRowView(requireContext()).apply {
         setRowText(title, subtitle)
         showDivider(divider)
+        style.applyTags(this)
         onClick?.let { block -> setOnClickListener { block() } }
     }
 
@@ -1720,15 +1797,15 @@ class SchemeToolFragment : Fragment() {
 
         init {
             orientation = VERTICAL
-            setBackgroundResource(R.drawable.bg_st_row)
+            tag = SchemeToolStyle.TAG_ROW
             isClickable = true
             titleView = TextView(context).apply {
                 textSize = 14f
-                setTextColor(context.getColor(R.color.st_text))
+                tag = SchemeToolStyle.TAG_TEXT
             }
             subtitleView = TextView(context).apply {
                 textSize = 11f
-                setTextColor(context.getColor(R.color.st_sub))
+                tag = SchemeToolStyle.TAG_SUB
                 setLineSpacing(dp(2).toFloat(), 1f)
                 visibility = GONE
             }
@@ -1752,7 +1829,7 @@ class SchemeToolFragment : Fragment() {
             val chevron = TextView(context).apply {
                 text = "›"
                 textSize = 18f
-                setTextColor(context.getColor(R.color.st_sub))
+                tag = SchemeToolStyle.TAG_SUB
                 setPadding(dp(8), 0, 0, 0)
             }
             val content = LinearLayout(context).apply {
@@ -1769,7 +1846,7 @@ class SchemeToolFragment : Fragment() {
                 )
             }
             dividerView = View(context).apply {
-                setBackgroundColor(context.getColor(R.color.st_stroke))
+                tag = SchemeToolStyle.TAG_DIVIDER
             }
             addView(
                 content,
@@ -1967,6 +2044,299 @@ class SchemeToolFragment : Fragment() {
                 .show()
             },
         )
+    }
+
+    // ───────────────────────────── 本地更新源（本地 zip / 本地目录） ─────────────────────────────
+
+    /** 本地更新的目标：默认当前方案目录；用户可改选数据目录下的任意文件夹。 */
+    private fun defaultLocalTarget(): File {
+        val active = SchemaPackageManager.activePackageId
+        val activeDir = active?.let { File(DataManager.userDataBaseDir, it) }
+        return if (activeDir != null && activeDir.isDirectory) activeDir else DataManager.userDataBaseDir
+    }
+
+    private fun updateLocalTargetText() {
+        val dir = localTargetDir ?: defaultLocalTarget()
+        localTargetPath.text = dir.absolutePath
+        localStartBtn.isEnabled = localSourceDir != null || localZipUri != null
+        style.syncEnabledAlpha(localStartBtn)
+        localHint.text = when {
+            localSourceDir != null ->
+                "更新目录：${localSourceDir!!.absolutePath}\n点「开始对比并更新」与上面的方案目录比对，只写入勾选的文件。"
+            localZipUri != null ->
+                "更新 zip 包：已选择\n点「开始对比并更新」与上面的方案目录比对，只写入勾选的文件。"
+            else ->
+                "选好方案目录后，点「选择更新目录」或「选择更新 zip 包」挑本地来源，再点「开始对比并更新」；只对比并写入勾选的文件，写入前先备份。"
+        }
+    }
+
+    private fun pickLocalTargetDir() {
+        SchemeDirPicker.show(
+            requireContext(),
+            onPick = { dir ->
+                val root = DataManager.userDataBaseDir.absolutePath
+                if (dir.absolutePath != root && !dir.absolutePath.startsWith(root + File.separator)) {
+                    safeToast("只能选数据目录下的文件夹")
+                } else {
+                    localTargetDir = dir
+                    updateLocalTargetText()
+                }
+            },
+            startDir = localTargetDir ?: defaultLocalTarget(),
+            title = "选择方案目录",
+        )
+    }
+
+    /** 目标目录所属方案：内置/自定义方案按目录匹配；其它目录按默认过滤规则处理。 */
+    private fun entryForDir(dir: File): SchemeCatalogEntry =
+        shownEntries.firstOrNull { it.packageDir().absolutePath == dir.absolutePath }
+            ?: SchemeCatalogEntry(id = dir.name)
+
+    /** 更新目录来源：只记录来源，点「开始对比并更新」时才比对。 */
+    private fun pickLocalDir() {
+        SchemeDirPicker.show(
+            requireContext(),
+            onPick = { source ->
+                localSourceDir = source
+                localZipUri = null
+                updateLocalTargetText()
+            },
+            title = "选择更新目录",
+        )
+    }
+
+    /** 本地 zip：挑一个 zip，只记录来源；点「开始对比并更新」时才比对。 */
+    private fun launchLocalZipPick() {
+        runCatching { pickLocalZipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+            .onFailure { safeToast("没有可用的文件选择器") }
+    }
+
+    /** 「开始对比并更新」：按已选来源（目录/zip）与方案目录比对并写入。 */
+    private fun startLocalUpdate() {
+        val target = localTargetDir ?: defaultLocalTarget().also { localTargetDir = it }
+        val sourceDir = localSourceDir
+        val zipUri = localZipUri
+        val targetPath = runCatching { target.canonicalPath }.getOrDefault(target.absolutePath)
+        when {
+            sourceDir != null -> {
+                val sourcePath = runCatching { sourceDir.canonicalPath }.getOrDefault(sourceDir.absolutePath)
+                if (sourcePath == targetPath || sourcePath.startsWith(targetPath + File.separator)) {
+                    safeToast("源目录不能是目标目录或其子目录")
+                    return
+                }
+                localSourceDir = null
+                updateLocalTargetText()
+                startLocalDirUpdate(entryForDir(target), target, sourceDir)
+            }
+            zipUri != null -> {
+                localZipUri = null
+                updateLocalTargetText()
+                startLocalZipUpdate(zipUri)
+            }
+            else -> safeToast("先选择更新目录或更新 zip 包")
+        }
+    }
+
+    /** 本地 zip：复制到缓存 → 只读列表 → 与方案目录比对 → 挑取 → 解压/写入。 */
+    private fun startLocalZipUpdate(uri: Uri) {
+        val target = localTargetDir ?: defaultLocalTarget().also { localTargetDir = it }
+        updateLocalTargetText()
+        val entry = entryForDir(target)
+        val appContext = requireContext().applicationContext
+        val zipDir = File(appContext.cacheDir, "scheme-zips/${entry.id}")
+        val stamp = System.currentTimeMillis()
+        val zipFile = File(zipDir, "local-$stamp.zip")
+        val stagedDir = File(appContext.cacheDir, "scheme-stage/${entry.id}-local-$stamp")
+        launchTask("读取本地 zip") {
+            var handedOff = false
+            try {
+                stageText("复制 zip 到缓存…")
+                withContext(Dispatchers.IO) {
+                    zipDir.mkdirs()
+                    appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        zipFile.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("无法读取所选的 zip 文件")
+                }
+                stageText("读取包内文件…")
+                val entries = withContext(Dispatchers.IO) {
+                    SchemeZip.listEntries(zipFile, entry.filter())
+                }
+                if (entries.isEmpty()) throw IllegalStateException("zip 里没有可同步的文件")
+                stageText("对比本地文件…")
+                val local = withContext(Dispatchers.IO) {
+                    if (target.isDirectory && !SchemeImport.isEmptyDir(target)) {
+                        SchemeSnapshot.fromDirectory(target, ShaKind.SHA256, entry.filter())
+                    } else {
+                        null
+                    }
+                }
+                val sourceEntries = entries.map { SchemeEntry(it.path, it.size, "") }
+                val diff = SchemeDiff.compute(sourceEntries, local?.entries)
+                if (local != null && diff.none { it.status == DiffStatus.ADDED || it.status == DiffStatus.MODIFIED }) {
+                    safeToast("与本地一致，无需更新")
+                    return@launchTask
+                }
+                val selected = if (local == null) {
+                    entries.mapTo(LinkedHashSet()) { it.path }
+                } else {
+                    diff.filter { it.status == DiffStatus.ADDED || it.status == DiffStatus.MODIFIED }
+                        .mapTo(LinkedHashSet()) { it.path }
+                }
+                val host = view ?: return@launchTask
+                handedOff = true
+                host.post {
+                    val ctx = view?.context ?: return@post
+                    SchemeTreePicker.show(
+                        context = ctx,
+                        tree = SchemeSelection.buildTree(sourceEntries),
+                        statusOf = { path -> diff.statusLabel(path) },
+                        defaultSelected = selected,
+                        localTree = local?.let { SchemeSelection.buildTree(it.entries.values) },
+                        diff = diff,
+                        title = "选择要写入的文件",
+                        confirmLabel = "开始写入",
+                        onCancel = {
+                            viewLifecycleOwner.lifecycleScope.launch {
+                                withContext(NonCancellable + Dispatchers.IO) { zipFile.delete() }
+                            }
+                        },
+                    ) { mapping, placement ->
+                        startZipStaged(entry, target, zipFile, stagedDir, mapping, placement, "", zipFile.name)
+                    }
+                }
+            } finally {
+                if (!handedOff) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        zipFile.delete()
+                        stagedDir.deleteRecursively()
+                    }
+                }
+            }
+        }
+    }
+
+    /** 本地目录：扫描 → 与目标目录比对 → 挑取 → 复制到暂存 → 写入。 */
+    private fun startLocalDirUpdate(entry: SchemeCatalogEntry, target: File, sourceDir: File) {
+        val appContext = requireContext().applicationContext
+        val stagedDir = File(appContext.cacheDir, "scheme-stage/${entry.id}-dir-${System.currentTimeMillis()}")
+        launchTask("读取本地目录") {
+            var handedOff = false
+            try {
+                stageText("扫描源目录…")
+                val sourceSnapshot = withContext(Dispatchers.IO) {
+                    SchemeSnapshot.fromDirectory(sourceDir, ShaKind.SHA256, entry.filter())
+                }
+                if (sourceSnapshot.entries.isEmpty()) throw IllegalStateException("源目录里没有可同步的文件")
+                stageText("对比本地文件…")
+                val local = withContext(Dispatchers.IO) {
+                    if (target.isDirectory && !SchemeImport.isEmptyDir(target)) {
+                        SchemeSnapshot.fromDirectory(target, ShaKind.SHA256, entry.filter())
+                    } else {
+                        null
+                    }
+                }
+                val sourceEntries = sourceSnapshot.entries.values.toList()
+                val diff = SchemeDiff.compute(sourceEntries, local?.entries)
+                if (local != null && diff.none { it.status == DiffStatus.ADDED || it.status == DiffStatus.MODIFIED }) {
+                    safeToast("与本地一致，无需更新")
+                    return@launchTask
+                }
+                val selected = if (local == null) {
+                    sourceEntries.mapTo(LinkedHashSet()) { it.path }
+                } else {
+                    diff.filter { it.status == DiffStatus.ADDED || it.status == DiffStatus.MODIFIED }
+                        .mapTo(LinkedHashSet()) { it.path }
+                }
+                val host = view ?: return@launchTask
+                handedOff = true
+                host.post {
+                    val ctx = view?.context ?: return@post
+                    SchemeTreePicker.show(
+                        context = ctx,
+                        tree = SchemeSelection.buildTree(sourceEntries),
+                        statusOf = { path -> diff.statusLabel(path) },
+                        defaultSelected = selected,
+                        localTree = local?.let { SchemeSelection.buildTree(it.entries.values) },
+                        diff = diff,
+                        title = "选择要写入的文件",
+                        confirmLabel = "开始写入",
+                    ) { mapping, placement ->
+                        startDirStaged(entry, target, sourceDir, stagedDir, mapping, placement)
+                    }
+                }
+            } finally {
+                if (!handedOff) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        stagedDir.deleteRecursively()
+                    }
+                }
+            }
+        }
+    }
+
+    /** 把本地目录里勾选的文件按 A/B 映射复制到暂存目录，再走统一的校验与写入。 */
+    private fun startDirStaged(
+        entry: SchemeCatalogEntry,
+        target: File,
+        sourceDir: File,
+        stagedDir: File,
+        mapping: Map<String, String>,
+        placement: Placement,
+    ) {
+        launchTask("准备 ${mapping.size} 个文件") {
+            val job = currentCoroutineContext()[Job]
+            val checkActive = {
+                if (job != null && !job.isActive) throw CancellationException("已取消")
+            }
+            var handedOff = false
+            val cacheFiles = listOf(stagedDir)
+            try {
+                stageText("复制 ${mapping.size} 个文件…")
+                withContext(Dispatchers.IO) {
+                    mapping.forEach { (srcPath, destPath) ->
+                        checkActive()
+                        val src = File(sourceDir, srcPath)
+                        if (!src.isFile) throw IllegalStateException("源文件不存在：$srcPath")
+                        val dest = File(stagedDir, destPath)
+                        dest.parentFile?.mkdirs()
+                        src.copyTo(dest, overwrite = true)
+                    }
+                }
+                stageText("计算文件校验…")
+                val snapshot = withContext(Dispatchers.IO) {
+                    SchemeSnapshot.fromDirectory(
+                        root = stagedDir,
+                        shaKind = ShaKind.SHA256,
+                        filter = SchemeFilter(),
+                        checkActive = checkActive,
+                    )
+                }
+                if (snapshot.entries.isEmpty()) throw IllegalStateException("没有复制出任何文件")
+                val files = snapshot.entries.values.sortedBy { it.path }
+                Timber.d(
+                    "本地目录挑取完成：%d 个文件，放置方式 %s，暂存 %s",
+                    files.size,
+                    placement.displayName,
+                    stagedDir.absolutePath,
+                )
+                val host = view ?: return@launchTask
+                handedOff = true
+                host.post {
+                    confirmTargetIfNeeded(entry, target) { disposition ->
+                        applyStaged(
+                            entry, target, stagedDir, snapshot, files, "", "本地目录",
+                            SyncMode.OVERWRITE, disposition, added = files.size, cacheFiles = cacheFiles,
+                        )
+                    }
+                }
+            } finally {
+                if (!handedOff) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        stagedDir.deleteRecursively()
+                    }
+                }
+            }
+        }
     }
 
     private fun openDir(dir: File) {

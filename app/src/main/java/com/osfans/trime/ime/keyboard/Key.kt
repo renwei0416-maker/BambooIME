@@ -207,6 +207,13 @@ class Key(
         c
     }
 
+    /**
+     * 偏移量 = 按键/键盘自带的第一个非 0 值 + 主题级偏移。
+     * 主题级偏移作为叠加量：主题默认 0 时外观与旧行为完全一致；
+     * 主题编辑器调整偏移时，连自带偏移的键（如小鹤布局的 hint 键）也会一起移动。
+     */
+    fun offsetWithTheme(a: Float, b: Float, theme: Float): Float = firstNonZero(a, b, 0f) + theme
+
     fun refreshFromConfig(
         newConfig: TextKeyboard.TextKey,
         keyboardConfig: TextKeyboard,
@@ -245,14 +252,14 @@ class Key(
         val hasStateDependentBehavior = newConfig.behaviors.keys.any { it < KeyBehavior.COMBO }
         sendBindings = newConfig.sendBindings || hasStateDependentBehavior
 
-        keyTextOffsetX = firstNonZero(newConfig.keyTextOffsetX, keyboardConfig.keyTextOffsetX, themeGeneralStyle.keyTextOffsetX)
-        keyTextOffsetY = firstNonZero(newConfig.keyTextOffsetY, keyboardConfig.keyTextOffsetY, themeGeneralStyle.keyTextOffsetY)
-        keySymbolOffsetX = firstNonZero(newConfig.keySymbolOffsetX, keyboardConfig.keySymbolOffsetX, themeGeneralStyle.keySymbolOffsetX)
-        keySymbolOffsetY = firstNonZero(newConfig.keySymbolOffsetY, keyboardConfig.keySymbolOffsetY, themeGeneralStyle.keySymbolOffsetY)
-        keyHintOffsetX = firstNonZero(newConfig.keyHintOffsetX, keyboardConfig.keyHintOffsetX, themeGeneralStyle.keyHintOffsetX)
-        keyHintOffsetY = firstNonZero(newConfig.keyHintOffsetY, keyboardConfig.keyHintOffsetY, themeGeneralStyle.keyHintOffsetY)
-        keyPressOffsetX = firstNonZero(newConfig.keyPressOffsetX, keyboardConfig.keyPressOffsetX, themeGeneralStyle.keyPressOffsetX)
-        keyPressOffsetY = firstNonZero(newConfig.keyPressOffsetY, keyboardConfig.keyPressOffsetY, themeGeneralStyle.keyPressOffsetY)
+        keyTextOffsetX = offsetWithTheme(newConfig.keyTextOffsetX, keyboardConfig.keyTextOffsetX, themeGeneralStyle.keyTextOffsetX)
+        keyTextOffsetY = offsetWithTheme(newConfig.keyTextOffsetY, keyboardConfig.keyTextOffsetY, themeGeneralStyle.keyTextOffsetY)
+        keySymbolOffsetX = offsetWithTheme(newConfig.keySymbolOffsetX, keyboardConfig.keySymbolOffsetX, themeGeneralStyle.keySymbolOffsetX)
+        keySymbolOffsetY = offsetWithTheme(newConfig.keySymbolOffsetY, keyboardConfig.keySymbolOffsetY, themeGeneralStyle.keySymbolOffsetY)
+        keyHintOffsetX = offsetWithTheme(newConfig.keyHintOffsetX, keyboardConfig.keyHintOffsetX, themeGeneralStyle.keyHintOffsetX)
+        keyHintOffsetY = offsetWithTheme(newConfig.keyHintOffsetY, keyboardConfig.keyHintOffsetY, themeGeneralStyle.keyHintOffsetY)
+        keyPressOffsetX = offsetWithTheme(newConfig.keyPressOffsetX, keyboardConfig.keyPressOffsetX, themeGeneralStyle.keyPressOffsetX)
+        keyPressOffsetY = offsetWithTheme(newConfig.keyPressOffsetY, keyboardConfig.keyPressOffsetY, themeGeneralStyle.keyPressOffsetY)
 
         invalidateColors()
     }
