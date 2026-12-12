@@ -58,6 +58,7 @@ object BambooThemeSeed {
      * 所以必须显式映射，不能拿 id 直接拼路径。
      */
     private val LIB_DIR_NAMES = mapOf(
+        "AIRobot" to "ar",
         "ChucaiJiannuan" to "cjn",
         "CreamGarden" to "cg",
         "CuteRabbit" to "cr",
