@@ -206,7 +206,12 @@ class TrimeApplication : Application() {
             IdleReclaimer.Entry(
                 name = "voice",
                 label = "语音",
-                isBusy = { SherpaSpeechClient.isHolding() || WxSpeechClient.isHolding() },
+                // 解码中的会话不算「闲置」：MultiModelRecognizer 的 native 会话正在用，
+                // 释放与解码并发就是 use-after-free（过去键盘进程消失的主因之一）。
+                isBusy = {
+                    SherpaSpeechClient.isHolding() || WxSpeechClient.isHolding() ||
+                        MultiModelRecognizer.isBusy()
+                },
                 release = {
                     SherpaSpeechClient.releaseEngineForMemoryPressure()
                     WxSpeechClient.releaseEngineForMemoryPressure()
@@ -274,10 +279,14 @@ class TrimeApplication : Application() {
 
     override fun onLowMemory() {
         super.onLowMemory()
-        // The CPU voice model is large (hosted in the IME process), so release the
-        // cached recognizer under memory pressure. It is re-created on next use.
-        if (!SherpaSpeechClient.isHolding()) {
+        // 三个语音识别会话都常驻输入法进程：内存吃紧时全部放掉，下次使用时各自懒加载。
+        // 有任何一个正在用（按住说话 / 正在解码）就整体放弃，避免释放掉正在解码的 native 句柄。
+        val busy = SherpaSpeechClient.isHolding() || WxSpeechClient.isHolding() ||
+            MultiModelRecognizer.isBusy()
+        if (!busy) {
             runCatching { SherpaSpeechClient.releaseEngineForMemoryPressure() }
+            runCatching { WxSpeechClient.releaseEngineForMemoryPressure() }
+            runCatching { MultiModelRecognizer.release() }
         }
     }
 

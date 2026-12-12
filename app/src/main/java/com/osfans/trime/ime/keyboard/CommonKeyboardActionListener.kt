@@ -32,6 +32,7 @@ import com.osfans.trime.data.theme.ColorManager
 import com.osfans.trime.data.theme.KeyActionManager
 import com.osfans.trime.actions.handwriting.HandwritingWindow
 import com.osfans.trime.actions.bamboo.AiPanelWindow
+import com.osfans.trime.actions.bamboo.SymbolPanelWindow
 import com.osfans.trime.actions.ocr.OcrWindow
 import com.osfans.trime.actions.wanxiang.KeyPanelWindow
 import com.osfans.trime.data.theme.ThemeManager
@@ -75,6 +76,7 @@ class CommonKeyboardActionListener {
     private val handwritingWindow: HandwritingWindow get() = HandwritingWindow.instance
     private val ocrWindow: OcrWindow get() = OcrWindow.instance
     private val aiPanelWindow: AiPanelWindow get() = AiPanelWindow.instance
+    private val symbolPanelWindow: SymbolPanelWindow get() = SymbolPanelWindow.instance
     private val keyPanelWindow: KeyPanelWindow get() = KeyPanelWindow.instance
     private val inputBarDelegate: InputBarDelegate by di.instance()
 
@@ -209,20 +211,14 @@ class CommonKeyboardActionListener {
                     return
                 }
 
-                // 主题 token：BambooNumber / BambooSymbol —— 从键盘直接唤起「数字和符号」面板，
-                // 与手写画布进面板的区别是返回/收起都回键盘。同样要建视图，不能进 postKeyJob。
+                // 主题 token：BambooNumber / BambooSymbol —— 唤起**独立的符号面板**（不加载手写模型，
+                // 没有空格/回车/右侧符号列，整块宽度都用来摆符号）。同样要建视图，不能进 postKeyJob。
                 if (action.code == 0) {
-                    HandwritingWindow.panelTokenPage(action.getText(KeyboardWindow.currentKeyboard))
-                        ?.let { page ->
-                            // 先登记「只是开面板」，再挂窗口：挂窗口会走 buildView/onAttached，
-                            // 它们据此跳过手写模型加载。顺序反过来就会白加载一次模型。
-                            handwritingWindow.requestPanelOnly(page)
-                            if (!windowManager.isAttached(handwritingWindow)) {
-                                windowManager.attachWindow(handwritingWindow)
-                            }
-                            handwritingWindow.openPanelStandalone(page)
-                            return
-                        }
+                    val rawPanelToken = action.getText(KeyboardWindow.currentKeyboard)
+                    if (SymbolPanelWindow.isToken(rawPanelToken)) {
+                        symbolPanelWindow.openFromToken(rawPanelToken)
+                        return
+                    }
                 }
 
                 // 苍竹 token：主题里可直接把某个动作绑成 BambooRevert / BambooAiSend / BambooAi1 …

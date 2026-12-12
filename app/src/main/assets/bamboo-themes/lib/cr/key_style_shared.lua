@@ -214,19 +214,18 @@ ST.mantle.key_text_color = "key_text_color"
 ST.mantle.key_symbol_color = "key_symbol_color"
 ST.crust.key_text_color = "key_text_color"
 ST.crust.key_symbol_color = "key_symbol_color"
-ST.number.key_text_color = "key_text_color"
 
 -- 切换键（123）改用「符号按键图或者数字按键图」切出的 cr_symbol.png，隐藏文字与符号层
 ST.symbol.key_back_color = "cr_symbol.png"
 ST.symbol.key_text_color = "0x00"
 ST.symbol.key_symbol_color = "0x00"
 
--- ===== 可爱兔 v3：补齐按键图、微调文字位置 =====
--- Shift 键用「tab按键背景图」切出的 cr_tab.png（图里自带 ↑ 箭头与小鸡），隐藏文字层
+-- Shift 键：使用主题自带的 tab 按键图（图中已有 ↑ 箭头与小鸡），隐藏文字层与符号层
 ST.shift.key_back_color = "cr_tab.png"
 ST.shift.key_text_color = "0x00"
 ST.shift.key_symbol_color = "0x00"
--- 字母字号 19→17，主文字整体往左下移一点
+
+-- 字母区：字号 17；文字偏移 x=-2、y=4；上档符号偏移 x=-4、y=7
 ST.base.key_text_size = 17
 ST.mantle.key_text_size = 17
 ST.crust.key_text_size = 17
@@ -236,39 +235,26 @@ ST.crust.key_text_offset_x = -2
 ST.base.key_text_offset_y = 4
 ST.mantle.key_text_offset_y = 4
 ST.crust.key_text_offset_y = 4
--- 上档符号整体下移，避免贴键顶（字母行与数字行）
-ST.base.key_symbol_offset_y = 3
-ST.mantle.key_symbol_offset_y = 3
-ST.crust.key_symbol_offset_y = 3
-ST.number.key_symbol_offset_y = 3
-
-
--- ===== 可爱兔 v4：按真机反馈微调 =====
--- 字母区上档符号：再往下、往左一点
+ST.base.key_symbol_offset_y = 7
+ST.mantle.key_symbol_offset_y = 7
+ST.crust.key_symbol_offset_y = 7
 ST.base.key_symbol_offset_x = -4
 ST.mantle.key_symbol_offset_x = -4
 ST.crust.key_symbol_offset_x = -4
-ST.base.key_symbol_offset_y = 12
-ST.mantle.key_symbol_offset_y = 12
-ST.crust.key_symbol_offset_y = 12
--- 最底下一排：上档符号下移、hint 图标上移
+
+-- 数字行：上档符号下移 3
+ST.number.key_symbol_offset_y = 3
+
+-- 最底下一排：上档符号下移 8，底部提示上移 8
 ST.punct.key_symbol_offset_y = 8
 ST.slash.key_symbol_offset_y = 8
 ST.switch.key_symbol_offset_y = 8
 ST.punct.key_hint_offset_y = -8
 ST.slash.key_hint_offset_y = -8
 ST.switch.key_hint_offset_y = -8
-
-
--- ===== 可爱兔 v5：按 m00766 反馈微调 =====
--- 字母区上档符号再上移一点（v4 的 12 偏低）
-ST.base.key_symbol_offset_y = 7
-ST.mantle.key_symbol_offset_y = 7
-ST.crust.key_symbol_offset_y = 7
-
--- ===== 可爱兔 v16：按下键帽提亮 + 中英切换键回归普通字母键 =====
--- 按下：所有键帽都换成同名的提亮 30% 图（cr_xxx_hl.png，深色配色自动取 _hl_dark），
--- 按下时仍是键帽纹理，不再是纯色方块。
+-- 按下态键帽提亮图（每类键帽对应的 _hl 图）
+-- 按下态：所有键帽换成对应的提亮图（cr_xxx_hl.png，深色配色自动取 _hl_dark），
+-- 保留键帽纹理，不用纯色方块覆盖。
 ST.base.hilited_key_back_color = "cr_letter_hl.png"
 ST.mantle.hilited_key_back_color = "cr_letter_hl.png"
 ST.crust.hilited_key_back_color = "cr_letter_hl.png"
@@ -284,8 +270,8 @@ if ST.space then ST.space.hilited_key_back_color = "cr_space_hl.png" end
 if ST.enter then ST.enter.hilited_key_back_color = "cr_enter_hl.png" end
 if ST.backspace then ST.backspace.hilited_key_back_color = "cr_backspace_hl.png" end
 
--- 中英切换键：背景改回普通字母键帽，中文态/英文态靠布局自带的「中 / En」字形区分
--- （KeyboardEnglish 的 states = F830/F831），不再往图里烘字，也不再引用 cr_switch_cn/en。
+-- 中英切换键：普通字母键帽，中文态/英文态用布局自带的「中 / En」字形区分
+-- （KeyboardEnglish 的 states = F830/F831），文字由字体字形提供。
 if ST.switch then
   ST.switch.key_back_color = "cr_letter.png"
   ST.switch.key_text_color = "key_text_color"

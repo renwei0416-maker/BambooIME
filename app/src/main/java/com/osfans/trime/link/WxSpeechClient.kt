@@ -211,8 +211,17 @@ object WxSpeechClient {
 
         val h = ensureEngine(service)
         if (h == 0L) {
+            // 失败原因分三种，别再用微信文案盖住多模型的问题：
+            //  * 多模型但识别模型没下载 → 让用户去设置里下载；
+            //  * 多模型但模型在、加载失败 → 报引擎初始化失败；
+            //  * 微信引擎 → 原来的微信文案。
+            val tip = when {
+                !multiMode() -> R.string.wxasr_load_failed
+                MultiModelRecognizer.currentSpec(service) == null -> R.string.multi_model_pack_missing
+                else -> R.string.voice_engine_init_failed
+            }
             withContext(Dispatchers.Main) {
-                service.applicationContext.toast(R.string.wxasr_load_failed)
+                service.applicationContext.toast(tip)
                 VoiceOverlayUiBridge.onDone?.invoke()
             }
             return
@@ -254,14 +263,14 @@ object WxSpeechClient {
                 for (seg in segments!!) {
                     if (myId != sessionId.get()) continue
                     val begin = SystemClock.uptimeMillis()
+                    // 一段音频、一个模型：只用设置里选中的识别模型解一次。
                     val raw = MultiModelRecognizer.decode(seg.data)
                     val text = sanitizeSegment(seg, raw, lastSegmentTail) ?: continue
                     lastSegmentTail = text
                     segCostMs += SystemClock.uptimeMillis() - begin
                     if (text.isEmpty()) continue
-                    // 中文不加空格，段间用自然停顿即可；中英混说时给英文段补一个。
+                    // 段间空格由 joinParts 统一决定（开着补空格、关掉中文不加英文照补）。
                     synchronized(parts) {
-                        if (accepted && needsSpaceBefore(text)) parts.add(" ")
                         parts.add(applyPunctuationPolicy(text))
                     }
                     accepted = true
@@ -441,12 +450,28 @@ object WxSpeechClient {
         return total
     }
 
-    /** 英文段之间补空格；中文（或标点开头）不补。 */
-    /** 段间分隔：开「停顿处加空格」时先按空格拼，再把中文之间的空格去掉。 */
+    /**
+     * 段间分隔。
+     *
+     * 「停顿处加空格」开：每个停顿处补一个空格，中文之间也补——对齐 CyIME 的语义
+     * （开 = 所有边界都补，关 = 中文之间不加），连续空格折叠成一个。
+     * 关：中文不补，英文/数字段之间照常补一个，否则英文会粘成一串。
+     */
     private fun joinParts(parts: List<String>): String {
         val on = AppPrefs.defaultInstance().voiceInput.voicePauseSpace.getValue()
-        val joined = parts.joinToString(if (on) " " else "")
-        return withoutCjkSpaces(joined).trim()
+        if (on) {
+            return parts.filter { it.isNotEmpty() }
+                .joinToString(" ")
+                .replace(Regex(" {2,}"), " ")
+                .trim()
+        }
+        val sb = StringBuilder()
+        for (part in parts) {
+            if (part.isEmpty()) continue
+            if (sb.isNotEmpty() && needsSpaceBefore(part)) sb.append(' ')
+            sb.append(part)
+        }
+        return withoutCjkSpaces(sb.toString()).trim()
     }
 
     /** 去掉中文字符之间的空格（英文/数字之间保留）。 */

@@ -37,7 +37,7 @@ import okhttp3.Request
  * 模型不随 APK 分发，按需下载后解包到 `filesDir/sherpa-models/<model_id>/`：
  * - `paraformer_zh_int8`   中文（离线 CTC，单文件 model.int8.onnx）
  * - `sensevoice_multi_int8` 中英日韩粤（离线多语）
- * - `xasr_offline_int8`    中英（离线 transducer，自带标点，用作中文定稿校正）
+ * - `xasr_offline_int8`    中英（离线 transducer，自带标点，作识别模型）
  *
  * 上游原件是 `.tar.bz2`（Android 只有 deflate，解不了 bz2），
  * 因此改用**内容完全相同**的 `.zip` 重新打包后镜像到 CNB，
@@ -96,7 +96,7 @@ object SherpaModelPack {
 
     val X_ASR = Spec(
         id = "xasr_offline_int8",
-        label = "中文定稿模型 · X-ASR",
+        label = "X-ASR识别模型",
         zipName = "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.zip",
         bytes = 132_565_584L,
         sha256 = "cf8bd797bfa7301314fafbdc934a14d4fe26def42d1fe5a9080d5bfbf02dce0c",

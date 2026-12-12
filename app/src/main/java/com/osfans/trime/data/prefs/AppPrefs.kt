@@ -97,6 +97,12 @@ class AppPrefs(
     private val onSharedPreferenceChangeListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null) return@OnSharedPreferenceChangeListener
+            // 工具栏设置弹窗打开期间，内部设置的改动不广播给 PreferenceDelegate：
+            // 否则 hide_input_bar 等键会触发 replaceInputView，把弹窗（输入视图的子 View）一起关掉。
+            // 弹窗自己会在写完后调 refreshToolbarChrome() 就地生效。
+            if (keepInputViewAlive && key in internalToolbarKeys) {
+                return@OnSharedPreferenceChangeListener
+            }
             providers.forEach {
                 it.notifyChange(key)
             }
@@ -104,6 +110,18 @@ class AppPrefs(
 
     companion object {
         private var defaultInstance: AppPrefs? = null
+
+        /** 弹窗打开时由 KeyPanelWindow 置位，弹窗移除后复位。 */
+        @Volatile
+        var keepInputViewAlive = false
+
+        private val internalToolbarKeys = setOf(
+            "hide_input_bar",
+            "toolbar_handle_alpha",
+            "toolbar_hidden_items",
+            "ignore_system_gesture_insets",
+            "custom_gesture_inset_height",
+        )
 
         fun initDefault(sharedPreferences: SharedPreferences): AppPrefs {
             val instance = AppPrefs(sharedPreferences)
@@ -205,13 +223,8 @@ class AppPrefs(
             const val DOUBAO_FREE_DEVICE_PROFILE = "doubao_free_device_profile"
 
             const val MULTI_MODEL_ZH = "multi_model_zh"
-            const val MULTI_MODEL_JA = "multi_model_ja"
-            const val MULTI_MODEL_EN = "multi_model_en"
             const val VOICE_PUNCT_AUTO = "voice_punct_auto"
     const val VOICE_PAUSE_SPACE = "voice_pause_space"
-            const val VOICE_RECORRECT_ZH = "voice_recorrect_zh"
-            const val VOICE_RECORRECT_EN = "voice_recorrect_en"
-            const val VOICE_FINALIZE_ZH = "voice_finalize_zh"
             const val VOICE_WX_STREAMING = "voice_wx_streaming"
         }
 
@@ -347,37 +360,17 @@ class AppPrefs(
             enableUiOn = { !asrkbAidlVoiceInputEnabled.getValue() },
         )
 
-        /** 「其它多模型」的中文主模型：Paraformer（流式感）/ SenseVoice（离线多语）。 */
+        /** 「其它多模型」的识别模型：Paraformer（CTC）/ SenseVoice（多语）/ X-ASR（transducer）。 */
         enum class MultiModelZH(override val stringRes: Int) : PreferenceDelegateEnum {
             PARAFORMER(R.string.multi_model_paraformer_zh),
             SENSE_VOICE(R.string.multi_model_sense_voice),
-        }
-
-        /** 日语主模型：只有 SenseVoice 覆盖。 */
-        enum class MultiModelJA(override val stringRes: Int) : PreferenceDelegateEnum {
-            SENSE_VOICE(R.string.multi_model_sense_voice),
-        }
-
-        /** 英文主模型：Paraformer 自带中英；也可以让 SenseVoice 复核。 */
-        enum class MultiModelEN(override val stringRes: Int) : PreferenceDelegateEnum {
-            PARAFORMER(R.string.multi_model_paraformer_en),
-            SENSE_VOICE(R.string.multi_model_sense_voice),
+            X_ASR(R.string.multi_model_xasr),
         }
 
         val multiModelZh = enum(
             R.string.multi_model_zh_label,
             MULTI_MODEL_ZH,
             MultiModelZH.PARAFORMER,
-        )
-        val multiModelJa = enum(
-            R.string.multi_model_ja_label,
-            MULTI_MODEL_JA,
-            MultiModelJA.SENSE_VOICE,
-        )
-        val multiModelEn = enum(
-            R.string.multi_model_en_label,
-            MULTI_MODEL_EN,
-            MultiModelEN.PARAFORMER,
         )
 
         val voicePunctAuto = switch(
@@ -391,25 +384,6 @@ class AppPrefs(
             VOICE_PAUSE_SPACE,
             true,
             R.string.voice_pause_space_summary,
-        )
-
-        val voiceRecorrectZh = switch(
-            R.string.voice_recorrect_zh,
-            VOICE_RECORRECT_ZH,
-            false,
-            R.string.voice_recorrect_summary,
-        )
-        val voiceRecorrectEn = switch(
-            R.string.voice_recorrect_en,
-            VOICE_RECORRECT_EN,
-            false,
-            R.string.voice_recorrect_summary,
-        )
-        val voiceFinalizeZh = switch(
-            R.string.voice_finalize_zh,
-            VOICE_FINALIZE_ZH,
-            false,
-            R.string.voice_finalize_zh_summary,
         )
 
         /** 微信流式预览：打开时边说边出字；关闭时只在松手后一次出整段结果。 */
@@ -434,6 +408,12 @@ class AppPrefs(
 
             const val USE_SOFT_CURSOR = "use_soft_cursor"
             const val HIDE_INPUT_BAR = "hide_input_bar"
+
+            /** 工具条上被隐藏的主题按钮，按 action 记录、换行分隔；空串 = 全部显示。 */
+            const val TOOLBAR_HIDDEN_ITEMS = "toolbar_hidden_items"
+
+            /** 隐藏工具栏后、键盘上沿那个 20dp 把手的不透明度，0–100（默认 50）。 */
+            const val TOOLBAR_HANDLE_ALPHA = "toolbar_handle_alpha"
 
             const val SOUND_ON_KEYPRESS = "sound_on_keypress"
             const val KEY_SOUND_VOLUME = "sound_volume"
@@ -497,6 +477,20 @@ class AppPrefs(
         val useSoftCursor = switch(R.string.use_soft_cursor, USE_SOFT_CURSOR, true)
 
         val hideInputBar = switch(R.string.hide_input_bar, HIDE_INPUT_BAR, false)
+
+        /** 工具条上被隐藏的主题按钮。内部偏好，不进设置页。 */
+        val toolbarHiddenItems =
+            PreferenceDelegate(shared, TOOLBAR_HIDDEN_ITEMS, "").apply { register() }
+
+        /** 隐藏工具栏后键盘上沿 20dp 把手的不透明度（0–100，默认 50）。同一行也在「工具栏设置」。 */
+        val toolbarHandleAlpha = int(
+            R.string.toolbar_handle_alpha,
+            TOOLBAR_HANDLE_ALPHA,
+            50,
+            0,
+            100,
+            "%",
+        ) { hideInputBar.getValue() }
 
         val soundOnKeyPress = switch(R.string.sound_on_keypress, SOUND_ON_KEYPRESS, true)
         val soundVolume = int(

@@ -4,13 +4,19 @@
 
 package com.osfans.trime.actions.wanxiang
 
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -18,6 +24,7 @@ import android.widget.ImageView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.widget.TextViewCompat
@@ -34,8 +41,11 @@ import com.osfans.trime.actions.practice.PracticePrefs
 import com.osfans.trime.data.packaging.PackageSchemaList
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.packaging.SchemaPackStore
+import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.data.theme.ColorManager
+import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.daemon.RimeDaemon
+import com.osfans.trime.ime.bar.ToolbarItems
 import com.osfans.trime.ime.clipboard.ClipboardWindow
 import com.osfans.trime.actions.shot.ShotActions
 import com.osfans.trime.actions.shot.ShotBallOverlay
@@ -92,8 +102,13 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
             runCatching { buildView() }
                 .onFailure { Timber.e(it, "key panel: buildView failed") }
                 .getOrElse { plainView() }
-        rootView = created
-        return created
+        // 外面套一层 FrameLayout：面板内的「工具栏设置」弹窗要能盖在整块面板上，
+        // 又不必新建 Activity/对话框（输入法窗口里起对话框容易被系统键盘抢焦点）。
+        rootView =
+            FrameLayout(context).apply {
+                addView(created, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            }
+        return rootView!!
     }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -294,6 +309,14 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
         val row1 =
             listOf(
                 Cell("k26", "26 键", "", "cmd_keyboard", Kind.KEYBOARD, "default"),
+                Cell(
+                    "k26n",
+                    "26 键",
+                    "无数字行",
+                    "cmd_keyboard",
+                    Kind.KEYBOARD,
+                    "wanxiang_26nodigit",
+                ),
                 Cell("kt9", "九宫格", "固定全拼", "cmd_dialpad", Kind.KEYBOARD, "wanxiang_t9"),
                 Cell("k18", "18 键", "/18jian", "cmd_keyboard", Kind.KEYBOARD, "wanxiang_18key"),
                 Cell("k14", "14 键", "/14jian", "cmd_keyboard", Kind.KEYBOARD, "wanxiang_14key"),
@@ -330,6 +353,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                     "practice",
                 ),
                 Cell("aphrase", "添加短语", "", "cmd_plus", Kind.ACTION, "phrase_add"),
+                Cell("atoolbar", "工具栏设置", "", "cmd_dots_horizontal", Kind.ACTION, "toolbar_settings"),
             )
 
         // 每行最多 4 个：多了自动换行，绝不挤成 5 个一行
@@ -530,6 +554,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                         leaveToKeyboard()
                         context.startActivity(com.osfans.trime.ui.main.PhraseEditActivity.intent(context, newTask = true))
                     }
+                    "toolbar_settings" -> openToolbarSettings()
                     else -> toast("还没接这个入口")
                 }
             }
@@ -565,6 +590,592 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
         }.onFailure { Timber.w(it, "key panel: switch schema failed") }
         rebuild()
     }
+
+    // ------------------------------------------------------------ 工具栏设置弹窗
+
+    private var toolbarSettingsOverlay: View? = null
+
+    private val overlayTag = "toolbar_settings_overlay"
+
+    private fun openToolbarSettings() {
+        val host = rootView as? FrameLayout
+        if (host == null) {
+            toast("工具栏设置打不开：面板还没画出来")
+            return
+        }
+        // 旧实现用「有引用就 return」防重入：面板窗口重挂过一次后，引用还指着已经不在屏幕上的旧层，
+        // 于是第二次点击静默失败（没有弹窗也没有 toast）。现在每次打开都先清残留、再重建。
+        for (i in host.childCount - 1 downTo 0) {
+            if (host.getChildAt(i).tag == overlayTag) host.removeViewAt(i)
+        }
+        toolbarSettingsOverlay = null
+        val overlay =
+            runCatching { buildToolbarSettings() }
+                .onFailure {
+                    Timber.e(it, "key panel: build toolbar settings failed")
+                    toast("工具栏设置打开失败")
+                }
+                .getOrNull()
+                ?: return
+        overlay.tag = overlayTag
+        toolbarSettingsOverlay = overlay
+        overlay.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    AppPrefs.keepInputViewAlive = true
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    AppPrefs.keepInputViewAlive = false
+                }
+            },
+        )
+        host.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+
+    private fun closeToolbarSettings() {
+        val overlay = toolbarSettingsOverlay
+        toolbarSettingsOverlay = null
+        (overlay?.parent as? FrameLayout)?.removeView(overlay)
+    }
+
+    /** 工具栏设置里改完立刻让顶栏生效（不重建输入视图，避免键盘跳动/面板被关掉）。 */
+    private fun refreshToolbarBar() {
+        runCatching { service.currentInputView?.refreshToolbarChrome() }
+            .onFailure { Timber.w(it, "key panel: refresh toolbar failed") }
+    }
+
+    private fun buildToolbarSettings(): View {
+        val ctx = context
+        val dim =
+            FrameLayout(ctx).apply {
+                setBackgroundColor(0xB3000000.toInt())
+                isClickable = true
+                isFocusable = true
+            }
+        val card =
+            LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background =
+                    GradientDrawable().apply {
+                        setColor(colorBack)
+                        cornerRadius = dp(14).toFloat()
+                        setStroke(dp(1), 0x33FFFFFF)
+                    }
+            }
+
+        val header =
+            LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        header.addView(
+            TextView(ctx).apply {
+                text = "工具栏设置"
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                includeFontPadding = false
+                setTextColor(colorKeyText)
+            },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
+        )
+        header.addView(
+            smallButton("完成") { closeToolbarSettings() },
+            LinearLayout.LayoutParams(WRAP_CONTENT, dp(28)),
+        )
+        card.addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+
+        // 1. 隐藏工具栏
+        val hideRow =
+            LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(10))
+            }
+        val hideText = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        hideText.addView(
+            TextView(ctx).apply {
+                text = "隐藏工具栏"
+                textSize = 13f
+                includeFontPadding = false
+                setTextColor(colorKeyText)
+            },
+        )
+        hideText.addView(
+            TextView(ctx).apply {
+                text = "只收起按钮、键盘高度不变；键盘上沿会出现一个把手，点它展开"
+                textSize = 10f
+                includeFontPadding = false
+                setTextColor(colorSub)
+            },
+        )
+        hideRow.addView(hideText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        hideRow.addView(
+            toggleSwitch(ToolbarItems.hideToolbar()) { hidden ->
+                ToolbarItems.setHideToolbar(hidden)
+                refreshToolbarBar()
+            },
+        )
+        body.addView(hideRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        body.addView(divider())
+
+        // 2. 键盘上沿 20dp 把手的不透明度（隐藏工具栏后唯一的展开入口）
+        val handleAlphaRow =
+            handleAlphaRow(ToolbarItems.handleAlpha()) { percent ->
+                ToolbarItems.setHandleAlpha(percent)
+                runCatching { service.currentInputView?.refreshHandleAlpha() }
+                    .onFailure { Timber.w(it, "key panel: refresh handle alpha failed") }
+            }
+        body.addView(handleAlphaRow)
+        body.addView(divider())
+
+        // 3. 工具条显示项
+        body.addView(
+            TextView(ctx).apply {
+                text = "工具栏显示项"
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                includeFontPadding = false
+                setTextColor(colorKeyText)
+                setPadding(0, dp(8), 0, dp(4))
+            },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+        )
+        val items = ToolbarItems.items(ThemeManager.activeTheme)
+        if (items.isEmpty()) {
+            body.addView(
+                TextView(ctx).apply {
+                    text = "当前主题没有可配置的工具条按钮"
+                    textSize = 11f
+                    includeFontPadding = false
+                    setTextColor(colorSub)
+                    setPadding(0, dp(4), 0, dp(4))
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+            )
+        } else {
+            items.forEach { body.addView(toolbarItemRow(it)) }
+        }
+        body.addView(
+            TextView(ctx).apply {
+                text = "取消勾选的按钮不会显示在工具条上；改完立即生效。"
+                textSize = 10f
+                includeFontPadding = false
+                setTextColor(colorSub)
+                setPadding(0, dp(8), 0, 0)
+            },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+        )
+
+        val scroll =
+            ScrollView(ctx).apply {
+                isFillViewport = true
+                overScrollMode = View.OVER_SCROLL_NEVER
+                addView(body, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }
+        card.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        dim.addView(
+            card,
+            FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
+                setMargins(dp(8), dp(8), dp(8), dp(8))
+            },
+        )
+        return dim
+    }
+
+    private fun divider(): View =
+        View(context).apply {
+            setBackgroundColor(0x2EFFFFFF)
+            layoutParams =
+                LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply {
+                    topMargin = dp(6)
+                    bottomMargin = dp(6)
+                }
+        }
+
+    /**
+     * 两段式选择行：标题 + 说明 + 固定配色的滑动块。
+     *
+     * 配色写死、不取主题——旧 pill 用 colorKeyBg/colorAccent，某些主题下和卡片底色几乎同色，
+     * 看不出当前选中哪一项。
+     */
+    private fun segmentedSettingsRow(
+        title: String,
+        summary: String,
+        labels: List<String>,
+        initialIndex: Int,
+        onPick: (Int) -> Unit,
+    ): View {
+        val row =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+            }
+        val head =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        head.addView(
+            TextView(context).apply {
+                text = title
+                textSize = 13f
+                includeFontPadding = false
+                setTextColor(colorKeyText)
+            },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
+        )
+        head.addView(
+            SegmentedBlock(labels, initialIndex) { index -> onPick(index) },
+            LinearLayout.LayoutParams(dp(96), dp(28)),
+        )
+        row.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        row.addView(
+            TextView(context).apply {
+                text = summary
+                textSize = 10f
+                includeFontPadding = false
+                setTextColor(colorSub)
+                setPadding(0, dp(2), 0, 0)
+            },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+        )
+        return row
+    }
+
+    /** 「把手」不透明度滑条：0–100%，拖动即时改把手 alpha，不重建输入视图。 */
+    private fun handleAlphaRow(
+        initial: Int,
+        onChange: (Int) -> Unit,
+    ): View {
+        val row =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, 0, dp(4))
+            }
+        val head =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        head.addView(
+            TextView(context).apply {
+                text = "把手不透明度"
+                textSize = 12f
+                includeFontPadding = false
+                setTextColor(colorKeyText)
+            },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
+        )
+        val value =
+            TextView(context).apply {
+                text = "$initial%"
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                includeFontPadding = false
+                setTextColor(0xFF2F6B3F.toInt())
+            }
+        head.addView(value)
+        row.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val bar =
+            SeekBar(context).apply {
+                max = 100
+                progress = initial.coerceIn(0, 100)
+                progressTintList = ColorStateList.valueOf(0xFF2F6B3F.toInt())
+                progressBackgroundTintList = ColorStateList.valueOf(0xFF3A403A.toInt())
+                thumbTintList = ColorStateList.valueOf(0xFFF7F7F7.toInt())
+                setPadding(0, dp(2), 0, 0)
+            }
+        bar.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    seekBar: SeekBar,
+                    progress: Int,
+                    fromUser: Boolean,
+                ) {
+                    value.text = "$progress%"
+                    if (fromUser) onChange(progress)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) {}
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {}
+            },
+        )
+        row.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        return row
+    }
+
+    /**
+     * 紧凑两段式滑动块（放在设置标题同一行右侧，96×28dp）。
+     *
+     * 全自绘而不是用子 View：子 View 宽度要等 layout 后才知道，首帧会是一片空白，
+     * 用户报「刚进设置框看不到状态、点一下才显示」正是这个问题；自绘在 onDraw 里
+     * 直接按当前 width/height 画轨道、滑块和两段文字，任何一帧都是完整状态。
+     *
+     * 配色固定（不随主题）：轨道 #2A2F2B、描边 #5E665E、滑块墨绿 #2F6B3F、
+     * 选中字 #F2F7F2、未选中字 #E6ECE6。
+     */
+    private inner class SegmentedBlock(
+        labels: List<String>,
+        initialIndex: Int,
+        private val onPick: (Int) -> Unit,
+    ) : View(context) {
+        private val labelList = labels.toList()
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(1).toFloat()
+                color = 0xFF5E665E.toInt()
+            }
+        private val textPaint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = dp(11).toFloat()
+            }
+        private val trackRect = RectF()
+        private val sliderRect = RectF()
+        private var index = initialIndex.coerceIn(0, labelList.size - 1)
+
+        init {
+            isClickable = true
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val pad = dp(2).toFloat()
+            val radius = (h - pad * 2) / 2f
+            fillPaint.color = 0xFF2A2F2B.toInt()
+            trackRect.set(0f, 0f, w, h)
+            canvas.drawRoundRect(trackRect, radius, radius, fillPaint)
+            canvas.drawRoundRect(trackRect, radius, radius, strokePaint)
+
+            val segW = (w - pad * 2) / labelList.size.coerceAtLeast(1)
+            sliderRect.set(pad + segW * index, pad, pad + segW * (index + 1), h - pad)
+            fillPaint.color = 0xFF2F6B3F.toInt()
+            canvas.drawRoundRect(sliderRect, radius, radius, fillPaint)
+
+            val baseline = h / 2f - (textPaint.ascent() + textPaint.descent()) / 2f
+            labelList.forEachIndexed { i, label ->
+                textPaint.color = if (i == index) 0xFFF2F7F2.toInt() else 0xFFE6ECE6.toInt()
+                canvas.drawText(label, pad + segW * (i + 0.5f), baseline, textPaint)
+            }
+        }
+
+        private fun select(i: Int) {
+            val next = i.coerceIn(0, labelList.size - 1)
+            if (next == index) return
+            index = next
+            invalidate()
+            onPick(index)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (labelList.size < 2) return super.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN,
+                MotionEvent.ACTION_MOVE,
+                -> {
+                    val pad = dp(2).toFloat()
+                    val per = (width - pad * 2) / labelList.size
+                    if (per > 0f) select(((event.x - pad) / per).toInt())
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    performClick()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> return true
+                else -> return super.onTouchEvent(event)
+            }
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
+    }
+
+    /**
+     * 开关：开启时整块绿色底、圆球落在右侧；关闭时深灰底 + 描边、圆球在左侧。
+     *
+     * 圆球位置用 translationX 而不是改 gravity——改 LayoutParams 不会自动重排，
+     * 只有下一次整表 layout 才会跳过去，表现为「颜色变了、圆球不动」。
+     */
+    private fun toggleSwitch(
+        initial: Boolean,
+        onChange: (Boolean) -> Unit,
+    ): View {
+        val trackW = dp(46)
+        val trackH = dp(26)
+        val knobSize = dp(20)
+        val inset = dp(3)
+        val track = FrameLayout(context)
+        val trackBg = GradientDrawable()
+        val knob =
+            View(context).apply {
+                layoutParams =
+                    FrameLayout.LayoutParams(knobSize, knobSize).apply {
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        leftMargin = inset
+                    }
+                background =
+                    GradientDrawable().apply {
+                        setColor(0xFFF7F7F7.toInt())
+                        cornerRadius = knobSize / 2f
+                    }
+            }
+        fun apply(checked: Boolean) {
+            // 开启：整块墨绿底；关闭：深灰底。两者和面板底色都有明显对比。
+            trackBg.setColor(if (checked) 0xFF2F6B3F.toInt() else 0xFF50564F.toInt())
+            trackBg.cornerRadius = trackH / 2f
+            trackBg.setStroke(dp(1), if (checked) 0xFF1E4A2A.toInt() else 0xFF7A817A.toInt())
+            track.background = trackBg
+            knob.translationX = if (checked) (trackW - knobSize - inset * 2).toFloat() else 0f
+        }
+        track.addView(knob)
+        track.layoutParams = LinearLayout.LayoutParams(trackW, trackH)
+        track.isClickable = true
+        var checked = initial
+        apply(checked)
+        track.setOnClickListener {
+            checked = !checked
+            apply(checked)
+            onChange(checked)
+        }
+        return track
+    }
+
+    private fun toolbarItemRow(item: ToolbarItems.Item): View {
+        val row =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                isFocusable = true
+                setPadding(dp(2), dp(6), dp(2), dp(6))
+            }
+        val iconView = ImageView(context)
+        val drawable = toolbarIcon(item.iconStyle) ?: toolbarIcon(fallbackIconOf(item))
+        if (drawable != null) {
+            iconView.setImageDrawable(drawable)
+            row.addView(iconView, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
+        } else {
+            // 主题没给这个按钮配图标（文字/字体样式），用首字当图标，别再让整行「只有名字」。
+            row.addView(
+                TextView(context).apply {
+                    text = item.label.take(1)
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    setTextColor(colorKeyText)
+                    background =
+                        GradientDrawable().apply {
+                            cornerRadius = dp(5).toFloat()
+                            setColor(0x1FFFFFFF)
+                            setStroke(dp(1), 0x33FFFFFF)
+                        }
+                },
+                LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) },
+            )
+        }
+        val textCol =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+        textCol.addView(
+            TextView(context).apply {
+                text = item.label
+                textSize = 12f
+                includeFontPadding = false
+                setTextColor(colorKeyText)
+            },
+        )
+        // 附上原始 action：主题里两个按钮重名时，靠它区分谁是谁。
+        textCol.addView(
+            TextView(context).apply {
+                text = item.key
+                textSize = 8f
+                includeFontPadding = false
+                setTextColor(colorSub)
+                maxLines = 1
+            },
+        )
+        row.addView(textCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val check =
+            TextView(context).apply {
+                textSize = 11f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+            }
+        row.addView(check, LinearLayout.LayoutParams(dp(20), dp(20)))
+        fun applyCheck() {
+            val shown = !ToolbarItems.isHidden(item.key)
+            check.text = if (shown) "✓" else ""
+            check.setTextColor(colorBack)
+            check.background =
+                GradientDrawable().apply {
+                    cornerRadius = dp(5).toFloat()
+                    setColor(if (shown) colorAccent else 0x00000000)
+                    setStroke(dp(1), if (shown) colorAccent else colorSub)
+                }
+        }
+        applyCheck()
+        row.setOnClickListener {
+            ToolbarItems.setHidden(item.key, !ToolbarItems.isHidden(item.key))
+            applyCheck()
+            refreshToolbarBar()
+        }
+        return row
+    }
+
+    /** 主题没给图标时按功能补一个内置图标（cmd_* 都要选字体里真实存在的名字）。 */
+    private fun fallbackIconOf(item: ToolbarItems.Item): String {
+        val label = item.label
+        val key = item.key.lowercase()
+        return when {
+            label.contains("语音") || key.contains("voice") -> "ic@cmd_microphone"
+            label.contains("伸缩") || key.contains("resize") -> "ic@cmd_arrow_expand"
+            label.contains("悬浮") || key.contains("float") -> "ic@cmd_open_in_new"
+            label.contains("输入法") || key.contains("switch") -> "ic@cmd_swap_horizontal"
+            label.contains("主题") || key.contains("theme") -> "ic@cmd_palette"
+            label.contains("键盘") || key.contains("keyboard") -> "ic@cmd_keyboard"
+            label.contains("设置") || key.contains("settings") -> "ic@cmd_cog"
+            label.contains("剪贴") || key.contains("clip") -> "ic@cmd_clipboard_text"
+            label.contains("符号") || key.contains("symbol") -> "ic@cmd_symbol"
+            label.contains("表情") || key.contains("emoji") || key.contains("emoticon") -> "ic@cmd_emoticon_outline"
+            label.contains("撤销") || key.contains("undo") -> "ic@cmd_undo"
+            label.contains("重做") || key.contains("redo") -> "ic@cmd_redo"
+            label.contains("回车") || label.contains("换行") || key.contains("enter") || key.contains("return") -> "ic@cmd_keyboard_return"
+            label.contains("退格") || label.contains("删除") || key.contains("backspace") -> "ic@cmd_backspace"
+            label.contains("空格") || key.contains("space") -> "ic@cmd_keyboard_space"
+            label.contains("隐藏") || key.contains("hide") -> "ic@cmd_keyboard_close"
+            label.contains("计算器") || key.contains("calc") -> "ic@cmd_calculator"
+            label.contains("截图") || key.contains("shot") -> "ic@cmd_monitor_screenshot"
+            label.contains("手写") || key.contains("draw") -> "ic@cmd_draw"
+            else -> ""
+        }
+    }
+
+    private fun toolbarIcon(style: String): Drawable? =
+        runCatching {
+            val raw = style.removePrefix("ic@")
+            require(raw.isNotEmpty())
+            val name = if (raw.startsWith("cmd")) raw else "cmd_$raw"
+            IconicsDrawable(context, name).apply {
+                sizePx = dp(20)
+                colorFilter = PorterDuffColorFilter(colorKeyText, PorterDuff.Mode.SRC_IN)
+            }
+        }.getOrNull()
 
     private fun styleTab(
         tab: TextView,
@@ -621,6 +1232,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
         when (id) {
             "" -> "未显示键盘"
             "default", "wanxiang" -> "26 键"
+            "wanxiang_26nodigit" -> "26 键·无数字行"
             "wanxiang_t9" -> "九宫格"
             "wanxiang_18key" -> "18 键"
             "wanxiang_14key" -> "14 键"

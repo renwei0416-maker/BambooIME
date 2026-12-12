@@ -2,7 +2,7 @@
 ---@type { [string]: PresetKey }
 local pk = {
   -- 功能键
-  Escape             = { label = "ic@keyboard-esc", send = "Escape" },
+  Escape             = { label = "ic@keyboard_esc", send = "Escape" },
   -- ── 编辑区快捷操作（退格键手势 / 字母 D 长按） ─────────────
   -- 清空编辑区：交给苍竹的 BambooClear（走 InputConnection 一次性删除光标前后全部内容，
   -- 比连发「全选 + 退格」稳，不会因为全选异步还没生效就被退格抢先）。
@@ -12,27 +12,27 @@ local pk = {
   DeleteLine = { text = "BambooDeleteLine" },                                                -- 苍竹：删到行首
   WordDelete = { text = "BambooDeleteWord" },                                                 -- 苍竹：删除光标前的一个词
 
-  Home               = { label = "ic@arrow-collapse-left", send = "Home" },
-  End                = { label = "ic@arrow-collapse-right", send = "End" },
-  Page_Up            = { label = "ic@page-first", send = "Page_Up" },
-  Page_Down          = { label = "ic@page-last", send = "Page_Down" },
-  Delete             = { label = "ic@delete-forever", send = "Delete" },
-  BackSpace          = { label = "ic@backspace-outline", repeatable = true, send = "BackSpace" },
-  Tab                = { label = "ic@keyboard-tab", repeatable = true, send = "Tab" },
-  Enter              = { label = "ic@keyboard-return", send = "Return" },
+  Home               = { label = "ic@arrow_collapse_left", send = "Home" },
+  End                = { label = "ic@arrow_collapse_right", send = "End" },
+  Page_Up            = { label = "ic@page_first", send = "Page_Up" },
+  Page_Down          = { label = "ic@page_last", send = "Page_Down" },
+  Delete             = { label = "ic@delete_forever", send = "Delete" },
+  BackSpace          = { label = "ic@backspace_outline", repeatable = true, send = "BackSpace" },
+  Tab                = { label = "ic@keyboard_tab", repeatable = true, send = "Tab" },
+  Enter              = { label = "ic@keyboard_return", send = "Return" },
   -- 苍竹 AI：回车键上滑/右滑。这里用「动作名」（text 通道）直连宿主，不再依赖组合键；
   -- 组合键（Ctrl+; / Ctrl+Alt+;）仍然保留在设置里，是给外接键盘和自定义 send: 绑定用的。
   AI                 = { label = "AI", popup_label = "AI", text = "BambooAiSend" },
   ClipboardAI        = { label = "剪贴板", popup_label = "剪贴板AI", text = "BambooAiClip" },
-  Shift              = { label = "ic@apple-keyboard-shift", functional = true, send = "Shift_L", shift_lock = "long" },
-  CapsLock           = { label = "ic@apple-keyboard-caps", functional = true, send = "Shift_L", shift_lock = "click" },
-  Ctrl               = { label = "ic@apple-keyboard-command", send = "Control_L" },
-  Alt                = { label = "ic@apple-keyboard-option", send = "Alt_L" },
-  Space              = { label = "ic@keyboard-space", slide_cursor = true, send = "space" },
-  Down               = { label = "ic@arrow-down-bold", repeatable = true, send = "Down" },
-  Left               = { label = "ic@arrow-left-bold", repeatable = true, send = "Left" },
-  Right              = { label = "ic@arrow-right-bold", repeatable = true, send = "Right" },
-  Up                 = { label = "ic@arrow-up-bold", repeatable = true, send = "Up" },
+  Shift              = { label = "ic@apple_keyboard_shift", functional = true, send = "Shift_L", shift_lock = "long" },
+  CapsLock           = { label = "ic@apple_keyboard_caps", functional = true, send = "Shift_L", shift_lock = "click" },
+  Ctrl               = { label = "ic@apple_keyboard_command", send = "Control_L" },
+  Alt                = { label = "ic@apple_keyboard_option", send = "Alt_L" },
+  Space              = { label = "ic@keyboard_space", slide_cursor = true, send = "space" },
+  Down               = { label = "ic@arrow_down_bold", repeatable = true, send = "Down" },
+  Left               = { label = "ic@arrow_left_bold", repeatable = true, send = "Left" },
+  Right              = { label = "ic@arrow_right_bold", repeatable = true, send = "Right" },
+  Up                 = { label = "ic@arrow_up_bold", repeatable = true, send = "Up" },
 
   -- App 功能
   VoiceAssist        = { label = "ic@microphone", send = "VOICE_ASSIST" },                                 -- 语音识别
@@ -40,27 +40,27 @@ local pk = {
   -- 只是识别出文字后，若当前在某个 AI 模式里就顺带把这段文字交给该模式处理；未进模式则只上屏。
   -- 必须写 text 而不是 send：send 会被当键码解析，认不出就整条吞掉（表现为长按没反应）。
   VoiceAi            = { label = "ic@microphone", text = "BambooVoiceAi" },                              -- 按住说话（语音 + AI）
-  HideKeyboard       = { label = "ic@keyboard-close", send = "BACK" },                                     -- 收起键盘
-  ThemeReload        = { label = "ic@cookie-refresh-outline", command = "set_theme", option = "$reload" }, -- 刷新主题
+  HideKeyboard       = { label = "ic@keyboard_close", send = "BACK" },                                     -- 收起键盘
+  ThemeReload        = { label = "ic@cookie_refresh_outline", command = "set_theme", option = "$reload" }, -- 刷新主题
   ZiTools            = { label = "ic@magnify", command = "run", option = "https://zi.tools/zi/%1$s" },     -- 字统网查字
 BaiduSearch        = { label = "百", popup_label = "百", command = "run", option = "https://www.baidu.com/s?wd=%1$s" }, -- 百度查上屏的字
-  Deploy             = { label = "ic@archive-refresh-outline", command = "apply", option = "DEPLOY" },     -- 重新部署方案
+  Deploy             = { label = "ic@archive_refresh_outline", command = "apply", option = "DEPLOY" },     -- 重新部署方案
   Sync               = { label = "ic@sync", command = "apply", option = "SYNC_USER_DATA" },                -- 同步用户数据
   Restart            = { label = "ic@restart", command = "apply", option = "RESTART_RIME" },               -- 重启 Rime
-  Settings           = { label = "ic@cog-outline", send = "SETTINGS" },                                    -- 设置
-  Info               = { label = "ic@information-outline", text = "BambooAbout" },                                -- 关于
-  SchemeList         = { label = "ic@list-box-outline", send = "MENU" },                                   -- 方案列表
-  ThemeList          = { label = "ic@palette-swatch-outline", send = "SETTINGS", option = "theme" },       -- 主题列表
-  ColorList          = { label = "ic@palette-outline", send = "PROG_RED" },                                -- 配色列表
+  Settings           = { label = "ic@cog_outline", send = "SETTINGS" },                                    -- 设置
+  Info               = { label = "ic@information_outline", text = "BambooAbout" },                                -- 关于
+  SchemeList         = { label = "ic@list_box_outline", send = "MENU" },                                   -- 方案列表
+  ThemeList          = { label = "ic@palette_swatch_outline", send = "SETTINGS", option = "theme" },       -- 主题列表
+  ColorList          = { label = "ic@palette_outline", send = "PROG_RED" },                                -- 配色列表
   IMESwitch          = { label = "ic@web", send = "LANGUAGE_SWITCH" },                                     -- 输入法切换
 
   -- 编辑键
-  SelectAll          = { label = "ic@select-all", send = "Control+a" },    -- 全选
-  Cut                = { label = "ic@content-cut", send = "Control+x" },   -- 剪切
-  Copy               = { label = "ic@content-copy", send = "Control+c" },  -- 复制
-  Paste              = { label = "ic@content-paste", send = "Control+v" }, -- 粘贴
-  Undo               = { label = "ic@rotate-left", send = "Control+z" },   -- 撤销
-  Redo               = { label = "ic@rotate-right", send = "Control+y" },  -- 重做
+  SelectAll          = { label = "ic@select_all", send = "Control+a" },    -- 全选
+  Cut                = { label = "ic@content_cut", send = "Control+x" },   -- 剪切
+  Copy               = { label = "ic@content_copy", send = "Control+c" },  -- 复制
+  Paste              = { label = "ic@content_paste", send = "Control+v" }, -- 粘贴
+  Undo               = { label = "ic@rotate_left", send = "Control+z" },   -- 撤销
+  Redo               = { label = "ic@rotate_right", send = "Control+y" },  -- 重做
 
   -- 状态切换
   FloatingSwitch     = { toggle = "_floating_keyboard", send = "SWITCH_CHARSET", states = { "停靠模式", "悬浮模式" } }, -- 悬浮键盘切换
@@ -72,10 +72,10 @@ BaiduSearch        = { label = "百", popup_label = "百", command = "run", opti
 
   -- 键盘切换
   KeyboardDefault    = { label = "ic@keyboard", send = "Eisu_toggle", select = ".default" },             -- 默认键盘
-  KeyboardPrior      = { label = "ic@page-previous", send = "Eisu_toggle", select = ".prior" },          -- 上一个键盘
-  KeyboardNext       = { label = "ic@page-next", send = "Eisu_toggle", select = ".next" },               -- 下一个键盘
-  KeyboardCalculator = { label = "ic@calculator-variant", send = "Eisu_toggle", select = "calculator" }, -- 计算器键盘
-  KeyboardEditor     = { label = "ic@square-edit-outline", send = "Eisu_toggle", select = "editor" },    -- 编辑键盘
+  KeyboardPrior      = { label = "ic@page_previous", send = "Eisu_toggle", select = ".prior" },          -- 上一个键盘
+  KeyboardNext       = { label = "ic@page_next", send = "Eisu_toggle", select = ".next" },               -- 下一个键盘
+  KeyboardCalculator = { label = "ic@numeric", send = "Eisu_toggle", select = "calculator" }, -- 计算器键盘
+  KeyboardEditor     = { label = "ic@square_edit_outline", send = "Eisu_toggle", select = "editor" },    -- 编辑键盘
   KeyboardNumber     = { label = "ic@numeric", send = "Eisu_toggle", select = "number" },                -- 数字键盘
   KeyboardSettings   = { label = "ic@cogs", send = "Eisu_toggle", select = "settings" },                 -- 设置键盘
   Keyboard45key4pai  = { label = "七", popup_label = "七", send = "Eisu_toggle", select = "qijian" },            -- 万象四排 45 键
@@ -106,29 +106,29 @@ AiPanel            = { label = "AI", popup_label = "'ic@robot'", text = "BambooA
   -- 方案切换（需配合方案使用）
 
   -- 窗口切换
-  WindowMenu         = { label = "ic@tune-variant", command = "menu_keyboard" },              -- 方案开关页面
-  WindowClipboard    = { label = "ic@clipboard-list-outline", command = "clipboard_window" }, -- 剪贴板
+  WindowMenu         = { label = "ic@tune_variant", command = "menu_keyboard" },              -- 方案开关页面
+  WindowClipboard    = { label = "ic@clipboard_list_outline", command = "clipboard_window" }, -- 剪贴板
 
   -- 流体键盘
   LiquidExit         = { label = "ic@keyboard", command = "liquid_keyboard", option = "-1" },           -- 退出流体键盘
-  LiquidTabs         = { label = "ic@format-list-text", command = "liquid_keyboard", option = "tabs" }, -- 流体键盘导航页面
+  LiquidTabs         = { label = "ic@format_list_text", command = "liquid_keyboard", option = "tabs" }, -- 流体键盘导航页面
   LiquidHistory      = { label = "ic@history", command = "liquid_keyboard", option = "history" },       -- 符号历史记录
   LiquidAscii        = { label = "ic@symbol", command = "liquid_keyboard", option = "ascii" },          -- ascii 符号
   LiquidEmoji        = { label = "ic@cat", command = "liquid_keyboard", option = "emoji" },             -- emoji 符号
 
   -- Rime 方案相关
-  CandDelete         = { label = "ic@delete-forever", send = "Control+Delete" },                     -- 删除选中候选
-  CandLeft           = { label = "ic@pan-left", send = "Control+j" },                                -- 提前选中候选位置
-  CandRight          = { label = "ic@pan-right", send = "Control+k" },                               -- 推后选中候选位置
-  CandReset          = { label = "ic@lock-reset", send = "Control+l" },                              -- 重置选中候选位置
+  CandDelete         = { label = "ic@delete_forever", send = "Control+Delete" },                     -- 删除选中候选
+  CandLeft           = { label = "ic@pan_left", send = "Control+j" },                                -- 提前选中候选位置
+  CandRight          = { label = "ic@pan_right", send = "Control+k" },                               -- 推后选中候选位置
+  CandReset          = { label = "ic@lock_reset", send = "Control+l" },                              -- 重置选中候选位置
   CandTop            = { label = "ic@pin", send = "Control+p" },                                     -- 置顶选中候选
   CandPin            = { label = "ic@pin", send = "Control+t" },                                     -- 置顶/取消置顶选中候选
-  CandUp             = { label = "ic@pan-up", send = "Control+equal" },                              -- 上移选中的 pin 候选
-  CandDown           = { label = "ic@pan-down", send = "Control+plus" },                             -- 下移选中的 pin 候选
+  CandUp             = { label = "ic@pan_up", send = "Control+equal" },                              -- 上移选中的 pin 候选
+  CandDown           = { label = "ic@pan_down", send = "Control+plus" },                             -- 下移选中的 pin 候选
   ReverseLookup      = { label = "ic@magnify", text = "`" },                                         -- 反查
-  AddDict            = { label = "ic@pen-plus", text = "``" },                                       -- 造词
-  Calculator         = { label = "ic@calculator-variant", actions = { "KeyboardCalculator", "V" } }, -- 计算器
-  T9Clean            = { label = "ic@close-octagon-outline", command = "sidebar_clear" },                 -- T9 布局清空
+  AddDict            = { label = "ic@pen_plus", text = "``" },                                       -- 造词
+  Calculator         = { label = "ic@calculator_variant", actions = { "KeyboardCalculator" } }, -- 计算器（native 直算，不再先上屏 V）
+  T9Clean            = { label = "ic@close_octagon_outline", command = "sidebar_clear" },                 -- T9 布局清空
 
   -- 计算器函数
   -- ==== ASCII 处理 ====

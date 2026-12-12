@@ -86,12 +86,12 @@ local theme = theme {
     enter_label_mode = 3,
     enter_labels = {
       go = "ic@web",
-      done = "ic@keyboard-return",
-      next = "ic@keyboard-return",
-      pre = "ic@keyboard-return",
+      done = "ic@keyboard_return",
+      next = "ic@keyboard_return",
+      pre = "ic@keyboard_return",
       search = "ic@magnify",
-      send = "ic@keyboard-return",
-      default = "ic@keyboard-return",
+      send = "ic@keyboard_return",
+      default = "ic@keyboard_return",
     },
 
     auto_caps = false,
@@ -162,10 +162,10 @@ local theme = theme {
     nav_width = 41,
     background = "back_color",
     buttons = {
-      { action = "Up",              foreground = { style = "ic@arrow-up-bold",   font_size = 12, padding = 2, normal = "text_color" } },
-      { action = "Down",            foreground = { style = "ic@arrow-down-bold", font_size = 12, padding = 2, normal = "text_color" } },
-      { action = "BackSpace",       foreground = { style = "ic@backspace-outline", font_size = 12, padding = 2, normal = "text_color" } },
-      { action = "CommitScriptText", foreground = { style = "ic@keyboard-return", font_size = 12, padding = 2, normal = "text_color" } },
+      { action = "Up",              foreground = { style = "ic@arrow_up_bold",   font_size = 12, padding = 2, normal = "text_color" } },
+      { action = "Down",            foreground = { style = "ic@arrow_down_bold", font_size = 12, padding = 2, normal = "text_color" } },
+      { action = "BackSpace",       foreground = { style = "ic@backspace_outline", font_size = 12, padding = 2, normal = "text_color" } },
+      { action = "CommitScriptText", foreground = { style = "ic@keyboard_return", font_size = 12, padding = 2, normal = "text_color" } },
     },
     -- 候选长按弹窗
     popup_width = 60,
@@ -194,7 +194,7 @@ local theme = theme {
   -- 顶部工具栏
   -- ======================================================================
   tool_bar = toolbar {
-    back_style = "ic@chevron-triple-left",
+    back_style = "ic@chevron_triple_left",
     primary_button = {
       action = "KeyboardSettings",
       background = {
@@ -213,15 +213,15 @@ local theme = theme {
       },
     },
     buttons = {
-      { action = "HideKeyboard",   foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@keyboard-close" } },
-      { action = "VoiceSwitch",    foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@microphone", "ic@stop-circle" } } },
+      { action = "HideKeyboard",   foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@keyboard_close" } },
+      { action = "VoiceSwitch",    foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@microphone", "ic@stop_circle" } } },
       { action = "BambooSymbol",  foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@symbol" } },
-      { action = "WindowClipboard", foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@clipboard-list-outline" } },
-      { action = "KeyboardEditor", foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@cursor-move" } },
-      { action = "Redo",           foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@rotate-right" } },
-      { action = "Undo",           foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@rotate-left" } },
-      { action = "FloatingSwitch", foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@dock-window", "ic@keyboard-outline" } } },
-      { action = "OneHandSwitch",  foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@keyboard-variant", "ic@keyboard-outline" } } },
+      { action = "WindowClipboard", foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@clipboard_list_outline" } },
+      { action = "KeyboardEditor", foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@cursor_move" } },
+      { action = "Redo",           foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@rotate_right" } },
+      { action = "Undo",           foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@rotate_left" } },
+      { action = "FloatingSwitch", foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@dock_window", "ic@keyboard_outline" } } },
+      { action = "OneHandSwitch",  foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@keyboard_variant", "ic@keyboard_outline" } } },
     },
   },
 
@@ -235,6 +235,7 @@ local theme = theme {
   -- ======================================================================
   preset_keyboards = {
     default = safe_require("gboard.layouts.gboard_45keys"),                     -- Gboard 45 键
+    wanxiang_26nodigit = safe_require("gboard.layouts.26keys_nodigit"), -- 26 键·无数字行（面板「26 键·无数字行」按钮）
     number = safe_require("gboard.layouts.number"),                             -- 数字键盘
     editor = safe_require("gboard.layouts.editor"),                             -- 编辑键盘（方向键等）
     calculator = safe_require("gboard.layouts.calculator"),                     -- 计算器

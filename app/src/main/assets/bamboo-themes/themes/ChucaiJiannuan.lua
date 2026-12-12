@@ -183,10 +183,10 @@ local theme = theme {
     button_font = font_combo,            -- [string[]] 工具栏按钮字体，复用字体组合
     background = "back_color",          -- [string] 工具栏背景，查表取配色back_color
     buttons = {
-      { action = "Up",               foreground = { style = "ic@arrow-up-bold", font_size = 12 } },    -- 上翻候选
-      { action = "Down",             foreground = { style = "ic@arrow-down-bold", font_size = 12 } },  -- 下翻候选
-      { action = "BackSpace",        foreground = { style = "ic@backspace-outline", font_size = 12 } },-- 删除
-      { action = "CommitScriptText", foreground = { style = "ic@keyboard-return", font_size = 12 } }  -- 上屏编码
+      { action = "Up",               foreground = { style = "ic@arrow_up_bold", font_size = 12 } },    -- 上翻候选
+      { action = "Down",             foreground = { style = "ic@arrow_down_bold", font_size = 12 } },  -- 下翻候选
+      { action = "BackSpace",        foreground = { style = "ic@backspace_outline", font_size = 12 } },-- 删除
+      { action = "CommitScriptText", foreground = { style = "ic@keyboard_return", font_size = 12 } }  -- 上屏编码
     },
 
     -- 候选词长按弹出通用菜单
@@ -218,7 +218,7 @@ local theme = theme {
   -- ========================================================================
   tool_bar = toolbar {
     button_font = font_combo,                -- 工具栏全部按钮字体
-    back_style = "ic@chevron-triple-left",   -- 工具栏返回图标
+    back_style = "ic@chevron_triple_left",   -- 工具栏返回图标
     primary_button = { -- 工具栏左侧固定主圆形按钮：打开键盘设置
       action = "KeyboardSettings",
       background = {
@@ -244,7 +244,7 @@ local theme = theme {
           font_size = 18,
           padding = 2,
           normal = "text_color",
-          style = "ic@keyboard-close"
+          style = "ic@keyboard_close"
         }
       },
       {
@@ -253,7 +253,7 @@ local theme = theme {
           font_size = 18,
           padding = 2,
           normal = "text_color",
-          option_styles = { "ic@microphone", "ic@stop-circle" }
+          option_styles = { "ic@microphone", "ic@stop_circle" }
         }
       },
       {
@@ -271,7 +271,7 @@ local theme = theme {
           font_size = 18,
           padding = 2,
           normal = "text_color",
-          style = "ic@clipboard-list-outline"
+          style = "ic@clipboard_list_outline"
         }
       },
       {
@@ -280,7 +280,7 @@ local theme = theme {
           font_size = 18,
           padding = 2,
           normal = "text_color",
-          style = "ic@cursor-move"
+          style = "ic@cursor_move"
         }
       },
       {
@@ -289,7 +289,7 @@ local theme = theme {
           font_size = 18,
           padding = 2,
           normal = "text_color",
-          style = "ic@rotate-right"
+          style = "ic@rotate_right"
         }
       },
       {
@@ -298,7 +298,7 @@ local theme = theme {
           font_size = 18,
           padding = 2,
           normal = "text_color",
-          style = "ic@rotate-left"
+          style = "ic@rotate_left"
         }
       },
       {
@@ -307,7 +307,7 @@ local theme = theme {
           font_size = 18,
           padding = 2,
           normal = "text_color",
-          option_styles = { "ic@dock-window", "ic@keyboard-outline" }
+          option_styles = { "ic@dock_window", "ic@keyboard_outline" }
         }
       },
       {
@@ -316,7 +316,7 @@ local theme = theme {
           font_size = 18,
           padding = 2,
           normal = "text_color",
-          option_styles = { "ic@keyboard-variant", "ic@keyboard-outline" }
+          option_styles = { "ic@keyboard_variant", "ic@keyboard_outline" }
         }
       }
     }
@@ -334,6 +334,7 @@ local theme = theme {
   -- ========================================================================
   preset_keyboards = {
     default          = safe_require("cjn.layouts.45keys"),        -- 默认主布局：出彩·渐暖 45 键
+    wanxiang_26nodigit = safe_require("cjn.layouts.26keys_nodigit"), -- 26 键·无数字行（面板「26 键·无数字行」按钮）
     calculator       = safe_require("cjn.layouts.calculator"),        -- 计算器布局
     editor           = safe_require("cjn.layouts.editor"),            -- 编辑方向键布局
     number           = safe_require("cjn.layouts.number"),            -- 数字布局

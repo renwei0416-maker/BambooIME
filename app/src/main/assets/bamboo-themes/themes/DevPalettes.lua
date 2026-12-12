@@ -86,11 +86,11 @@ local theme_tbl = theme {
     enter_labels = {
       go      = "ic@web",
       done    = "ic@check",
-      next    = "ic@keyboard-return",
-      pre     = "ic@keyboard-return",
+      next    = "ic@keyboard_return",
+      pre     = "ic@keyboard_return",
       search  = "ic@magnify",
-      send    = "ic@keyboard-return",
-      default = "ic@keyboard-return",
+      send    = "ic@keyboard_return",
+      default = "ic@keyboard_return",
     },
 
     auto_caps = false,
@@ -147,10 +147,10 @@ local theme_tbl = theme {
     nav_width = 41,
     background = "back_color",
     buttons = {
-      { action = "Up",              foreground = { style = "ic@arrow-up-bold",      font_size = 12 } },
-      { action = "Down",            foreground = { style = "ic@arrow-down-bold",    font_size = 12 } },
-      { action = "BackSpace",       foreground = { style = "ic@backspace-outline",  font_size = 12 } },
-      { action = "CommitScriptText", foreground = { style = "ic@keyboard-return",   font_size = 12 } },
+      { action = "Up",              foreground = { style = "ic@arrow_up_bold",      font_size = 12 } },
+      { action = "Down",            foreground = { style = "ic@arrow_down_bold",    font_size = 12 } },
+      { action = "BackSpace",       foreground = { style = "ic@backspace_outline",  font_size = 12 } },
+      { action = "CommitScriptText", foreground = { style = "ic@keyboard_return",   font_size = 12 } },
     },
     popup_width = 60,
     popup_text_size = 18,
@@ -177,7 +177,7 @@ local theme_tbl = theme {
   -- 顶部工具栏
   -- ============================================================
   tool_bar = toolbar {
-    back_style = "ic@chevron-triple-left",
+    back_style = "ic@chevron_triple_left",
     primary_button = {
       action = "KeyboardSettings",
       background = {
@@ -196,15 +196,15 @@ local theme_tbl = theme {
       },
     },
     buttons = {
-      { action = "HideKeyboard",   foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@keyboard-close" } },
-      { action = "VoiceSwitch",    foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@microphone", "ic@stop-circle" } } },
+      { action = "HideKeyboard",   foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@keyboard_close" } },
+      { action = "VoiceSwitch",    foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@microphone", "ic@stop_circle" } } },
       { action = "BambooSymbol",  foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@symbol" } },
-      { action = "WindowClipboard", foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@clipboard-list-outline" } },
-      { action = "KeyboardEditor", foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@cursor-move" } },
-      { action = "Redo",           foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@rotate-right" } },
-      { action = "Undo",           foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@rotate-left" } },
-      { action = "FloatingSwitch", foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@dock-window", "ic@keyboard-outline" } } },
-      { action = "OneHandSwitch",  foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@keyboard-variant", "ic@keyboard-outline" } } },
+      { action = "WindowClipboard", foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@clipboard_list_outline" } },
+      { action = "KeyboardEditor", foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@cursor_move" } },
+      { action = "Redo",           foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@rotate_right" } },
+      { action = "Undo",           foreground = { font_size = 18, padding = 2, normal = "text_color", style = "ic@rotate_left" } },
+      { action = "FloatingSwitch", foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@dock_window", "ic@keyboard_outline" } } },
+      { action = "OneHandSwitch",  foreground = { font_size = 18, padding = 2, normal = "text_color", option_styles = { "ic@keyboard_variant", "ic@keyboard_outline" } } },
     },
   },
 
@@ -218,6 +218,7 @@ local theme_tbl = theme {
   -- ============================================================
   preset_keyboards = {
     default          = safe_require("dev.layouts.45keys"),          -- 三排 45 键
+    wanxiang_26nodigit = safe_require("dev.layouts.26keys_nodigit"), -- 26 键·无数字行（面板「26 键·无数字行」按钮）
     qijian           = safe_require("dev.layouts.45keys_4pai"),     -- 四排 45 键
     wanxiang_t9 = safe_require("dev.layouts.17keys"),       -- Dev T9 九宫
     wanxiang_18key = safe_require("dev.layouts.37keys_zrm"),    -- Dev 18 键

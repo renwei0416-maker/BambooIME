@@ -6,13 +6,26 @@
 package com.osfans.trime.ime.bar
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.util.Size
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestion
 import android.view.inputmethod.InlineSuggestionsResponse
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.ViewAnimator
 import android.widget.inline.InlineContentView
 import androidx.annotation.Keep
@@ -23,6 +36,7 @@ import com.osfans.trime.R
 import com.osfans.trime.core.RimeMessage
 import com.osfans.trime.data.db.ClipboardHelper
 import com.osfans.trime.data.prefs.AppPrefs
+import com.osfans.trime.data.prefs.PreferenceDelegate
 import com.osfans.trime.data.theme.ColorManager
 import com.osfans.trime.data.theme.KeyActionManager
 import com.osfans.trime.data.theme.Theme
@@ -74,16 +88,38 @@ class InputBarDelegate : InputBroadcastReceiver {
     private val prefs = AppPrefs.defaultInstance()
 
     private val hideQuickBar by prefs.keyboard.hideInputBar
-    private val disableWindowOnLandscape by prefs.candidates.disableWindowOnLandscape
+
+    /** 隐藏工具栏后，工具栏是否被用户点开（展开图标是开关，收起=只留三角）。 */
+    private var toolbarExpanded = false
+
+    @Keep
+    private val toolbarPrefsChangeListener =
+        PreferenceDelegate.OnChangeListener<String> { _, _ ->
+            refreshToolbarChrome()
+        }
+
+    /** 设置页/面板里拖不透明度滑条时只重画把手，不重排整条工具栏。 */
+    @Keep
+    private val toolbarAlphaChangeListener =
+        PreferenceDelegate.OnChangeListener<Int> { _, _ ->
+            refreshHandleAlpha()
+        }
+
+    init {
+        prefs.keyboard.toolbarHiddenItems.registerOnChangeListener(toolbarPrefsChangeListener)
+        prefs.keyboard.toolbarHandleAlpha.registerOnChangeListener(toolbarAlphaChangeListener)
+    }
+
+    /**
+     * 隐藏工具栏且收起、又没有候选时，条子整块收起（高度为 0，键盘上移到条子原来的位置）；
+     * 一旦有候选、或用户点三角展开，条子恢复原高，行为和没开「隐藏工具栏」一样。
+     */
+    private val collapsedNoCandidates: Boolean
+        get() = hideQuickBar && !toolbarExpanded &&
+            barStateMachine.currentState == QuickBarStateMachine.State.Always
 
     private val shouldShowInputBar: Boolean
-        get() {
-            val isLandscape = context.resources.configuration.isLandscape()
-            // Show input bar when:
-            // 1. Not hidden by preference, OR
-            // 2. Temporarily shown in landscape mode despite being hidden
-            return !hideQuickBar || (disableWindowOnLandscape && isLandscape)
-        }
+        get() = !collapsedNoCandidates
 
     private val clipboardSuggestion by prefs.clipboard.clipboardSuggestion
     private val clipboardMaskSensitive by prefs.clipboard.clipboardMaskSensitive
@@ -278,36 +314,153 @@ class InputBarDelegate : InputBroadcastReceiver {
         )
     }
 
-    private fun switchUiByState(state: QuickBarStateMachine.State) {
-        val index = state.ordinal
-        if (view.displayedChild == index) return
-        val new = view.getChildAt(index)
-        if (new != tabUi.root) {
-            tabUi.setBackButtonOnClickListener { }
-            tabUi.setTitle("")
-            tabUi.removeExternal()
+    /**
+     * 工具条收起时的展开入口只剩 20dp 把手（[expandHandle]）：
+     * 三角那一套在 vc144 按用户要求删掉了，避免两个入口抢窗口上沿那条带子。
+     */
+    private fun toolbarPageIndex(): Int =
+        if (hideQuickBar && !toolbarExpanded) COLLAPSED_PAGE_INDEX else QuickBarStateMachine.State.Always.ordinal
+
+    /**
+     * 20dp 常驻把手：键盘上沿一条整宽的手指条，条子收起时出现，点一下展开。
+     *
+     * 画法：横条本身**始终透明**（不画任何底色），只在正中画一个向上的 ▲
+     * （「往上拉」的暗示），不再画两条横线；▲ 固定纯黑、不取主题色，
+     * 浓淡由「把手不透明度」滑条控制：0 = 完全消失，100 = 完全不透明，中间线性。
+     * 它与三角二选一，由「工具栏设置」的「唤起方式」单选决定。
+     */
+    private val expandHandle: View by lazy {
+        // 固定纯黑，不再取主题色：用户反馈主题取色不可控（暗底白字、亮底黑字都会
+        // 在某些主题下看不清），统一用黑色色值，浓淡只由「把手不透明度」滑条决定。
+        val ink = 0xFF000000.toInt()
+        object : View(context) {
+            private val trianglePaint =
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                }
+            private val trianglePath = Path()
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val w = width.toFloat()
+                val h = height.toFloat()
+                if (w <= 0f || h <= 0f) return
+                // 横条透明，只画一个向上的 ▲，浓淡随滑条（0 全隐、100 全不透明）。
+                val alpha = (255 * (ToolbarItems.handleAlpha() / 100f)).toInt()
+                trianglePaint.color = Color.argb(alpha, Color.red(ink), Color.green(ink), Color.blue(ink))
+
+                val halfTriangle = context.dp(9).toFloat()
+                val triangleTop = h * 0.28f
+                val triangleBottom = h * 0.72f
+                trianglePath.reset()
+                trianglePath.moveTo(w / 2f, triangleTop)
+                trianglePath.lineTo(w / 2f - halfTriangle, triangleBottom)
+                trianglePath.lineTo(w / 2f + halfTriangle, triangleBottom)
+                trianglePath.close()
+                canvas.drawPath(trianglePath, trianglePaint)
+            }
+        }.apply {
+            tag = "toolbar_expand_handle"
+            isClickable = true
+            isFocusable = true
+            contentDescription = context.getString(R.string.toolbar_settings_title)
+            setOnClickListener { expandToolbar() }
         }
-        view.displayedChild = index
     }
 
-    val view by lazy {
+    /**
+     * 把收起的工具栏展开（20dp 把手触发）。
+     * 显隐改变后由 [applyBarVisibility] 调 `updateInputViewShown()` 让系统重算触摸区。
+     */
+    fun expandToolbar() {
+        if (toolbarExpanded) return
+        toolbarExpanded = true
+        applyToolbarPage()
+        runCatching { service.updateInputViewShown() }
+    }
+
+    /** 20dp 把手当前是否可见（决定窗口上沿那条保留带要不要并进触摸区）。 */
+    val isToolbarHandleVisible: Boolean
+        get() = expandStrip.visibility == View.VISIBLE
+
+    /**
+     * 独立于工具栏的唤起条；由 [com.osfans.trime.ime.core.InputView] 放在键盘区上沿
+     * 之外（窗口因此比键盘高带子高度），条子收起时才出现。
+     *
+     * vc144 起条子里只剩整宽的 20dp 把手（[expandHandle]），三角入口已删除。
+     */
+    val expandStrip: FrameLayout by lazy {
+        FrameLayout(context).apply {
+            visibility = View.GONE
+            addView(
+                expandHandle,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    context.dp(20),
+                ).apply {
+                    gravity = Gravity.BOTTOM
+                },
+            )
+        }
+    }
+
+    private fun switchUiByState(state: QuickBarStateMachine.State) {
+        val index = when (state) {
+            QuickBarStateMachine.State.Always -> toolbarPageIndex()
+            else -> state.ordinal
+        }
+        val page = viewPages.getChildAt(index)
+        if (viewPages.displayedChild != index) {
+            if (page != tabUi.root) {
+                tabUi.setBackButtonOnClickListener { }
+                tabUi.setTitle("")
+                tabUi.removeExternal()
+            }
+            viewPages.displayedChild = index
+        }
+        updateVisibility()
+    }
+
+    /** 展开/收起、偏好变更后重算「显示按钮页还是空条页」。 */
+    private fun applyToolbarPage() {
+        if (barStateMachine.currentState != QuickBarStateMachine.State.Always) {
+            updateVisibility()
+            return
+        }
+        val index = toolbarPageIndex()
+        if (viewPages.displayedChild != index) viewPages.displayedChild = index
+        updateVisibility()
+    }
+
+    /** 「工具栏设置」改过隐藏项/停靠侧后立即生效。 */
+    fun refreshToolbarChrome() {
+        alwaysUi.refreshToolbarButtons()
+        updateVisibility()
+        applyToolbarPage()
+    }
+
+    /** 只刷新把手整体不透明度（设置里拖滑条时用，避免整页重排）。 */
+    fun refreshHandleAlpha() {
+        expandHandle.invalidate()
+    }
+
+    private val barBackground: Drawable? by lazy {
+        ColorManager.getDecorDrawable(
+            "candidate_background",
+            "candidate_border_color",
+            context.dp(theme.generalStyle.candidateBorder),
+            context.dp(theme.generalStyle.candidateBorderRound),
+        )
+    }
+
+    private val viewPages by lazy {
         ViewAnimator(context).apply {
-            visibility =
-                if (!shouldShowInputBar) {
-                    View.GONE
-                } else {
-                    View.VISIBLE
-                }
-            background =
-                ColorManager.getDecorDrawable(
-                    "candidate_background",
-                    "candidate_border_color",
-                    dp(theme.generalStyle.candidateBorder),
-                    dp(theme.generalStyle.candidateBorderRound),
-                )
+            background = barBackground
             add(alwaysUi.root, lParams(matchParent, matchParent))
             add(candidateUi.root, lParams(matchParent, matchParent))
             add(tabUi.root, lParams(matchParent, matchParent))
+            add(FrameLayout(context), lParams(matchParent, matchParent))
+            displayedChild = toolbarPageIndex()
 
             evalAlwaysUiState()
             ClipboardHelper.addOnUpdateListener(onClipboardUpdateListener)
@@ -324,12 +477,57 @@ class InputBarDelegate : InputBroadcastReceiver {
         }
     }
 
+    /**
+     * [view] 的引用。构造 [view] 的过程中不能回头读 `view`（lazy 重入会无限递归、
+     * 直接把 InputView 构造撑爆，输入法就起不来），所以这里留一个先赋值的后门。
+     */
+    private var barView: FrameLayout? = null
+
+    val view: FrameLayout by lazy {
+        FrameLayout(context).apply {
+            addView(
+                viewPages,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+            barView = this
+            applyBarVisibility(this)
+        }
+    }
+
+    /** 外部（候选更新、展开/收起、面板里改设置）触发的显隐刷新。 */
     fun updateVisibility() {
-        view.visibility = if (shouldShowInputBar) View.VISIBLE else View.GONE
+        barView?.let { applyBarVisibility(it) }
+        // 条子高度变了（GONE ⇄ VISIBLE），让键盘按新高度重新量一次。
+        keyboardWindow.currentKeyboardView?.requestLayout()
+    }
+
+    private var lastBandHeightDp = -1
+
+    /**
+     * 同步工具栏、键盘上沿带子（20dp 把手）以及对应的触摸区。
+     *
+     * 带子挂在窗口键盘区之外，系统默认触摸区（`TOUCHABLE_INSETS_VISIBLE`）只盖到键盘顶，
+     * 不重新通知的话带子上的点击会穿透给下面 App。显隐/高度一变就调
+     * `updateInputViewShown()`——它才会触发 `onComputeInsets()` 重算；
+     * `requestApplyInsets()` 不会（PreeditUi.syncTouchable 同理）。
+     */
+    private fun applyBarVisibility(bar: View) {
+        bar.visibility = if (shouldShowInputBar) View.VISIBLE else View.GONE
+        val stripVisible = collapsedNoCandidates
+        expandHandle.visibility = if (stripVisible) View.VISIBLE else View.GONE
+        expandHandle.invalidate()
+        expandStrip.visibility = if (stripVisible) View.VISIBLE else View.GONE
+        val bandHeight = if (stripVisible) BAND_HEIGHT_HANDLE_ONLY_DP else 0
+        if (bandHeight != lastBandHeightDp) {
+            lastBandHeightDp = bandHeight
+            runCatching { service.updateInputViewShown() }
+        }
     }
 
     override fun onStartInput(info: EditorInfo) {
+        toolbarExpanded = false
         evalAlwaysUiState()
+        applyToolbarPage()
     }
 
     override fun onWindowAttached(window: BoardWindow) {
@@ -429,5 +627,16 @@ class InputBarDelegate : InputBroadcastReceiver {
 
     fun startVoiceHoldSession() {
         asrkbVoiceHoldController.start()
+    }
+
+    private companion object {
+        /** ViewAnimator 第 4 页：隐藏工具栏时的空条页（20dp 把手是浮层，不占页）。 */
+        const val COLLAPSED_PAGE_INDEX = 3
+
+        /** 带子高度：只剩 20dp 把手，收起时 20dp，否则 0。 */
+        const val BAND_HEIGHT_HANDLE_ONLY_DP = 20
+
+        /** 主题没给 candidate_text_color 时的兜底灰色（0xFF888888）。 */
+        val UNKNOWN_COLOR = 0xFF888888.toInt()
     }
 }

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 
 <!--
   ~ SPDX-FileCopyrightText: 2015 - 2025 Rime community
@@ -256,6 +256,17 @@
     <string name="deploy_failure">部署失败</string>
     <string name="view_deploy_failure_log">部署失败。点此查看错误日志。</string>
     <string name="hide_input_bar">隐藏输入工具栏</string>
+    <string name="toolbar_handle_alpha">把手不透明度</string>
+    <string name="toolbar_settings_title">工具栏设置</string>
+    <string name="toolbar_settings_hide">隐藏工具栏</string>
+    <string name="toolbar_settings_hide_summary">只收起工具条按钮，键盘高度不变；点边上的三角可展开</string>
+    <string name="toolbar_settings_side">展开图标位置</string>
+    <string name="toolbar_settings_side_left">左侧</string>
+    <string name="toolbar_settings_side_right">右侧</string>
+    <string name="toolbar_settings_items">工具栏显示项</string>
+    <string name="toolbar_settings_items_summary">取消勾选的按钮不会显示在工具条上</string>
+    <string name="toolbar_settings_empty">当前主题没有可配置的工具条按钮</string>
+    <string name="toolbar_settings_done">完成</string>
     <string name="navbar_bkg_none">无背景</string>
     <string name="navbar_bkg_color_only">跟随键盘背景色</string>
     <string name="navbar_bkg_full">键盘背景图片</string>
@@ -713,23 +724,14 @@
     <string name="wx_asr_log_copied">日志已复制到剪贴板</string>
     <string name="voice_engine_multi">其它多模型</string>
     <string name="multi_model_zh_label">中文识别模型</string>
-    <string name="multi_model_zh_summary">Paraformer 离线 CTC；SenseVoice 离线多语</string>
-    <string name="multi_model_ja_label">日语识别模型</string>
-    <string name="multi_model_ja_summary">只有 SenseVoice 覆盖日语</string>
-    <string name="multi_model_en_label">英文识别模型</string>
-    <string name="multi_model_en_summary">Paraformer 本身中英；SenseVoice 可复核</string>
+    <string name="multi_model_zh_summary">Paraformer 离线 CTC；SenseVoice 离线多语；X-ASR 离线 transducer</string>
     <string name="multi_model_paraformer_zh">Paraformer · 边说边出字</string>
-    <string name="multi_model_paraformer_en">Paraformer · 边说边出字</string>
     <string name="multi_model_sense_voice">SenseVoice · 停一下才出字</string>
+    <string name="multi_model_xasr">X-ASR · 整段识别</string>
     <string name="voice_punct_auto">自动加标点</string>
     <string name="voice_punct_auto_summary">装了标点模型就给文字补标点；没装则沿用模型自带标点</string>
     <string name="voice_pause_space">停顿处加空格</string>
-    <string name="voice_pause_space_summary">说话停一下，就在那里补一个空格（中文之间不加）</string>
-    <string name="voice_recorrect_zh">中文再用 SenseVoice 复核一遍</string>
-    <string name="voice_recorrect_en">英文再用 SenseVoice 复核一遍</string>
-    <string name="voice_recorrect_summary">停顿后复核一次，更准一些；更吃内存、要稍等一下</string>
-    <string name="voice_finalize_zh">整句定稿（说完整句再定稿）</string>
-    <string name="voice_finalize_zh_summary">只对中文；需要先装 SenseVoice 或 X-ASR</string>
+    <string name="voice_pause_space_summary">说话停一下，就在那里补一个空格；中文之间也会补（关掉后中文不加，英文词间照常留空格）</string>
     <string name="voice_wx_streaming">流式输入</string>
     <string name="voice_wx_streaming_summary">边说边出字；打开后识别会较慢（边说边解码），关闭则松手后一次出完整结果。</string>
     <string name="multi_model_pack_progress">下载中 %1$d%%</string>
@@ -751,6 +753,7 @@
     <string name="multi_model_download_failed_short">安装失败</string>
     <string name="multi_model_download_failed">下载失败：%1$s</string>
     <string name="multi_model_install_ok">模型已导入</string>
+    <string name="multi_model_pack_missing">其它多模型还没下载，请到「语音输入 → 多模型」里下载后再用</string>
     <string name="update_title">更新</string>
     <string name="update_current">当前版本</string>
     <string name="update_check">检查更新</string>

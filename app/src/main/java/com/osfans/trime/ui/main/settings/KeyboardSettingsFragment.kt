@@ -45,6 +45,7 @@ class KeyboardSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInst
                     keys = listOf(
                         "use_soft_cursor",
                         "hide_input_bar",
+                        "toolbar_handle_alpha",
                         "sound_on_keypress",
                         "sound_volume",
                         "custom_sound_effect_enabled",
@@ -90,6 +91,35 @@ class KeyboardSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInst
                 ),
             ),
         )
+        bindHandleAlphaVisibility(screen)
         screen.addDelegateRestoreAll()
+    }
+
+    /**
+     * 「隐藏输入工具栏」与「把手不透明度」两行联动：开关打开才展开滑条，
+     * 开关关闭时整行收起；设置页与输入法里的「工具栏设置」共用同一份偏好。
+     */
+    private var hideBarPrefs: android.content.SharedPreferences? = null
+    private var handleAlphaPref: Preference? = null
+    private val hideBarListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == AppPrefs.Keyboard.HIDE_INPUT_BAR) {
+                handleAlphaPref?.isVisible = AppPrefs.defaultInstance().keyboard.hideInputBar.getValue()
+            }
+        }
+
+    private fun bindHandleAlphaVisibility(screen: PreferenceScreen) {
+        handleAlphaPref = screen.findPreference("toolbar_handle_alpha")
+        handleAlphaPref?.isVisible = AppPrefs.defaultInstance().keyboard.hideInputBar.getValue()
+        val sp = screen.sharedPreferences ?: return
+        hideBarPrefs = sp
+        sp.registerOnSharedPreferenceChangeListener(hideBarListener)
+    }
+
+    override fun onDestroyView() {
+        hideBarPrefs?.unregisterOnSharedPreferenceChangeListener(hideBarListener)
+        hideBarPrefs = null
+        handleAlphaPref = null
+        super.onDestroyView()
     }
 }

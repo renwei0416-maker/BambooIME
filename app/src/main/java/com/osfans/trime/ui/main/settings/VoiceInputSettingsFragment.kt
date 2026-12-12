@@ -298,18 +298,13 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
                 ),
                 DelegateSection(
                     title = "识别与标点",
-                    subtitle = "静音灵敏度、分段长度、多模型分工与标点、润色选项",
+                    subtitle = "静音灵敏度、分段长度、识别模型与标点选项",
                     keys = listOf(
                         AppPrefs.VoiceInput.VOICE_SENSITIVITY,
                         AppPrefs.VoiceInput.VOICE_CHUNK_SIZE,
                         AppPrefs.VoiceInput.MULTI_MODEL_ZH,
-                        AppPrefs.VoiceInput.MULTI_MODEL_JA,
-                        AppPrefs.VoiceInput.MULTI_MODEL_EN,
                         AppPrefs.VoiceInput.VOICE_PUNCT_AUTO,
                         AppPrefs.VoiceInput.VOICE_PAUSE_SPACE,
-                        AppPrefs.VoiceInput.VOICE_RECORRECT_ZH,
-                        AppPrefs.VoiceInput.VOICE_RECORRECT_EN,
-                        AppPrefs.VoiceInput.VOICE_FINALIZE_ZH,
                     ),
                 ),
                 DelegateSection(
@@ -814,12 +809,7 @@ class VoiceInputSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultIn
         ).forEach { visibility[it] = !doubao && wechat }
         listOf(
             AppPrefs.VoiceInput.MULTI_MODEL_ZH,
-            AppPrefs.VoiceInput.MULTI_MODEL_JA,
-            AppPrefs.VoiceInput.MULTI_MODEL_EN,
             AppPrefs.VoiceInput.VOICE_PUNCT_AUTO,
-            AppPrefs.VoiceInput.VOICE_RECORRECT_ZH,
-            AppPrefs.VoiceInput.VOICE_RECORRECT_EN,
-            AppPrefs.VoiceInput.VOICE_FINALIZE_ZH,
             AppPrefs.VoiceInput.VOICE_PAUSE_SPACE,
             "mm_pack_paraformer",
             "mm_pack_sensevoice",

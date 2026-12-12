@@ -76,6 +76,23 @@ class AlwaysUi(
             buttonsUi.firstButton?.let { add(it, lParams(matchParent, matchParent)) }
         }
 
+    /** 主题第一颗按钮可能被「工具栏设置」隐藏，最右端要退回成收起键盘按钮。 */
+    private fun rebuildRightMostButton() {
+        rightMostButton.apply {
+            removeAllViews()
+            add(hideKeyboardButton, lParams(matchParent, matchParent))
+            buttonsUi.firstButton?.let { add(it, lParams(matchParent, matchParent)) }
+        }
+        updateRightMostButton(currentState)
+    }
+
+    /** 「工具栏设置」改了勾选后重建工具条按钮（不动主题文件）。 */
+    fun refreshToolbarButtons() {
+        buttonsUi.rebuild()
+        rebuildRightMostButton()
+        updateButtonsStyle()
+    }
+
     private val leftMostButton = toolButton(
         theme.toolBar.primaryButton,
         R.drawable.ic_baseline_more_horiz_24,
@@ -134,9 +151,9 @@ class AlwaysUi(
     }
 
     private fun updateRightMostButton(state: State) {
+        // 主题第一颗按钮存在就显示它；被「工具栏设置」隐藏时退回成收起键盘按钮。
         val hasFirstButton = buttonsUi.firstButton != null
-        val showFirst = hasFirstButton && (theme.toolBar.buttons.isNotEmpty() || state != State.Toolbar)
-        rightMostButton.displayedChild = if (showFirst) 1 else 0
+        rightMostButton.displayedChild = if (hasFirstButton) 1 else 0
     }
 
     private fun updateLeftMostButton(state: State) {

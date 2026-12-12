@@ -96,7 +96,7 @@ local keyboard = keyboard {
     row {
       keys = {
         -- a键：单击a；右上角全选图标ic@select‑all；长按弹出A / SelectAll（全选命令）
-        key(merge(S.mantle, key { key_back_color = "zmu_a", click = "a", label_symbol = { { text = { " ", "ic@select-all" }, align = "justify" } }, popup = { "A", "SelectAll" }, key_symbol_offset_x = 3 })),
+        key(merge(S.mantle, key { key_back_color = "zmu_a", click = "a", label_symbol = { { text = { " ", "ic@select_all" }, align = "justify" } }, popup = { "A", "SelectAll" }, key_symbol_offset_x = 3 })),
 		-- s键：单击s；右上角乘号×；上滑输出×；长按弹出S
         key(merge(S.mantle, key { key_back_color = "zmu_s", click = "s", label_symbol = { { text = { " ", "×" }, align = "justify" } }, swipe_up = "×", popup = { "S" }, key_symbol_offset_x = 3 })),
 		-- r键：单击r；右上角‑；上滑输出‑；长按弹出R
@@ -105,8 +105,8 @@ local keyboard = keyboard {
         key(merge(S.mantle, key { key_back_color = "zmu_y", click = "y", label_symbol = { { text = { " ", "_" }, align = "justify" } }, swipe_up = "_", popup = { "Y" }, key_symbol_offset_x = 3 })),
 		-- u键：单击u；右上角{；上滑输出{；长按弹出U
         key(merge(S.mantle, key { key_back_color = "zmu_u", click = "u", label_symbol = { { text = { " ", "{" }, align = "justify" } }, swipe_up = "{", popup = { "U" }, key_symbol_offset_x = 3 })),
-		-- k键：单击k；右上角竖线|；上滑输出|；长按弹出K
-        key(merge(S.mantle, key { key_back_color = "zmu_k", click = "k", label_symbol = { { text = { " ", "|" }, align = "justify" } }, swipe_up = "|", popup = { "K" }, key_symbol_offset_x = 3 })),
+		-- k键：单击k；右上角/；上滑输出/；长按弹出K
+        key(merge(S.mantle, key { key_back_color = "zmu_k", click = "k", label_symbol = { { text = { " ", "/" }, align = "justify" } }, swipe_up = "/", popup = { "K" }, key_symbol_offset_x = 3 })),
         -- l键：单击l；右上角分号;；上滑输出;；长按弹出 L · §
         key(merge(S.mantle, key { key_back_color = "zmu_l", click = "l", label_symbol = { { text = { " ", ";" }, align = "justify" } }, swipe_up = ";", popup = { "L", "·", "§" }, key_symbol_offset_x = 3 })),
       }
@@ -120,11 +120,11 @@ local keyboard = keyboard {
         -- f键：单击f；右上角上翻页图标；长按弹出F / Page_Up（向上翻页）
         key(merge(S.crust, key { key_back_color = "zmu_d", click = "d", label_symbol = { { text = { " ", "÷" }, align = "justify" } }, swipe_up = "÷", popup = { "D", "ClearAll" }, key_symbol_offset_x = 3 })),
         -- g键：单击g；右上角应用菜单图标；长按G / WindowMenu；**下滑打开键盘编辑器 KeyboardEditor**
-        key(merge(S.crust, key { key_back_color = "zmu_f", click = "f", label_symbol = { { text = { " ", "ic@page-first" }, align = "justify" } }, popup = { "F", "Page_Up" }, key_symbol_offset_x = 3 })),
+        key(merge(S.crust, key { key_back_color = "zmu_f", click = "f", label_symbol = { { text = { " ", "ic@page_first" }, align = "justify" } }, popup = { "F", "Page_Up" }, key_symbol_offset_x = 3 })),
         -- h键：单击h；右上角下翻页图标；长按 H / Page_Down（向下翻页）
         key(merge(S.crust, key { key_back_color = "zmu_g", click = "g", label_symbol = { { text = { " ", "ic@apps" }, align = "justify" } }, popup = { "G", "WindowMenu" }, swipe_down = "KeyboardEditor", key_symbol_offset_x = 3 })),
         -- j键：单击j；右上角双引号\"；上滑输出\"；长按弹出J
-        key(merge(S.crust, key { key_back_color = "zmu_h", click = "h", label_symbol = { { text = { " ", "ic@page-last" }, align = "justify" } }, popup = { "H", "Page_Down" }, key_symbol_offset_x = 3 })),
+        key(merge(S.crust, key { key_back_color = "zmu_h", click = "h", label_symbol = { { text = { " ", "ic@page_last" }, align = "justify" } }, popup = { "H", "Page_Down" }, key_symbol_offset_x = 3 })),
 		-- n键：单击n；右上角<；上滑输出<；长按弹出N
         key(merge(S.crust, key { key_back_color = "zmu_j", click = "j", label_symbol = { { text = { " ", "\"" }, align = "justify" } }, swipe_up = "\"", popup = { "J" }, key_symbol_offset_x = 3 })),
         -- m键：单击m；右上角>；上滑输出>；长按弹出M
@@ -136,13 +136,13 @@ local keyboard = keyboard {
     row {
       keys = {
         -- Shift大小写键：宽度0.15；单击Shift；双击CapsLock大写锁定；显示caps图标；S.shift彩色功能键模板
-        key(merge(S.shift, key { click = "Shift", double_click = "CapsLock", label_symbol = { { text = "ic@keyboard-caps" } } })),
+        key(merge(S.shift, key { click = "Shift", double_click = "CapsLock", label_symbol = { { text = "ic@keyboard_caps" } } })),
 		-- z键：单击z；右上角反斜杠\；上滑输出\；长按弹出Z
-        key(merge(S.qijiansipai, key { key_back_color = "zmu_x", click = "x", label_symbol = { { text = { " ", "ic@content-cut" }, align = "justify" } }, popup = { "X", "Cut" }, key_symbol_offset_x = 3 })),
+        key(merge(S.qijiansipai, key { key_back_color = "zmu_x", click = "x", label_symbol = { { text = { " ", "ic@content_cut" }, align = "justify" } }, popup = { "X", "Cut" }, key_symbol_offset_x = 3 })),
         -- x键：单击x；右上角剪切图标；长按 X / Cut（剪切命令）
-        key(merge(S.qijiansipai, key { key_back_color = "zmu_c", click = "c", label_symbol = { { text = { " ", "ic@content-copy" }, align = "justify" } }, popup = { "C", "Copy" }, key_symbol_offset_x = 3 })),
+        key(merge(S.qijiansipai, key { key_back_color = "zmu_c", click = "c", label_symbol = { { text = { " ", "ic@content_copy" }, align = "justify" } }, popup = { "C", "Copy" }, key_symbol_offset_x = 3 })),
         -- c键：单击c；右上角复制图标；长按 C / Copy（复制命令）
-        key(merge(S.qijiansipai, key { key_back_color = "zmu_v", click = "v", label_symbol = { { text = { " ", "ic@content-paste" }, align = "justify" } }, popup = { "V", "Paste" }, swipe_down = "WindowClipboard", key_symbol_offset_x = 3 })),
+        key(merge(S.qijiansipai, key { key_back_color = "zmu_v", click = "v", label_symbol = { { text = { " ", "ic@content_paste" }, align = "justify" } }, popup = { "V", "Paste" }, swipe_down = "WindowClipboard", key_symbol_offset_x = 3 })),
 		-- v键：单击v；右上角粘贴图标；长按 V / Paste（粘贴）；**下滑打开剪贴板窗口 WindowClipboard**
         key(merge(S.qijiansipai, key { key_back_color = "zmu_b", click = "b", label_symbol = { { text = { " ", "ic@magnify" }, align = "justify" } }, popup = { "B", "ZiTools", "BaiduSearch" }, key_symbol_offset_x = 3 })),
         -- b键：单击b；右上角放大镜查字图标；长按 B / ZiTools（梓工具查字网页）
@@ -156,18 +156,18 @@ local keyboard = keyboard {
     row {
       keys = {
         -- 数字布局切换键 S.symbol模板；单击切数字键盘；长按菜单：计算器、重载主题、部署配置
-        key(merge(S.symbol, key { click = "KeyboardNumber", label_symbol = { { text = "ic@calculator-variant" } }, popup = { "BambooSymbol", "Calculator", "ThemeReload", "Deploy" }, has_menu = "Tab", width = 0.15 })),
+        key(merge(S.symbol, key { click = "BambooSymbol", label_symbol = { { text = "ic@calculator_variant" } }, popup = { "Calculator", "ThemeReload", "Deploy" }, has_menu = "Tab", width = 0.15 })),
+-- /斜杠按键 S.slash模板；上滑输出单引号'；hint调色板图标；下滑ThemeList：打开主题列表；单引号放大1.5倍加粗
+        key(merge(S.slash, key { label = { { text = "ic@numeric" } }, click = "KeyboardNumber", label_symbol = { { text = "'", bold = true, scale = 1.5 } }, swipe_up = "'", hint = { { text = "ic@palette_swatch_outline" } }, swipe_down = "ThemeList" })),
         -- 逗号键 S.punct模板；主标签"，"；上滑输出[；hint提示图标；下滑 SchemeList：打开配色方案列表
-        key(merge(S.punct, key { label = { { text = "，" } }, click = ",", label_symbol = { { text = "[" } }, swipe_up = "[", hint = { { text = "ic@list-box-outline" } }, swipe_down = "SchemeList", key_text_offset_y = -5 })),
-        -- 句号键 S.punct模板；主标签"。"；上滑输出]；hint调色板图标；下滑 ThemeList：打开主题列表
-        key(merge(S.punct, key { label = { { text = "。" } }, click = ".", label_symbol = { { text = "]" } }, swipe_up = "]", hint = { { text = "ic@palette-swatch-outline" } }, swipe_down = "ThemeList", key_text_offset_y = -5 })),
+        key(merge(S.punct, key { label = { { text = "，" } }, click = ",", label_symbol = { { text = "[" } }, swipe_up = "[", hint = { { text = "ic@list_box_outline" } }, swipe_down = "SchemeList", key_text_offset_y = -5 })),
         -- 空格键：宽度0.3；主标签"指尖文流"；单击空格Space；长按VoiceAssist语音输入；hint提示--；下滑LiquidEmoji打开表情面板；文字纵向偏移+1
         key(merge(S.space, key { label = { { text = "␣" } }, click = "Space", long_click = "VoiceAi", swipe_down = "LiquidEmoji", width = 0.3 })),
         -- key { label = { { text = "␣" } }, click = "Space", long_click = "VoiceAi", swipe_down = "LiquidEmoji", width = 0.4 },
-        -- /斜杠按键 S.slash模板；上滑输出单引号'；hint灯泡图标；下滑HideSymbols：关掉按键右上角符号与顶部小图标；左滑HintSwitch：开关按键底部hint助记提示；单引号放大1.5倍加粗
-        key(merge(S.slash, key { click = "/", label_symbol = { { text = "'", bold = true, scale = 1.5 } }, swipe_up = "'", hint = { { text = "ic@lightbulb-outline" } }, swipe_down = "HideSymbols", swipe_left = "HintSwitch" })),
+-- 句号键 S.punct模板；主标签"。"；上滑输出]；hint灯泡图标；下滑 HideSymbols：收起符号与顶部图标；左滑 HintSwitch：提示开关
+        key(merge(S.punct, key { label = { { text = "。" } }, click = ".", label_symbol = { { text = "]" } }, swipe_up = "]", hint = { { text = "ic@lightbulb_outline" } }, swipe_down = "HideSymbols", swipe_left = "HintSwitch", key_text_offset_y = -5 })),
         -- 模式切换 S.switch模板；单击ModeSwitch；长按弹出切换键盘布局：英文/18键/9键；hint网页图标；下滑IMESwitch切换Rime输入方案
-        key(merge(S.switch, key { click = "KeyboardEnglish", label_symbol = { { text = "ic@keyboard-settings-outline" } }, long_click = "BambooKeyPanel", hint = { { text = "ic@web" } }, swipe_down = "IMESwitch" })),
+        key(merge(S.switch, key { click = "KeyboardEnglish", label_symbol = { { text = "ic@keyboard_settings_outline" } }, long_click = "BambooKeyPanel", hint = { { text = "ic@web" } }, swipe_down = "IMESwitch" })),
         -- 回车键 S.enter模板；label使用enter_labels，根据上下文自动切换图标（搜索/发送/完成）；单击Enter；宽度0.15
         key(merge(S.enter, key { swipe_up = "AI", swipe_right = "ClipboardAI", label = { { text = "enter_labels" } }, click = "Enter", width = 0.15 }))
       }

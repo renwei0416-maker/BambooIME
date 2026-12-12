@@ -14,6 +14,7 @@ import com.google.android.flexbox.FlexboxLayout
 import com.google.android.flexbox.JustifyContent
 import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.data.theme.model.ToolBar
+import com.osfans.trime.ime.bar.ToolbarItems
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.view
@@ -29,7 +30,9 @@ class ButtonsBarUi(
         flexDirection = FlexDirection.ROW_REVERSE
     }
 
-    val firstButton: ToolButton?
+    /** 主题 `tool_bar.buttons` 的第一个按钮（显示在工具条最右端）；被隐藏时为 null。 */
+    var firstButton: ToolButton? = null
+        private set
 
     private val defaultButtonSize = theme.generalStyle.run { candidateViewHeight + commentHeight }
 
@@ -54,10 +57,23 @@ class ButtonsBarUi(
     }
 
     init {
-        val buttons = theme.toolBar.buttons
-        firstButton = buttons.firstOrNull()?.let { toolButton(it) }
+        rebuild()
+    }
 
-        buttons.drop(1).forEach { config ->
+    /**
+     * 按「工具栏设置」里的勾选状态重建按钮（换主题、改勾选都走这里）。
+     *
+     * 勾选状态按 action 记，所以这里跳过被隐藏的项而不是留下空位：隐藏 = 不占宽度。
+     */
+    fun rebuild() {
+        root.removeAllViews()
+        val buttons = theme.toolBar.buttons
+        firstButton = buttons.firstOrNull()
+            ?.takeUnless { ToolbarItems.isHidden(ToolbarItems.keyOf(it, 0)) }
+            ?.let { toolButton(it) }
+
+        buttons.drop(1).forEachIndexed { offset, config ->
+            if (ToolbarItems.isHidden(ToolbarItems.keyOf(config, offset + 1))) return@forEachIndexed
             val button = toolButton(config)
             val size = getButtonSize(config)
             val lParams = FlexboxLayout.LayoutParams(size.first, size.second)

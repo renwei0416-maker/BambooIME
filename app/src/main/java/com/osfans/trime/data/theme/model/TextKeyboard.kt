@@ -150,6 +150,10 @@ data class TextKeyboard(
         val scale: Float? = null,
         val align: Align? = null,
         val valign: VerticalAlign? = null,
+        /** 该分段额外横向偏移（dp，正数向右）；叠加在按键/主题偏移之上。 */
+        val offsetX: Float? = null,
+        /** 该分段额外纵向偏移（dp，正数向下）；叠加在按键/主题偏移之上。 */
+        val offsetY: Float? = null,
     ) : Parcelable
 
     @Parcelize

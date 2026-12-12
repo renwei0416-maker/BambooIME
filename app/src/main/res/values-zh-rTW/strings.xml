@@ -259,6 +259,16 @@
     <string name="deploy_failure">部署失敗</string>
     <string name="view_deploy_failure_log">部署失敗。點此檢視錯誤日誌。</string>
     <string name="hide_input_bar">隱藏輸入工具欄</string>
+    <string name="toolbar_settings_title">工具欄設定</string>
+    <string name="toolbar_settings_hide">隱藏工具欄</string>
+    <string name="toolbar_settings_hide_summary">只收起工具列按鈕，鍵盤高度不變；點邊上的三角可展開</string>
+    <string name="toolbar_settings_side">展開圖示位置</string>
+    <string name="toolbar_settings_side_left">左側</string>
+    <string name="toolbar_settings_side_right">右側</string>
+    <string name="toolbar_settings_items">工具欄顯示項</string>
+    <string name="toolbar_settings_items_summary">取消勾選的按鈕不會顯示在工具列上</string>
+    <string name="toolbar_settings_empty">目前主題沒有可設定的工具列按鈕</string>
+    <string name="toolbar_settings_done">完成</string>
     <string name="navbar_bkg_none">無背景</string>
     <string name="navbar_bkg_color_only">跟隨鍵盤背景色</string>
     <string name="navbar_bkg_full">鍵盤背景圖片</string>

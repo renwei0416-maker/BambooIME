@@ -63,7 +63,15 @@ internal object LabelSpecParser {
     /** 对象形式：`{ text = "...", color = "...", align = "...", ... }`（text 可为数组 + 并行样式数组）。 */
     private fun parseObject(o: JsonObject): List<TextKeyboard.LabelSegment> {
         val textEl = o["text"] ?: return emptyList()
-        val hasArrayStyles = listOf(o["color"], o["align"], o["bold"], o["scale"], o["valign"]).any { it is JsonArray }
+        val hasArrayStyles = listOf(
+            o["color"],
+            o["align"],
+            o["bold"],
+            o["scale"],
+            o["valign"],
+            o["offset_x"],
+            o["offset_y"],
+        ).any { it is JsonArray }
 
         val texts: List<String> = when (textEl) {
             is JsonPrimitive -> {
@@ -87,7 +95,15 @@ internal object LabelSpecParser {
     /** 分段数组中的一个条目。 */
     private fun expandSegment(o: JsonObject): List<TextKeyboard.LabelSegment> {
         val textEl = o["text"]
-        val hasArrayStyles = listOf(o["color"], o["align"], o["bold"], o["scale"], o["valign"]).any { it is JsonArray }
+        val hasArrayStyles = listOf(
+            o["color"],
+            o["align"],
+            o["bold"],
+            o["scale"],
+            o["valign"],
+            o["offset_x"],
+            o["offset_y"],
+        ).any { it is JsonArray }
 
         val texts: List<String> = when (textEl) {
             null -> listOf("")
@@ -121,6 +137,8 @@ internal object LabelSpecParser {
                 ?.let { TextKeyboard.Align.valueOf(it.uppercase()) },
             valign = styleAt(o["valign"], i) { it.contentOrNull }
                 ?.let { TextKeyboard.VerticalAlign.valueOf(it.uppercase()) },
+            offsetX = styleAt(o["offset_x"], i) { it.float },
+            offsetY = styleAt(o["offset_y"], i) { it.float },
         )
     }
 
@@ -140,6 +158,8 @@ internal object LabelSpecParser {
             seg.scale?.let { m["scale"] = JsonPrimitive(it) }
             seg.align?.let { m["align"] = JsonPrimitive(it.name.lowercase()) }
             seg.valign?.let { m["valign"] = JsonPrimitive(it.name.lowercase()) }
+            seg.offsetX?.let { m["offset_x"] = JsonPrimitive(it) }
+            seg.offsetY?.let { m["offset_y"] = JsonPrimitive(it) }
             JsonObject(m)
         },
     )
@@ -150,7 +170,9 @@ internal object LabelSpecParser {
         segs[0].color == null &&
         segs[0].scale == null &&
         segs[0].align == null &&
-        segs[0].valign == null
+        segs[0].valign == null &&
+        segs[0].offsetX == null &&
+        segs[0].offsetY == null
 }
 
 /** [PresetKey] 等字段的 LabelSpec 序列化器：接受纯字符串 / 对象 / 分段数组，编码时纯文本还原为字符串。 */

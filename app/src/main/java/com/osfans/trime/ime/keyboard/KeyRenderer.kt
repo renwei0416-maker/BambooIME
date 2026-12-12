@@ -279,6 +279,8 @@ object KeyRenderer {
                         bold = seg.bold,
                         horizontalAlign = seg.align ?: TextKeyboard.Align.CENTER,
                         verticalAlign = seg.valign,
+                        offsetX = seg.offsetX,
+                        offsetY = seg.offsetY,
                     ),
                 )
             }
@@ -466,7 +468,14 @@ object KeyRenderer {
                         else -> (c.height - c.paddingTop - c.paddingBottom) / 2f + c.paddingTop + c.sp(offsetY)
                     }
                     if (va == TextKeyboard.VerticalAlign.JUSTIFY) justifyIndex++
-                    drawIconAt(c, cmdName, iconSize, textColor, currentX + iconSize / 2f, centerY)
+                    drawIconAt(
+                        c,
+                        cmdName,
+                        iconSize,
+                        textColor,
+                        currentX + iconSize / 2f + c.sp(seg.offsetX ?: 0f),
+                        centerY + c.sp(seg.offsetY ?: 0f),
+                    )
                     currentX += iconSize
                 } else {
                     rp.color = basePaint.color
@@ -515,7 +524,12 @@ object KeyRenderer {
 
                     if (seg.bold) rp.typeface = boldTypeface
 
-                    c.canvas.drawText(seg.text, currentX, adjustedY, rp)
+                    c.canvas.drawText(
+                        seg.text,
+                        currentX + c.sp(seg.offsetX ?: 0f),
+                        adjustedY + c.sp(seg.offsetY ?: 0f),
+                        rp,
+                    )
                     currentX += rp.measureText(seg.text)
                 }
             }
@@ -575,6 +589,8 @@ private data class KeySegment(
     val bold: Boolean,
     val horizontalAlign: TextKeyboard.Align = TextKeyboard.Align.CENTER,
     val verticalAlign: TextKeyboard.VerticalAlign? = null,
+    val offsetX: Float? = null,
+    val offsetY: Float? = null,
 )
 
 private data class KeyLine(

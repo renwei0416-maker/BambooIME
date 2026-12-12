@@ -6,6 +6,7 @@
 package com.osfans.trime.ime.core
 
 import com.osfans.trime.actions.bamboo.AiPanelWindow
+import com.osfans.trime.actions.bamboo.SymbolPanelWindow
 import com.osfans.trime.util.BambooLog
 import com.osfans.trime.actions.handwriting.HandwritingWindow
 import com.osfans.trime.actions.ocr.OcrWindow
@@ -55,6 +56,7 @@ import com.osfans.trime.data.theme.ColorManager
 import com.osfans.trime.data.theme.KeyActionManager
 import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.ime.bar.InputBarDelegate
+import com.osfans.trime.ime.bar.ToolbarItems
 import com.osfans.trime.ime.broadcast.EnterKeyDisplayDelegate
 import com.osfans.trime.ime.broadcast.InputBroadcaster
 import com.osfans.trime.ime.candidates.popup.PopupCandidatesMode
@@ -327,6 +329,14 @@ class InputView(
     }
 
     val keyboardView: ConstraintLayout
+
+    /**
+     * 键盘上沿那条保留带（三角 / 20dp 把手）是否可见。
+     * [TrimeInputMethodService.onComputeInsets] 据此决定要不要改用自定义触摸区，
+     * 否则带子上的点击会被系统判成「没被输入法挡住」而穿透给下面的 App。
+     */
+    val isToolbarHandleVisible: Boolean
+        get() = inputBar.isToolbarHandleVisible
 
     /** OCR 确认卡片的挂载点：在顶栏与键盘之间，平时 GONE。 */
     private lateinit var ocrCardHost: LinearLayout
@@ -850,6 +860,18 @@ class InputView(
             },
         )
 
+        add(
+            // 「隐藏工具栏」时的三角 / 20dp 把手：放在键盘区上沿之外、窗口自己的区域里，
+            // 所以不会压到按键。高度由内容撑开（三角 26dp、只剩把手 20dp、都关 0），
+            // 它一出现窗口就比键盘高出一截；条子一回来就 GONE，键盘贴底、不会跳。
+            inputBar.expandStrip,
+            lParams(matchParent, wrapContent) {
+                above(keyboardView)
+                startOfParent()
+                endOfParent()
+            },
+        )
+
         keyboardView.clipToOutline = true
         keyboardView.outlineProvider = keyboardOutlineProvider
 
@@ -1081,8 +1103,10 @@ class InputView(
             // 刚才停在 AI 模式面板上：窗口重建后也要接回来，别掉回字母键盘。
             // 面板自己不保存状态，onAttached 里会按当前模式重画。
             val wantAiPanel = AiPanelWindow.active
+            // 刚才停在独立符号面板上：窗口重建后同样接回来（它自己记着当前页）。
+            val wantSymbolPanel = SymbolPanelWindow.active
             // 刚才停在「键盘与方案」面板上：窗口重建后同样接回来。
-            val wantKeyPanel = KeyPanelWindow.active && !wantAiPanel
+            val wantKeyPanel = KeyPanelWindow.active && !wantAiPanel && !wantSymbolPanel
             // 卡片与面板互斥：卡片在的时候底下必须是键盘（卡片是浮在键盘上方的覆盖层），
             // 所以卡片优先——不能拿「面板没挂」当条件，否则切 App 会把面板顶到卡片底下。
             if (!wantHandwriting && cardText != null) {
@@ -1093,13 +1117,17 @@ class InputView(
                 !windowManager.isAttached(AiPanelWindow.instance)
             ) {
                 windowManager.attachWindow(AiPanelWindow.instance)
+            } else if (!wantHandwriting && !wantOcr && !wantAiPanel && wantSymbolPanel &&
+                !windowManager.isAttached(SymbolPanelWindow.instance)
+            ) {
+                windowManager.attachWindow(SymbolPanelWindow.instance)
             } else if (wantHandwriting && !windowManager.isAttached(HandwritingWindow.instance)) {
                 windowManager.attachWindow(HandwritingWindow.instance)
-            } else if (!wantHandwriting && !wantOcr && !wantAiPanel && wantKeyPanel &&
+            } else if (!wantHandwriting && !wantOcr && !wantAiPanel && !wantSymbolPanel && wantKeyPanel &&
                 !windowManager.isAttached(KeyPanelWindow.instance)
             ) {
                 windowManager.attachWindow(KeyPanelWindow.instance)
-            } else if (!wantHandwriting && !wantOcr && !wantAiPanel) {
+            } else if (!wantHandwriting && !wantOcr && !wantAiPanel && !wantSymbolPanel) {
                 windowManager.attachWindow(KeyboardWindow)
             }
         }
@@ -1111,6 +1139,16 @@ class InputView(
 
     fun updateInputBarVisibility() {
         inputBar.updateVisibility()
+    }
+
+    /** 「工具栏设置」改过隐藏项/停靠侧/hide 状态后，让顶栏就地刷新（不重建输入视图）。 */
+    fun refreshToolbarChrome() {
+        inputBar.refreshToolbarChrome()
+    }
+
+    /** 设置里拖「把手不透明度」时只改 alpha，不重排、不重建输入视图。 */
+    fun refreshHandleAlpha() {
+        inputBar.refreshHandleAlpha()
     }
 
     /**
@@ -1277,6 +1315,7 @@ class InputView(
     fun setInputBarSuppressed(suppressed: Boolean) {
         if (suppressed) {
             inputBar.view.visibility = View.GONE
+            inputBar.expandStrip.visibility = View.GONE
         } else {
             inputBar.view.visibility = View.VISIBLE
             inputBar.updateVisibility()
@@ -1750,6 +1789,12 @@ class InputView(
             val cardRect = Rect()
             ocrCardHost.getHitRect(cardRect)
             rect.union(cardRect)
+        }
+        // 隐藏工具栏时的 20dp 把手浮在键盘上沿之外，不并进触摸区就会「点穿」到下面的 App。
+        if (inputBar.expandStrip.visibility == View.VISIBLE) {
+            val handleRect = Rect()
+            inputBar.expandStrip.getHitRect(handleRect)
+            rect.union(handleRect)
         }
         outRegion.set(rect)
     }

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 
 <!--
   ~ SPDX-FileCopyrightText: 2015 - 2025 Rime community
@@ -257,6 +257,17 @@
     <string name="deploy_failure">Deploy failure</string>
     <string name="view_deploy_failure_log">Deploy failure. Click here to view error log.</string>
     <string name="hide_input_bar">Hide input bar</string>
+    <string name="toolbar_handle_alpha">Handle opacity</string>
+    <string name="toolbar_settings_title">Toolbar settings</string>
+    <string name="toolbar_settings_hide">Hide toolbar</string>
+    <string name="toolbar_settings_hide_summary">Collapses the toolbar buttons and keeps the bar height; tap the triangle at the edge to expand</string>
+    <string name="toolbar_settings_side">Expand icon position</string>
+    <string name="toolbar_settings_side_left">Left</string>
+    <string name="toolbar_settings_side_right">Right</string>
+    <string name="toolbar_settings_items">Toolbar items</string>
+    <string name="toolbar_settings_items_summary">Unchecked buttons are hidden from the toolbar</string>
+    <string name="toolbar_settings_empty">This theme has no configurable toolbar buttons</string>
+    <string name="toolbar_settings_done">Done</string>
     <string name="navbar_bkg_none">No background</string>
     <string name="navbar_bkg_color_only">Follow keyboard color</string>
     <string name="navbar_bkg_full">Keyboard background image</string>
@@ -717,23 +728,14 @@
     <string name="wx_asr_log_copied">Log copied to clipboard</string>
     <string name="voice_engine_multi">Other multi-model (experimental)</string>
     <string name="multi_model_zh_label">Chinese model</string>
-    <string name="multi_model_zh_summary">Paraformer: offline CTC; SenseVoice: offline multilingual</string>
-    <string name="multi_model_ja_label">Japanese model</string>
-    <string name="multi_model_ja_summary">Only SenseVoice covers Japanese</string>
-    <string name="multi_model_en_label">English model</string>
-    <string name="multi_model_en_summary">Paraformer handles Chinese+English; SenseVoice can recheck</string>
+    <string name="multi_model_zh_summary">Paraformer: offline CTC; SenseVoice: offline multilingual; X-ASR: offline transducer</string>
     <string name="multi_model_paraformer_zh">Paraformer · live while speaking</string>
-    <string name="multi_model_paraformer_en">Paraformer · live while speaking</string>
     <string name="multi_model_sense_voice">SenseVoice · after a pause</string>
+    <string name="multi_model_xasr">X-ASR · whole utterance</string>
     <string name="voice_punct_auto">Auto punctuation</string>
     <string name="voice_punct_auto_summary">Adds punctuation with the punctuation model; without it keeps whatever the model returns</string>
     <string name="voice_pause_space">Space at pauses</string>
-    <string name="voice_pause_space_summary">A pause becomes one space; Chinese text stays unspaced</string>
-    <string name="voice_recorrect_zh">Re-check Chinese with SenseVoice</string>
-    <string name="voice_recorrect_en">Re-check English with SenseVoice</string>
-    <string name="voice_recorrect_summary">Re-checks after each pause: a bit more accurate, more memory and a short wait</string>
-    <string name="voice_finalize_zh">Finalize the whole sentence</string>
-    <string name="voice_finalize_zh_summary">Chinese only; needs SenseVoice or X-ASR installed</string>
+    <string name="voice_pause_space_summary">A pause becomes one space, Chinese included; off keeps Chinese unspaced but still spaces English words</string>
     <string name="voice_wx_streaming">Streaming input</string>
     <string name="voice_wx_streaming_summary">Show text while speaking; the final result is slower when on (decodes while talking). Off = one complete result after you release.</string>
     <string name="multi_model_pack_progress">下载中 %1$d%%</string>
@@ -755,6 +757,7 @@
     <string name="multi_model_download_failed_short">Install failed</string>
     <string name="multi_model_download_failed">Download failed: %1$s</string>
     <string name="multi_model_install_ok">Model imported</string>
+    <string name="multi_model_pack_missing">No multi-model pack downloaded yet; download one in Voice input → Multi-model</string>
     <string name="update_title">Updates</string>
     <string name="update_current">Current version</string>
     <string name="update_check">Check for updates</string>
