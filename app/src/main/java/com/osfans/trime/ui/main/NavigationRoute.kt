@@ -11,6 +11,7 @@ import androidx.navigation.createGraph
 import androidx.navigation.fragment.fragment
 import com.osfans.trime.R
 import com.osfans.trime.ui.main.hub.SettingsHubFragment
+import com.osfans.trime.ui.main.settings.PinyinCorrectionFragment
 import com.osfans.trime.ui.main.settings.AdvancedSettingsFragment
 import com.osfans.trime.ui.main.settings.BambooActionFragment
 import com.osfans.trime.ui.main.settings.BambooAiFragment
@@ -104,6 +105,10 @@ sealed class NavigationRoute : Parcelable {
 
     @Serializable
     data object InputEnhance : NavigationRoute()
+
+    /** 拼音纠错（按真实键盘容错），入口在「输入增强」里。 */
+    @Serializable
+    data object PinyinCorrection : NavigationRoute()
 
     /** 候选重排（长句重排 / NNLM）独立设置页，入口在「输入增强」里。 */
     @Serializable
@@ -281,6 +286,9 @@ data object IdsReverse : NavigationRoute()
             }
             fragment<InputEnhanceFragment, InputEnhance> {
                 label = "输入增强"
+            }
+            fragment<PinyinCorrectionFragment, PinyinCorrection> {
+                label = "拼音纠错"
             }
             fragment<ThemeStyleFragment, ThemeStyle> {
                 label = "主题编辑"

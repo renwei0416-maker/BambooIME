@@ -118,7 +118,8 @@ class TrimeApplication : Application() {
                             message: String,
                             t: Throwable?,
                         ) {
-                            if (priority < Log.INFO) return
+                            // 正式包只保留警告与错误，调试用的 INFO 流水一律不输出。
+                            if (priority < Log.WARN) return
                             // 正式包里不输出开发期的诊断流水（下载测速、词库安装等）。
                             if (message.startsWith("glossary:") ||
                                 message.startsWith("Glossary mirror:") ||

@@ -4,6 +4,7 @@
 
 #include <rime_api.h>
 
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -54,6 +55,10 @@ class Rime {
     trime_traits.shared_data_dir = sharedDir;
     trime_traits.user_data_dir = userDir;
     trime_traits.log_dir = (logDir && logDir[0]) ? logDir : "";
+    // RIME_MIN_LOG_LEVEL: 0 = INFO (debug), 1 = WARNING (release). Keeps the
+    // upstream logcat sink from printing per-keystroke INFO lines in release.
+    const char* minLogLevel = getenv("RIME_MIN_LOG_LEVEL");
+    trime_traits.min_log_level = (minLogLevel && minLogLevel[0]) ? atoi(minLogLevel) : 0;
     trime_traits.app_name = "rime.bambooime";
     trime_traits.distribution_name = "BambooIME";
     trime_traits.distribution_code_name = "bambooime";
@@ -271,6 +276,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_osfans_trime_core_Rime_startupRime(
     logDir = std::string(userDirStr) + "/logs";
   }
   setenv("RIME_LOG_DIR", logDir.c_str(), 1);
+  // same flag decides the logcat verbosity: debug keeps INFO (0), release
+  // raises the floor to WARNING (1) so normal typing stays quiet.
+  setenv("RIME_MIN_LOG_LEVEL", log_to_file ? "0" : "1", 1);
 
   auto notificationHandler = [](void* context_object, RimeSessionId session_id,
                                 const char* message_type,

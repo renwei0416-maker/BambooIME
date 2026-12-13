@@ -4,6 +4,339 @@ diff --git a/deps/leveldb b/deps/leveldb
 @@ -1 +1 @@
 -Subproject commit bb74ef739973a70ca9f0d90788a1da89b788c0ad
 +Subproject commit bb74ef739973a70ca9f0d90788a1da89b788c0ad-dirty
+diff --git a/src/rime/algo/syllabifier.cc b/src/rime/algo/syllabifier.cc
+index a133f7c1..19b2b8fe 100644
+--- a/src/rime/algo/syllabifier.cc
++++ b/src/rime/algo/syllabifier.cc
+@@ -116,6 +116,12 @@ int Syllabifier::BuildSyllableGraph(const string& input,
+         while (end_pos < input.length() &&
+                delimiters_.find(input[end_pos]) != string::npos)
+           ++end_pos;
++        if (end_pos > input.length()) {
++          DLOG(ERROR) << "skip out-of-range edge, pos: " << current_pos
++                      << " end_pos: " << end_pos
++                      << " length: " << input.length();
++          continue;
++        }
+         DLOG(INFO) << "end_pos: " << end_pos;
+         bool matches_input = (current_pos == 0 && end_pos == input.length());
+         SpellingMap& spellings(end_vertices[end_pos]);
+@@ -137,7 +143,7 @@ int Syllabifier::BuildSyllableGraph(const string& input,
+             if (corrector_ && exact_match_syllables.find(m.value) ==
+                                   exact_match_syllables.end()) {
+               props.is_correction = true;
+-              props.credibility = kCorrectionCredibility;
++              props.credibility = corrector_->CorrectedCredibility();
+             }
+             auto it = spellings.find(syllable_id);
+             if (it == spellings.end()) {
+diff --git a/src/rime/dict/corrector.cc b/src/rime/dict/corrector.cc
+index dc6c18e8..e925c915 100644
+--- a/src/rime/dict/corrector.cc
++++ b/src/rime/dict/corrector.cc
+@@ -7,11 +7,13 @@
+ 
+ #include "corrector.h"
+ #include <algorithm>
++#include <functional>
+ #include <numeric>
+ #include <queue>
+ #include <rime/schema.h>
+ #include <rime/service.h>
+ #include <rime/ticket.h>
++#include <rime/config.h>
+ 
+ using namespace rime;
+ using namespace corrector;
+@@ -65,10 +67,35 @@ static hash_map<char, hash_set<char>> keyboard_map = {
+     {'/', {'.'}},
+ };
+ 
+-void DFSCollect(const string& origin,
+-                const string& current,
+-                size_t ed,
+-                Script& result);
++// 解析 "a:sx;b:vn" 形式的邻接表。左右双向展开，保证替换是对称的。
++static void ParseNeighborSpec(const string& spec,
++                              hash_map<char, hash_set<char>>* neighbors) {
++  neighbors->clear();
++  size_t begin = 0;
++  while (begin < spec.size()) {
++    size_t end = spec.find(';', begin);
++    if (end == string::npos)
++      end = spec.size();
++    string item = spec.substr(begin, end - begin);
++    begin = end + 1;
++    size_t colon = item.find(':');
++    if (colon == string::npos || colon == 0)
++      continue;
++    char key = item[0];
++    for (size_t i = colon + 1; i < item.size(); ++i) {
++      char other = item[i];
++      if (other == key || other == ' ' || other == '\t')
++        continue;
++      (*neighbors)[key].insert(other);
++      (*neighbors)[other].insert(key);
++    }
++  }
++}
++
++static void DFSCollect(const string& origin,
++                       const string& current,
++                       size_t ed,
++                       Script& result);
+ 
+ Script SymDeleteCollector::Collect(size_t edit_distance) {
+   // TODO: specifically for 1 length str
+@@ -244,48 +271,122 @@ bool EditDistanceCorrector::Build(const Syllabary& syllabary,
+ EditDistanceCorrector::EditDistanceCorrector(const path& file_path)
+     : Prism(file_path) {}
+ 
++NearSearchCorrector::NearSearchCorrector() : neighbors_(keyboard_map) {}
++
++NearSearchCorrector::NearSearchCorrector(
++    const hash_map<char, hash_set<char>>& neighbors,
++    bool transpose,
++    double lead_bias,
++    int transpose_level)
++    : neighbors_(neighbors),
++      transpose_(transpose),
++      transpose_level_(transpose_level < 0 ? 0 : (transpose_level > 2 ? 2 : transpose_level)),
++      credibility_(-4.605170185988091 - lead_bias) {}
++
+ void NearSearchCorrector::ToleranceSearch(const Prism& prism,
+                                           const string& key,
+                                           Corrections* results,
+                                           size_t threshold) {
+-  if (key.empty())
++  if (key.empty() || threshold == 0)
+     return;
+ 
+-  using record = struct {
+-    size_t node_pos;
+-    size_t idx;
+-    size_t distance;
+-    char ch;
++  // 与 CyIME 对齐：最多两处编辑。三处以上拼出来的"纠正"基本都是垃圾候选，
++  // 还会把长句的重建拖慢。
++  threshold = std::min<size_t>(threshold, 2);
++
++  // 用可变的副本做替换/反序，避免反复 const_cast。
++  string text = key;
++  const auto& trie = prism.trie();
++
++  // (trie 节点, 输入位置) -> 已用最小编辑代价。
++  // 同一状态用更大代价再次到达不会得到更好的结果，直接剪掉，
++  // 否则同一前缀会被重复展开，路径数按输入长度组合爆炸。
++  hash_map<uint64_t, size_t> best;
++  auto state_key = [](size_t node, size_t pos) -> uint64_t {
++    return (static_cast<uint64_t>(node) << 8) | static_cast<uint64_t>(pos);
+   };
+ 
+-  std::queue<record> queue;
+-  queue.push({0, 0, 0, key[0]});
+-  for (auto subst : keyboard_map[key[0]]) {
+-    queue.push({0, 0, 1, subst});
+-  }
+-  for (; !queue.empty(); queue.pop()) {
+-    auto& rec = queue.front();
+-    char ch = rec.ch;
+-    char& exchange(const_cast<char*>(key.c_str())[rec.idx]);
+-    std::swap(ch, exchange);
+-    auto val =
+-        prism.trie().traverse(key.c_str(), rec.node_pos, rec.idx, rec.idx + 1);
+-    std::swap(ch, exchange);
+-
+-    if (val == -2)
+-      continue;
+-    if (val >= 0) {
+-      results->Alter(val, {rec.distance, val, rec.idx});
++  // 依次尝试从 pos 起吃掉一个字符 c，命中音节则登记，然后继续。
++  std::function<void(size_t, size_t, size_t)> dfs;
++  auto consume = [&](size_t node, size_t pos, char c, size_t distance,
++                     const std::function<void(size_t, size_t, size_t)>& next) {
++    char saved = text[pos];
++    text[pos] = c;
++    size_t next_node = node;
++    // 注意：traverse 的 key_pos 是引用参数，会把起点推进到 pos+1。
++    // 这里必须用独立变量，否则会污染本层的 pos，导致登记出去的长度多 1，
++    // syllabifier 里 end_pos 越过 input.length() 后越界写 graph->edges。
++    size_t key_pos = pos;
++    int value = trie.traverse(text.c_str(), next_node, key_pos, pos + 1);
++    text[pos] = saved;
++    if (value == -2)
++      return;
++    if (value >= 0)
++      results->Alter(value, {distance, value, pos + 1});
++    next(next_node, pos + 1, distance);
++  };
++
++  dfs = [&](size_t node, size_t pos, size_t distance) {
++    if (pos >= text.size())
++      return;
++    auto& known = best[state_key(node, pos)];
++    if (known != 0 && known <= distance)
++      return;
++    known = distance + 1;  // +1 以便区分「未访问」(0)
++    // 精确匹配
++    consume(node, pos, text[pos], distance, dfs);
++    if (distance >= threshold)
++      return;
++    // 相邻键替换
++    auto it = neighbors_.find(text[pos]);
++    if (it != neighbors_.end()) {
++      for (char neighbor : it->second) {
++        if (neighbor == text[pos])
++          continue;
++        consume(node, pos, neighbor, distance + 1, dfs);
++      }
+     }
+-    if (rec.idx < key.size()) {
+-      queue.push({rec.node_pos, rec.idx, rec.distance, key[rec.idx]});
+-      if (rec.distance < threshold) {
+-        for (auto subst : keyboard_map[key[rec.idx]]) {
+-          queue.push({rec.node_pos, rec.idx, rec.distance + 1, subst});
++    // 顺序纠错（写反）：代价 1，每个音节起点都试（双拼每音节 2 键，写反可能
++    // 发生在任何音节；vc69 曾限制在"最后 3 个字母"内，双拼只剩最后一个音节能纠）。
++    // 仍要求"照原顺序已经拼不下去"，避免把正常音节拆开重排。
++    auto typed_traverses = [&](size_t from) -> bool {
++      size_t n = node;
++      size_t p = from;
++      for (size_t step = 0; step < 3 && p < text.size(); ++step, ++p) {
++        size_t key_pos = p;
++        size_t probe = n;
++        int v = trie.traverse(text.c_str(), probe, key_pos, p + 1);
++        if (v == -2)
++          return false;
++        n = probe;
++      }
++      return true;
++    };
++    if (transpose_ && distance + 1 <= threshold && pos + 1 < text.size() &&
++        text[pos] != text[pos + 1] &&
++        (transpose_level_ < 2 || pos + 3 >= text.size()) &&
++        (transpose_level_ == 0 || !typed_traverses(pos))) {
++      char a = text[pos], b = text[pos + 1];
++      text[pos] = b;
++      text[pos + 1] = a;
++      size_t key_pos = pos;
++      size_t node1 = node;
++      int v1 = trie.traverse(text.c_str(), node1, key_pos, pos + 1);
++      if (v1 != -2) {
++        size_t node2 = node1;
++        int v2 = trie.traverse(text.c_str(), node2, key_pos, pos + 2);
++        if (v2 != -2) {
++          if (v2 >= 0)
++            results->Alter(v2, {distance + 1, v2, pos + 2});
++          dfs(node2, pos + 2, distance + 1);
+         }
+       }
++      text[pos] = a;
++      text[pos + 1] = b;
+     }
+-  }
++  };
++
++  dfs(0, 0, 0);
+ }
+ void CorrectorComponent::Unified::ToleranceSearch(const Prism& prism,
+                                                   const string& key,
+@@ -299,24 +400,29 @@ CorrectorComponent::CorrectorComponent()
+     : resolver_(Service::instance().CreateDeployedResourceResolver(
+           {"corrector", "", ".correction.bin"})) {}
+ 
+-Corrector* CorrectorComponent::Create(const Ticket&) noexcept {
+-  // Don't use edit distance based correction for now.
+-#if 0
+-  if (!ticket.schema) return nullptr;
+-  Config* config = ticket.schema->config();
+-  string prism_name;
+-  if (!config->GetString(ticket.name_space + "/prism", &prism_name)) {
+-    config->GetString(ticket.name_space + "/dictionary", &prism_name);
+-  }
+-
+-  auto file_path = resolver_->ResolvePath(prism_name);
+-
+-  auto ed_corrector = New<EditDistanceCorrector>(file_path);
+-  if (ed_corrector->Load()) {
+-    return Combine(New<NearSearchCorrector>(), ed_corrector);
+-  } else {
+-    return new NearSearchCorrector();
++Corrector* CorrectorComponent::Create(const Ticket& ticket) noexcept {
++  // 邻接表与编辑类型全部由 schema 配置驱动；未配置时保持旧的 QWERTY 行为。
++  //   translator/correction_neighbors: "a:sx;b:vn;..."（双向自动展开）
++  //   translator/correction_transpose: 顺序纠错（相邻反序）
++  //   translator/correction_transpose_level: 收紧度 0宽松/1标准/2严格
++  //   translator/correction_lead_bias: 强度（越大越保守，写入的是自然对数）
++  hash_map<char, hash_set<char>> neighbors = keyboard_map;
++  bool transpose = false;
++  double lead_bias = 0.0;
++  int transpose_level = 1;
++  if (ticket.schema) {
++    if (Config* config = ticket.schema->config()) {
++      string spec;
++      if (config->GetString(ticket.name_space + "/correction_neighbors",
++                            &spec) &&
++          !spec.empty()) {
++        ParseNeighborSpec(spec, &neighbors);
++      }
++      config->GetBool(ticket.name_space + "/correction_transpose", &transpose);
++      config->GetInt(ticket.name_space + "/correction_transpose_level",
++                     &transpose_level);
++      config->GetDouble(ticket.name_space + "/correction_lead_bias", &lead_bias);
++    }
+   }
+-#endif
+-  return new NearSearchCorrector();
++  return new NearSearchCorrector(neighbors, transpose, lead_bias, transpose_level);
+ }
+diff --git a/src/rime/dict/corrector.h b/src/rime/dict/corrector.h
+index f363419f..5f76452a 100644
+--- a/src/rime/dict/corrector.h
++++ b/src/rime/dict/corrector.h
+@@ -60,6 +60,11 @@ class Corrector : public Class<Corrector, const Ticket&> {
+                                         const string& key,
+                                         corrector::Corrections* results,
+                                         size_t tolerance) = 0;
++  // 强度由 schema 配置驱动（与 CyIME 的机制对齐）：
++  //   translator/correction_lead_bias  惩罚越大越"不抢第一"
++  RIME_DLL virtual double CorrectedCredibility() const {
++    return -4.605170185988091;  // log(0.01)
++  }
+ };
+ 
+ class CorrectorComponent : public Corrector::Component {
+@@ -114,12 +119,29 @@ class EditDistanceCorrector : public Corrector, public Prism {
+ 
+ class RIME_DLL NearSearchCorrector : public Corrector {
+  public:
+-  NearSearchCorrector() = default;
++  // 默认使用美式 QWERTY 邻接表（与旧行为一致）。
++  NearSearchCorrector();
++  // 由 schema 配置驱动的邻接表 + 编辑类型开关。
++  // neighbors: 每个字符的相邻字符集合（已做双向展开）
++  // transpose: 是否允许相邻字符顺手反序（如 "ni" -> "in"）
++  NearSearchCorrector(const hash_map<char, hash_set<char>>& neighbors,
++                      bool transpose,
++                      double lead_bias = 0.0,
++                      int transpose_level = 1);
+   ~NearSearchCorrector() override = default;
+   void ToleranceSearch(const Prism& prism,
+                        const string& key,
+                        corrector::Corrections* results,
+                        size_t tolerance) override;
++  double CorrectedCredibility() const override { return credibility_; }
++
++ private:
++  hash_map<char, hash_set<char>> neighbors_;
++  bool transpose_ = false;
++  // 顺序纠错收紧度：0 宽松（任意位置、不要求原顺序拼不下去）、
++  // 1 标准（任意位置，要求原顺序拼不下去）、2 严格（只在最后 3 个字母内）。
++  int transpose_level_ = 1;
++  double credibility_ = -4.605170185988091;
+ };
+ 
+ template <class... Cs>
 diff --git a/src/rime/engine.cc b/src/rime/engine.cc
 index 67d4f812..ced51f74 100644
 --- a/src/rime/engine.cc
@@ -45,6 +378,105 @@ index 67d4f812..ced51f74 100644
    // create formatters
    auto c_formatter = Formatter::Require("shape_formatter");
    if (c_formatter) {
+diff --git a/src/rime/gear/script_translator.cc b/src/rime/gear/script_translator.cc
+index b85d1d6d..66a37d98 100644
+--- a/src/rime/gear/script_translator.cc
++++ b/src/rime/gear/script_translator.cc
+@@ -418,8 +418,13 @@ string ScriptSyllabifier::GetPreeditString(const Phrase& cand) const {
+   const auto& delimiters = translator_->delimiters();
+   std::stack<size_t> lengths;
+   string output;
++  // 防下溢：理论上 end() 不会小于 start_，但图异常时别让差值变成天文数字。
++  const size_t preedit_len =
++      cand.end() >= start_ ? cand.end() - start_ : 0;
++  const size_t preedit_start =
++      cand.start() >= start_ ? cand.start() - start_ : 0;
+   SyllabifyTask task{
+-      cand.matching_code(), syllable_graph_, cand.end() - start_,
++      cand.matching_code(), syllable_graph_, preedit_len,
+       [&](SyllabifyTask*, size_t depth, size_t current_pos, size_t next_pos) {
+         size_t len = output.length();
+         if (depth > 0 && len > 0 &&
+@@ -433,7 +438,7 @@ string ScriptSyllabifier::GetPreeditString(const Phrase& cand) const {
+         output.resize(lengths.top());
+         lengths.pop();
+       }};
+-  if (syllabify_dfs(&task, 0, cand.start() - start_)) {
++  if (syllabify_dfs(&task, 0, preedit_start)) {
+     return translator_->FormatPreedit(output);
+   } else {
+     return string();
+@@ -552,8 +557,9 @@ bool ScriptTranslation::Next() {
+       }
+     }
+   } while (enable_correction_ &&
+-           syllabifier_->IsCorrection(candidate_->code(),
+-                                      candidate_->end() - start_) &&
++           syllabifier_->IsCorrection(
++               candidate_->code(),
++               candidate_->end() >= start_ ? candidate_->end() - start_ : 0) &&
+            // limit the number of correction candidates
+            ++correction_count_ > max_corrections_);
+   if (!CheckEmpty()) {
+@@ -570,7 +576,13 @@ an<Candidate> ScriptTranslation::Peek() {
+   if (candidate_->preedit().empty()) {
+     candidate_->set_preedit(syllabifier_->GetPreeditString(*candidate_));
+   }
+-  if (candidate_->comment().empty()) {
++  // 纠错候选：在注释里标出「纠错」，让用户知道这条不是精确匹配来的
++  if (enable_correction_ &&
++      syllabifier_->IsCorrection(
++          candidate_->code(),
++          candidate_->end() >= start_ ? candidate_->end() - start_ : 0)) {
++    candidate_->set_comment("纠错");
++  } else if (candidate_->comment().empty()) {
+     auto spelling = syllabifier_->GetOriginalSpelling(*candidate_);
+     if (!spelling.empty() && (translator_->always_show_comments() ||
+                               spelling != candidate_->preedit())) {
+@@ -688,16 +700,38 @@ template <class QueryResult>
+ void ScriptTranslation::EnrollEntries(
+     map<int, DictEntryList>& entries_by_end_pos,
+     const an<QueryResult>& query_result) {
+-  if (query_result) {
+-    for (auto& y : *query_result) {
+-      DictEntryList& homophones = entries_by_end_pos[y.first];
+-      while (homophones.size() < (size_t)translator_->max_homophones() &&
+-             !y.second.exhausted()) {
++  if (!query_result)
++    return;
++  const size_t limit = (size_t)translator_->max_homophones();
++  for (auto& y : *query_result) {
++    DictEntryList& homophones = entries_by_end_pos[y.first];
++    if (!enable_correction_ || !syllabifier_) {
++      while (homophones.size() < limit && !y.second.exhausted()) {
+         homophones.push_back(y.second.Peek());
+         if (!y.second.Next())
+           break;
+       }
++      continue;
++    }
++    // 与 CyIME 对齐：打对的词按权重的原始顺序先占满自己的位置，
++    // 纠正出来的词只"插空"补在后面，不把打对的候选挤下去。
++    DictEntryList typed;
++    DictEntryList corrected;
++    while (!y.second.exhausted() &&
++           (typed.size() < limit || corrected.size() < limit)) {
++      const auto& entry = y.second.Peek();
++      DictEntryList& bin =
++          syllabifier_->IsCorrection(entry->code, entry->code.size())
++              ? corrected
++              : typed;
++      if (bin.size() < limit) {
++        bin.push_back(entry);
++      }
++      if (!y.second.Next())
++        break;
+     }
++    homophones.insert(homophones.end(), typed.begin(), typed.end());
++    homophones.insert(homophones.end(), corrected.begin(), corrected.end());
+   }
+ }
+ 
 diff --git a/src/rime_api.h b/src/rime_api.h
 index 52ce4fc0..3db623cd 100644
 --- a/src/rime_api.h

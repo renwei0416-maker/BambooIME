@@ -63,6 +63,14 @@ class InputEnhanceFragment : PaddingPreferenceFragment() {
                     ) { findNavController().navigateWithAnim(NavigationRoute.AutoPunctPage) }
                 }
 
+                addCategory("拼音纠错") {
+                    addPreference(
+                        "拼音纠错",
+                        "按真实键盘容错 · 邻近、反序、多/少一个键",
+                        R.drawable.ic_baseline_tune_24,
+                    ) { findNavController().navigateWithAnim(NavigationRoute.PinyinCorrection) }
+                }
+
                 addCategory("候选重排") {
                     addPreference(
                         "候选重排",

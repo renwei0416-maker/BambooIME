@@ -1,25 +1,25 @@
 {
-  "versionName": "4.1.2",
-  "versionCode": 2026121302,
-  "publishedAt": "2026-12-13",
-  "notes": "新增内置主题「AI Robot」：机器人键帽背景（字母、空格、回车、退格、符号键），浅色/深色两套配色，深色模式下机器人键为蓝色；字母改用 robocode 机器人字体并统一非粗体，字母与数字行字号按反馈微调；修复英文与英文模式下空格、回车、退格、符号键残留的 APP 图标。主题包更新为 themes-4.1.2.zip。",
+  "versionName": "4.1.3",
+  "versionCode": 2026121401,
+  "publishedAt": "2026-12-14",
+  "notes": "新增「拼音纠错」：全拼输入的邻键纠错与顺序（打反）纠错，可调纠错强度与收紧度，纠错候选带「纠错」注释；万象 pro、雾凇全拼等全拼方案直接可用，双拼方案可手动声明输入方式；正式包不再输出调试日志。主题包更新为 themes-4.1.3.zip（内容与 4.1.2 相同）。",
   "apk": {
-    "name": "com.bambooime-4.1.2-arm64-v8a-release.apk",
-    "size": 95203179,
-    "sha256": "9BEE9DED1A59D89EA98BDC270C145B42CA6A0E2A166C4E9CDF39B0A5DA2F5270",
+    "name": "com.bambooime-4.1.3-arm64-v8a-release.apk",
+    "size": 95220605,
+    "sha256": "5E8A8CAA88975098C8C5072F8D00973695F22E3707885717D7418137A5739D6D",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.1.2/com.bambooime-4.1.2-arm64-v8a-release.apk",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.1.2/com.bambooime-4.1.2-arm64-v8a-release.apk"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.1.3/com.bambooime-4.1.3-arm64-v8a-release.apk",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.1.3/com.bambooime-4.1.3-arm64-v8a-release.apk"
     ]
   },
   "themes": {
-    "version": "4.1.2",
-    "name": "themes-4.1.2.zip",
+    "version": "4.1.3",
+    "name": "themes-4.1.3.zip",
     "size": 20211215,
     "sha256": "dcdac137f40396f7a5554a856494ee7cf1609952c6363623fffd65db04f1b276",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.1.2/themes-4.1.2.zip",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.1.2/themes-4.1.2.zip"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.1.3/themes-4.1.3.zip",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.1.3/themes-4.1.3.zip"
     ]
   },
   "nnlm": {
@@ -31,5 +31,5 @@
       "https://github.com/renwei0416-maker/BambooIME/releases/download/nnlm-model-2026-11/nnlm.bin"
     ]
   },
-  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.1.2"
+  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.1.3"
 }
