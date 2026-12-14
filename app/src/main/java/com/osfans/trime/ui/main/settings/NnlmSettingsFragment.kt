@@ -384,8 +384,9 @@ class NnlmSettingsFragment : PaddingPreferenceFragment() {
 
     private fun applyAndDeploy() {
         val target = WanxiangCustom.scopeTarget()
-        if (target == null) {
-            appContext.toast("当前方案不支持改这里（请切回万象拼音 26 键再试）")
+        val schemaId = WanxiangCustom.currentSchemaForWrite()
+        if (target == null || schemaId == null) {
+            appContext.toast("当前方案不支持改这里（请切到万象拼音方案再试）")
             return
         }
         if (target == SchemaPackStore.BASE_ID && !SchemaPackStore.isInstalled(SchemaPackStore.BASE_ID)) {
@@ -394,9 +395,8 @@ class NnlmSettingsFragment : PaddingPreferenceFragment() {
         }
         val ok = WanxiangCustom.applySettings(
             target,
-            WanxiangPrefs.fuzzy,
-            WanxiangPrefs.pageSize,
-            WanxiangPrefs.contextual,
+            schemaId,
+            WanxiangPrefs.settingsFor(schemaId),
         )
         if (!ok) {
             appContext.toast("写入方案失败，请查看日志")

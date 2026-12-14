@@ -255,4 +255,160 @@ class SchemeCheckerTest : StringSpec({
         text shouldNotContain "- schema: null"
         text shouldContain "- schema: liuli3"
     }
+
+    "引用检查接入检测：shared 里的 preset 不误报，空 custom schema_list 给警告" {
+        val dir = tempDir()
+        dir.write("a.schema.yaml", "schema:\n  schema_id: a\n")
+        dir.write("default.yaml", "schema_list:\n  - schema: a\n")
+        dir.write("default.custom.yaml", "patch:\n  schema_list: []\n")
+        val shared = tempDir()
+        shared.write("symbols.yaml", "x")
+        val values = mapOf(
+            "a.schema.yaml#schema.schema_id" to "\"a\"",
+            "a.schema.yaml#" to """{"schema":{"schema_id":"a"},"punctuator":{"import_preset":"symbols"}}""",
+            "default.yaml#schema_list" to """[{"schema":"a"}]""",
+            "default.custom.yaml#patch" to """{"schema_list":[]}""",
+        )
+        val report = SchemeChecker.check(dir, parserOf(values), shared)
+
+        report.items.none { it.message.contains("import_preset") } shouldBe true
+        report.items.any { it.severity == SchemeHealth.Severity.WARNING && it.message.contains("patch.schema_list") } shouldBe true
+    }
+
+    "引用检查在 shared 缺少 preset 时报错" {
+        val dir = tempDir()
+        dir.write("a.schema.yaml", "schema:\n  schema_id: a\n")
+        dir.write("default.yaml", "schema_list:\n  - schema: a\n")
+        val values = mapOf(
+            "a.schema.yaml#schema.schema_id" to "\"a\"",
+            "a.schema.yaml#" to """{"schema":{"schema_id":"a"},"punctuator":{"import_preset":"symbols"}}""",
+            "default.yaml#schema_list" to """[{"schema":"a"}]""",
+        )
+        val report = SchemeChecker.check(dir, parserOf(values), tempDir())
+
+        report.items.any { it.severity == SchemeHealth.Severity.ERROR && it.message.contains("symbols.yaml") } shouldBe true
+    }
+
+    "schema_id 缺失时报错" {
+        val dir = tempDir()
+        dir.write("a.schema.yaml", "")
+        dir.write("default.yaml", "schema_list:\n  - schema: a\n")
+        val values = mapOf("default.yaml#schema_list" to """[{"schema":"a"}]""")
+        val report = SchemeChecker.check(dir, parserOf(values))
+
+        report.items.any { it.severity == SchemeHealth.Severity.ERROR && it.message.contains("schema_id") } shouldBe true
+    }
+
+    "包内缺少 default.yaml 但内置共享默认存在时不再报缺 default" {
+        val dir = tempDir()
+        dir.write("a.schema.yaml", "schema:\n  schema_id: a\n")
+        val shared = tempDir()
+        shared.write("default.yaml", "config_version: \"0.16.minimal\"\nschema_list: []\n")
+        val values = mapOf("a.schema.yaml#schema.schema_id" to "\"a\"")
+        val report = SchemeChecker.check(dir, parserOf(values), shared)
+
+        report.status shouldBe SchemeHealth.Status.HEALTHY
+        report.items.none { it.message.contains("缺少 default.yaml") } shouldBe true
+        report.fixes.none { it.kind == SchemeHealth.FixKind.CREATE_DEFAULT } shouldBe true
+        report.items.any { it.severity == SchemeHealth.Severity.INFO && it.message.contains("共享默认") } shouldBe true
+    }
+
+    "缺失的 schema 依赖只给警告，不判为不可用" {
+        val dir = tempDir()
+        dir.write("a.schema.yaml", "schema:\n  schema_id: a\n  dependencies: [luna_quanpin]\n")
+        dir.write("default.yaml", "schema_list:\n  - schema: a\n")
+        val values = mapOf(
+            "a.schema.yaml#schema.schema_id" to "\"a\"",
+            "a.schema.yaml#" to """{"schema":{"schema_id":"a","dependencies":["luna_quanpin"]}}""",
+            "default.yaml#schema_list" to """[{"schema":"a"}]""",
+        )
+        val report = SchemeChecker.check(dir, parserOf(values))
+
+        report.status shouldBe SchemeHealth.Status.HEALTHY
+        report.items.any {
+            it.severity == SchemeHealth.Severity.WARNING && it.message.contains("luna_quanpin.schema.yaml")
+        } shouldBe true
+    }
+
+    "未启用方案的问题不影响整包可用状态" {
+        val dir = tempDir()
+        dir.write("a.schema.yaml", "schema:\n  schema_id: a\n")
+        dir.write("b.schema.yaml", "schema:\n  schema_id: b\n")
+        dir.write("default.yaml", "schema_list:\n  - schema: a\n")
+        dir.write("default.custom.yaml", "patch:\n  schema_list:\n    - schema: a\n")
+        val values = mapOf(
+            "a.schema.yaml#schema.schema_id" to "\"a\"",
+            "a.schema.yaml#" to """{"schema":{"schema_id":"a"}}""",
+            "b.schema.yaml#schema.schema_id" to "\"b\"",
+            "b.schema.yaml#" to """{"schema":{"schema_id":"b"},"punctuator":{"import_preset":"symbols"}}""",
+            "default.yaml#schema_list" to """[{"schema":"a"}]""",
+            "default.custom.yaml#patch" to """{"schema_list":[{"schema":"a"}]}""",
+        )
+        val report = SchemeChecker.check(dir, parserOf(values), tempDir())
+
+        report.status shouldBe SchemeHealth.Status.HEALTHY
+        report.items.none {
+            it.severity == SchemeHealth.Severity.ERROR && it.message.contains("symbols")
+        } shouldBe true
+    }
+
+    "启用列表以 default.custom.yaml 的 patch.schema_list 为准" {
+        val dir = tempDir()
+        dir.write("a.schema.yaml", "schema:\n  schema_id: a\n")
+        dir.write("b.schema.yaml", "schema:\n  schema_id: b\n")
+        dir.write("default.yaml", "schema_list:\n  - schema: a\n")
+        dir.write("default.custom.yaml", "patch:\n  schema_list:\n    - schema: b\n")
+        val values = mapOf(
+            "a.schema.yaml#schema.schema_id" to "\"a\"",
+            "a.schema.yaml#" to """{"schema":{"schema_id":"a"},"punctuator":{"import_preset":"symbols"}}""",
+            "b.schema.yaml#schema.schema_id" to "\"b\"",
+            "b.schema.yaml#" to """{"schema":{"schema_id":"b"}}""",
+            "default.yaml#schema_list" to """[{"schema":"a"}]""",
+            "default.custom.yaml#patch" to """{"schema_list":[{"schema":"b"}]}""",
+        )
+        val report = SchemeChecker.check(dir, parserOf(values), tempDir())
+
+        report.status shouldBe SchemeHealth.Status.HEALTHY
+        report.items.none { it.message.contains("symbols") } shouldBe true
+    }
+
+    "无包内 default.yaml 时按 default.custom 的 schema_list 启用方案并检查引用" {
+        val dir = tempDir()
+        dir.write("a.schema.yaml", "schema:\n  schema_id: a\n")
+        dir.write("b.schema.yaml", "schema:\n  schema_id: b\n")
+        dir.write("default.custom.yaml", "patch:\n  schema_list:\n    - schema: a\n")
+        val shared = tempDir()
+        shared.write("default.yaml", "schema_list: []\n")
+        val values = mapOf(
+            "a.schema.yaml#schema.schema_id" to "\"a\"",
+            "a.schema.yaml#" to """{"schema":{"schema_id":"a"}}""",
+            "b.schema.yaml#schema.schema_id" to "\"b\"",
+            "b.schema.yaml#" to """{"schema":{"schema_id":"b"},"punctuator":{"import_preset":"symbols"}}""",
+            "default.custom.yaml#patch" to """{"schema_list":[{"schema":"a"}]}""",
+        )
+        val report = SchemeChecker.check(dir, parserOf(values), shared)
+
+        report.status shouldBe SchemeHealth.Status.HEALTHY
+        report.items.any { it.severity == SchemeHealth.Severity.INFO && it.message.contains("共享默认") } shouldBe true
+        report.items.none { it.message.contains("symbols") } shouldBe true
+    }
+
+    "词库文件的 import_tables 缺项时报错误" {
+        val dir = tempDir()
+        dir.write("a.schema.yaml", "schema:\n  schema_id: a\n")
+        dir.write("base.dict.yaml", "name: base\nimport_tables:\n  - missing_table\n")
+        dir.write("default.yaml", "schema_list:\n  - schema: a\n")
+        val values = mapOf(
+            "a.schema.yaml#schema.schema_id" to "\"a\"",
+            "a.schema.yaml#translator.dictionary" to "\"base\"",
+            "base.dict.yaml#import_tables" to """["missing_table"]""",
+            "default.yaml#schema_list" to """[{"schema":"a"}]""",
+        )
+        val report = SchemeChecker.check(dir, parserOf(values))
+
+        report.status shouldBe SchemeHealth.Status.BROKEN
+        report.items.any {
+            it.severity == SchemeHealth.Severity.ERROR && it.message.contains("missing_table")
+        } shouldBe true
+    }
 })

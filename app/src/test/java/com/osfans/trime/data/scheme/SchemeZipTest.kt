@@ -72,11 +72,13 @@ class SchemeZipTest : StringSpec({
         }
     }
 
-    "isSchemeRoot 要求同时有 default.yaml 与 schema" {
+    "isSchemeRoot 要求有 schema，default.yaml 可缺省" {
         val dir = File(base, "root-check").apply { mkdirs() }
         dir.resolve("default.yaml").writeText("a: 1\n")
         SchemeZip.isSchemeRoot(dir) shouldBe false
         dir.resolve("demo.schema.yaml").writeText("b: 2\n")
+        SchemeZip.isSchemeRoot(dir) shouldBe true
+        dir.resolve("default.yaml").delete()
         SchemeZip.isSchemeRoot(dir) shouldBe true
     }
 

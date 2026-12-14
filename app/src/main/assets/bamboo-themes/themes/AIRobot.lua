@@ -175,6 +175,9 @@ local theme = theme {
     popup_background_color = "back_color",
     popup = {
       { action = "CandPin",    label = "置顶" },
+      { action = "CandUp", label = "上移" },
+      { action = "CandDown", label = "下移" },
+      { action = "CandReset", label = "重置" },
       { action = "CandDelete", label = "删除" },
     },
     -- 已置顶词条换一套弹窗
@@ -185,6 +188,7 @@ local theme = theme {
           { action = "CandPin",    label = "取消置顶" },
           { action = "CandUp",     label = "前移该词" },
           { action = "CandDown",   label = "后移该词" },
+          { action = "CandReset", label = "重置" },
           { action = "CandDelete", label = "删除该词" },
         },
       },

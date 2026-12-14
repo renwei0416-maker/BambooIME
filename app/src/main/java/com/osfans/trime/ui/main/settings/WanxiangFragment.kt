@@ -5,28 +5,37 @@
 
 package com.osfans.trime.ui.main.settings
 
-import com.osfans.trime.ui.common.BambooCategoryPreference
-
 import android.app.AlertDialog
 import android.content.ClipData
+import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.Preference
+import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceScreen
-import androidx.navigation.fragment.findNavController
+import androidx.preference.PreferenceViewHolder
 import com.osfans.trime.R
 import com.osfans.trime.actions.wanxiang.WanxiangCustom
 import com.osfans.trime.actions.wanxiang.WanxiangPrefs
+import com.osfans.trime.actions.wanxiang.WanxiangSchemaDefaults
+import com.osfans.trime.actions.wanxiang.WanxiangSchemaSettings
 import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.ui.common.BambooClick
+import com.osfans.trime.ui.common.BambooCategoryPreference
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.RESTORE_BUTTON_TAG
 import com.osfans.trime.ui.common.addDelegateRestoreAll
 import com.osfans.trime.ui.common.rebuildPreferencesKeepingScroll
 import com.osfans.trime.util.addPreference
@@ -38,19 +47,35 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * 「万象拼音」设置页（P1：只管装包与切包）。
+ * 「万象拼音」设置页。
  *
- * 内置的万象拼音 Base 在安装完就会被静默释放到 `Documents/BambooIME[Debug]/wanxiang-base`，
- * 这里只负责把状态显示清楚，并提供「启用 / 删除」两个动作。
+ * 设置按当前生效的方案分三套：Base 26 键 `wanxiang`、Base 九键 `wanxiang_t9`、Pro `wanxiang_pro`。
+ * 写入位置由「包目录 + 方案 id」共同决定：
+ *  - `wanxiang-base/wanxiang.custom.yaml`
+ *  - `wanxiang-base/wanxiang_t9.custom.yaml`
+ *  - `wanxiang-pro/wanxiang_pro.custom.yaml`
  *
- * 参数设置（双拼、模糊音、候选数、语法模型等）是 P2 的事，本页暂时不碰。
+ * 所有设置项的默认值都取自官方方案；值等于默认值时不写进 custom（见 [WanxiangSchemaDefaults]）。
  */
 class WanxiangFragment : PaddingPreferenceFragment() {
 
     private val rime = RimeDaemon.createSession(javaClass.name)
 
-    /** 当前挂着的单选/多选对话框；页面销毁时要主动关掉，否则它的回调会在 detach 之后触发。 */
+    /** 当前挂着的单选/多选/输入对话框；页面销毁时要主动关掉，否则它的回调会在 detach 之后触发。 */
     private var activeDialog: AlertDialog? = null
+
+    /** 「进阶设置」是否展开；翻页/重建时尽量保持。 */
+    private var advancedExpanded = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        advancedExpanded = savedInstanceState?.getBoolean(KEY_ADVANCED, false) ?: false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_ADVANCED, advancedExpanded)
+    }
 
     override fun onCreatePreferences(
         savedInstanceState: Bundle?,
@@ -79,9 +104,19 @@ class WanxiangFragment : PaddingPreferenceFragment() {
 
     private fun buildScreen() {
         val ctx = context ?: return
-        val activeId = SchemaPackageManager.activePackageId
-        val ourId = WanxiangCustom.currentPackage()
-        val installed = ourId != null && SchemaPackStore.isInstalled(ourId)
+        val scope = WanxiangCustom.currentScope()
+        val schemaId = WanxiangCustom.currentSchemaForWrite()
+        val editable = schemaId != null && WanxiangCustom.scopeEditable()
+        val settings = schemaId?.let { WanxiangPrefs.settingsFor(it) }
+            ?: WanxiangSchemaDefaults.defaults(WanxiangCustom.SCHEMA_BASE_26)
+        val defaults = schemaId?.let { WanxiangSchemaDefaults.defaults(it) }
+            ?: WanxiangSchemaDefaults.defaults(WanxiangCustom.SCHEMA_BASE_26)
+        val schemaForDefaults = schemaId ?: WanxiangCustom.SCHEMA_BASE_26
+        val supportsFuzzy = WanxiangSchemaDefaults.supportsFuzzy(schemaForDefaults)
+        val supportsQuickSymbols = WanxiangSchemaDefaults.supportsQuickSymbols(schemaForDefaults)
+        val supportsPartialCommit = WanxiangSchemaDefaults.supportsPartialCommit(schemaForDefaults)
+        val target = WanxiangCustom.scopeTarget()
+        val lockedSummary = scopeBlockedReason(scope)
         preferenceScreen =
             preferenceManager.createPreferenceScreen(ctx).apply {
                 if (!ctx.isStorageAvailable()) {
@@ -91,8 +126,6 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                             "点这里去授权，授完再回到这一页。",
                     ) { ctx.requestExternalStoragePermission() }
                 }
-                val scope = WanxiangCustom.currentScope()
-                val editable = WanxiangCustom.scopeEditable()
                 addRow(
                     title = when (scope) {
                         WanxiangCustom.Scope.BASE_26,
@@ -106,8 +139,14 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                         WanxiangCustom.Scope.BASE_26,
                         WanxiangCustom.Scope.BASE_9,
                         WanxiangCustom.Scope.PRO_26,
-                        -> "${layoutLabel()} · ${encodeLabel()} · 改的是 ${WanxiangCustom.scopeTarget()} 那份配置"
-                        else -> scopeBlockedReason(scope)
+                        -> buildString {
+                            append(layoutLabel()).append(" · ").append(encodeLabel())
+                            if (target != null && schemaId != null) {
+                                append(" · 改的是 ")
+                                append(target).append('/').append(WanxiangCustom.customFileName(schemaId))
+                            }
+                        }
+                        else -> lockedSummary
                     },
                 )
                 addBambooCategory("方案设置", "改完点「应用并部署」生效") {
@@ -136,56 +175,359 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                     settingRow(
                         title = "候选个数",
                         summary = if (!editable) {
-                            scopeBlockedReason(scope)
+                            lockedSummary
                         } else {
-                            "${WanxiangPrefs.pageSize} 个（最大 6）"
+                            "${settings.pageSize} 个（官方默认 ${defaults.pageSize}）"
                         },
                         enabled = editable,
-                        restore = { WanxiangPrefs.pageSize = 6; refresh() },
+                        restore = if (editable) {
+                            {
+                                editSchemaSettings {
+                                    it.copy(pageSize = WanxiangSchemaDefaults.PAGE_SIZE)
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     ) {
                         pickInt(
                             "候选个数",
                             (3..6).map { it to "$it 个" },
-                            WanxiangPrefs.pageSize,
-                        ) { WanxiangPrefs.pageSize = it; refresh() }
-                    }
-
-                    settingRow(
-                        title = "模糊音",
-                        summary = if (!editable) {
-                            scopeBlockedReason(scope)
-                        } else if (WanxiangPrefs.fuzzy.isEmpty()) {
-                            "关闭"
-                        } else {
-                            WanxiangPrefs.fuzzy.sorted().joinToString("、") { WanxiangPrefs.FUZZY_LABELS[it] ?: it }
-                        },
-                        enabled = editable,
-                        restore = { WanxiangPrefs.fuzzy = emptySet(); refresh() },
-                    ) {
-                        pickFuzzy()
-                    }
-
-                    settingRow(
-                        title = "是否调频",
-                        summary = if (!editable) {
-                            scopeBlockedReason(scope)
-                        } else if (WanxiangPrefs.contextual) {
-                            "开启（按上文预测，越用越准）"
-                        } else {
-                            "关闭"
-                        },
-                        enabled = editable,
-                        restore = { WanxiangPrefs.contextual = false; refresh() },
-                    ) {
-                        pickBool("是否调频", WanxiangPrefs.contextual) {
-                            WanxiangPrefs.contextual = it
-                            refresh()
+                            settings.pageSize,
+                        ) { value ->
+                            editSchemaSettings { it.copy(pageSize = value) }
                         }
                     }
 
                     settingRow(
+                        title = "自动调频",
+                        summary = if (!editable) {
+                            lockedSummary
+                        } else {
+                            val onOff = if (settings.autoFrequency) "开启" else "关闭"
+                            val def = if (defaults.autoFrequency) "开启" else "关闭"
+                            "$onOff（官方默认$def）"
+                        },
+                        enabled = editable,
+                        restore = if (editable) {
+                            {
+                                editSchemaSettings {
+                                    it.copy(autoFrequency = defaults.autoFrequency)
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    ) {
+                        pickBool("自动调频", settings.autoFrequency) { value ->
+                            editSchemaSettings { it.copy(autoFrequency = value) }
+                        }
+                    }
+
+                    settingRow(
+                        title = "上下文联想",
+                        summary = if (!editable) {
+                            lockedSummary
+                        } else {
+                            val onOff = if (settings.contextualSuggestions) "开启" else "关闭"
+                            val def = if (defaults.contextualSuggestions) "开启" else "关闭"
+                            "$onOff（官方默认$def）"
+                        },
+                        enabled = editable,
+                        restore = if (editable) {
+                            {
+                                editSchemaSettings {
+                                    it.copy(contextualSuggestions = defaults.contextualSuggestions)
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    ) {
+                        pickBool("上下文联想", settings.contextualSuggestions) { value ->
+                            editSchemaSettings { it.copy(contextualSuggestions = value) }
+                        }
+                    }
+
+                    if (supportsFuzzy) {
+                        settingRow(
+                            title = "模糊音",
+                            summary = if (!editable) {
+                                lockedSummary
+                            } else if (settings.fuzzy.isEmpty()) {
+                                "全部关闭（官方默认）"
+                            } else {
+                                WanxiangPrefs.FUZZY_KEYS
+                                    .filter { settings.fuzzy.contains(it) }
+                                    .joinToString("、") { WanxiangPrefs.FUZZY_LABELS[it] ?: it }
+                            },
+                            enabled = editable,
+                            restore = if (editable) {
+                                {
+                                    editSchemaSettings { it.copy(fuzzy = emptySet()) }
+                                }
+                            } else {
+                                null
+                            },
+                        ) {
+                            pickFuzzy()
+                        }
+                    }
+
+                    addRow(
+                        title = "进阶设置 ${if (advancedExpanded) "▾" else "▸"}",
+                        summary = when {
+                            !editable -> lockedSummary
+                            advancedExpanded -> "点击收起"
+                            else -> "点击展开（提示键、反查键" +
+                                (if (supportsQuickSymbols) "、快速符号" else "") +
+                                (if (supportsPartialCommit) "、以词定字" else "") + "）"
+                        },
+                    ) {
+                        if (editable) {
+                            advancedExpanded = !advancedExpanded
+                            refresh()
+                        }
+                    }
+
+                    if (advancedExpanded) {
+                        settingRow(
+                            title = "提示触发键",
+                            summary = if (!editable) {
+                                lockedSummary
+                            } else {
+                                keySummary(
+                                    WanxiangSchemaDefaults.tipsSymbol(settings.tipsKey),
+                                    WanxiangSchemaDefaults.tipsSymbol(defaults.tipsKey),
+                                )
+                            },
+                            enabled = editable,
+                            restore = if (editable) {
+                                {
+                                    editSchemaSettings {
+                                        it.copy(tipsKey = WanxiangSchemaDefaults.TIPS_KEY)
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                        ) {
+                            promptText(
+                                "提示触发键",
+                                WanxiangSchemaDefaults.tipsSymbol(settings.tipsKey),
+                                "输入单个符号，如 ,",
+                                validate = { symbol ->
+                                    when {
+                                        symbol.length != 1 || symbol[0].isWhitespace() ->
+                                            "请输入单个符号"
+                                        WanxiangSchemaDefaults.tipsKeyName(symbol) == null ->
+                                            "暂不支持这个符号，可用英文标点，如 , . ; : / \\ ` [ ]"
+                                        else -> null
+                                    }
+                                },
+                            ) { symbol ->
+                                WanxiangSchemaDefaults.tipsKeyName(symbol)?.let { name ->
+                                    editSchemaSettings { it.copy(tipsKey = name) }
+                                }
+                            }
+                        }
+
+                        settingRow(
+                            title = "反查引导键",
+                            summary = if (!editable) {
+                                lockedSummary
+                            } else {
+                                keySummary(settings.reverseKey, defaults.reverseKey)
+                            },
+                            enabled = editable,
+                            restore = if (editable) {
+                                {
+                                    editSchemaSettings {
+                                        it.copy(reverseKey = WanxiangSchemaDefaults.REVERSE_KEY)
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                        ) {
+                            promptText(
+                                "反查引导键",
+                                settings.reverseKey,
+                                "引导反查的键，如 ` 或 /",
+                            ) { value ->
+                                editSchemaSettings { it.copy(reverseKey = value) }
+                            }
+                        }
+
+                        if (supportsQuickSymbols) {
+                            settingRow(
+                                title = "快速符号触发符",
+                                summary = if (!editable) {
+                                    lockedSummary
+                                } else {
+                                    keySummary(
+                                        WanxiangSchemaDefaults.quickSymbolTriggerSymbol(
+                                            settings.quickSymbolTrigger,
+                                        ),
+                                        WanxiangSchemaDefaults.quickSymbolTriggerSymbol(
+                                            defaults.quickSymbolTrigger,
+                                        ),
+                                    )
+                                },
+                                enabled = editable,
+                                restore = if (editable) {
+                                    {
+                                        editSchemaSettings {
+                                            it.copy(
+                                                quickSymbolTrigger = defaults.quickSymbolTrigger,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            ) {
+                                promptText(
+                                    "快速符号触发符",
+                                    WanxiangSchemaDefaults.quickSymbolTriggerSymbol(
+                                        settings.quickSymbolTrigger,
+                                    ),
+                                    "输入单个符号，如 /",
+                                    validate = { symbol ->
+                                        if (symbol.length == 1 && !symbol[0].isWhitespace()) {
+                                            null
+                                        } else {
+                                            "请输入单个符号"
+                                        }
+                                    },
+                                ) { symbol ->
+                                    editSchemaSettings {
+                                        it.copy(
+                                            quickSymbolTrigger =
+                                                WanxiangSchemaDefaults.quickSymbolTriggerRegex(
+                                                    symbol,
+                                                ),
+                                        )
+                                    }
+                                }
+                            }
+
+                            val customQuickSymbols = WanxiangSchemaDefaults.QUICK_SYMBOL_LETTERS.count { letter ->
+                                val current = settings.quickSymbols[letter]
+                                    ?: WanxiangSchemaDefaults.QUICK_SYMBOLS.getValue(letter)
+                                current != WanxiangSchemaDefaults.QUICK_SYMBOLS.getValue(letter)
+                            }
+                            settingRow(
+                                title = "快速符号映射",
+                                summary = if (!editable) {
+                                    lockedSummary
+                                } else if (customQuickSymbols == 0) {
+                                    "官方默认 26 项"
+                                } else {
+                                    "已自定义 $customQuickSymbols 项（共 26 项）"
+                                },
+                                enabled = editable,
+                                restore = if (editable) {
+                                    {
+                                        editSchemaSettings {
+                                            it.copy(quickSymbols = WanxiangSchemaDefaults.QUICK_SYMBOLS)
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            ) {
+                                editQuickSymbols()
+                            }
+                        }
+
+                        if (supportsPartialCommit) {
+                            settingRow(
+                                title = "以词定字",
+                                summary = if (!editable) {
+                                    lockedSummary
+                                } else {
+                                    val onOff = if (settings.partialCommitEnabled) "开启" else "关闭"
+                                    val def = if (defaults.partialCommitEnabled) "开启" else "关闭"
+                                    "$onOff（官方默认$def）"
+                                },
+                                enabled = editable,
+                                restore = if (editable) {
+                                    {
+                                        editSchemaSettings {
+                                            it.copy(
+                                                partialCommitEnabled = defaults.partialCommitEnabled,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            ) {
+                                pickBool("以词定字", settings.partialCommitEnabled) { value ->
+                                    editSchemaSettings { it.copy(partialCommitEnabled = value) }
+                                }
+                            }
+
+                            settingRow(
+                                title = "以词定字起始键",
+                                summary = if (!editable) {
+                                    lockedSummary
+                                } else {
+                                    keySummary(settings.firstKey, defaults.firstKey)
+                                },
+                                enabled = editable,
+                                restore = if (editable) {
+                                    {
+                                        editSchemaSettings {
+                                            it.copy(firstKey = WanxiangSchemaDefaults.FIRST_KEY)
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            ) {
+                                promptText(
+                                    "以词定字起始键",
+                                    settings.firstKey,
+                                    "截取候选词开头的按键，如 [",
+                                ) { value ->
+                                    editSchemaSettings { it.copy(firstKey = value) }
+                                }
+                            }
+
+                            settingRow(
+                                title = "以词定字结束键",
+                                summary = if (!editable) {
+                                    lockedSummary
+                                } else {
+                                    keySummary(settings.lastKey, defaults.lastKey)
+                                },
+                                enabled = editable,
+                                restore = if (editable) {
+                                    {
+                                        editSchemaSettings {
+                                            it.copy(lastKey = WanxiangSchemaDefaults.LAST_KEY)
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            ) {
+                                promptText(
+                                    "以词定字结束键",
+                                    settings.lastKey,
+                                    "截取候选词末尾的按键，如 ]",
+                                ) { value ->
+                                    editSchemaSettings { it.copy(lastKey = value) }
+                                }
+                            }
+                        }
+                    }
+
+                    accentSettingRow(
                         title = "应用并部署",
-                        summary = if (WanxiangPrefs.hasPendingChanges()) {
+                        summary = if (schemaId != null && WanxiangPrefs.hasPendingChanges(schemaId)) {
                             "有未应用的改动 —— 点这里写盘并重新部署（约 1–4 分钟）"
                         } else {
                             "当前配置已应用"
@@ -196,7 +538,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
 
                     settingRow(
                         title = "恢复官方默认",
-                        summary = "只把候选个数（6）、模糊音（全关）、是否调频（关）恢复成官方默认，然后应用；" +
+                        summary = "只把当前方案这页的设置恢复成官方默认，然后应用；" +
                             "编码方式、键盘形态、辅助码不动（那些在「输入方案配置向导」里）",
                     ) {
                         confirmRestoreDefaults()
@@ -232,9 +574,8 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                     }
                 }
 
-                // 三项默认值取自 WanxiangPrefs 的初始化：候选 6、模糊音全关、调频关
                 addDelegateRestoreAll {
-                    WanxiangPrefs.resetScopeDefaults()
+                    WanxiangCustom.currentSchemaForWrite()?.let { WanxiangPrefs.resetSettings(it) }
                     refresh()
                 }
             }
@@ -319,16 +660,10 @@ class WanxiangFragment : PaddingPreferenceFragment() {
     // ---------------------------------------------------------------- 方案设置
 
     /**
-     * 改设置前的守卫：确保「内置包存在」且「它就是当前活动的包」。
-     *
-     * 不做这个检查的后果：用户自己的包是活动包时，设置会写进内置包的 custom，
-     * 屏幕上什么都不会变，用户只会觉得「改了没用」。
-     */
-    /**
      * 能不能改：两个包一个都没装才拦人。
      *
-     * 这里不判断「当前活动包」—— 落盘目标是 `WanxiangCustom.targetPackage()`，
-     * 由辅助码决定；「应用并部署」时再按目标解包 / 切包。
+     * 这里不判断「当前活动包」—— 落盘目标是 `WanxiangCustom.scopeTarget()`，
+     * 由当前作用于的方案决定；「应用并部署」时再按目标解包 / 切包。
      */
     private fun ensureWritable(): Boolean {
         val anyInstalled = SchemaPackStore.isInstalled(SchemaPackStore.BASE_ID) ||
@@ -342,18 +677,23 @@ class WanxiangFragment : PaddingPreferenceFragment() {
 
     /** 没配好就引导去向导；这里绝不解包、不切包。 */
     private fun goWizard() {
-        AlertDialog.Builder(requireContext())
-            .setTitle("先配好万象拼音")
-            .setMessage("这些设置要先走向导配一次，配好之后回来就能改。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("去输入方案配置向导") { _, _ ->
-                runCatching {
-                    findNavController().navigate(
-                        com.osfans.trime.ui.main.NavigationRoute.WanxiangSetup,
-                    )
-                }.onFailure { toast("打不开向导：${it.message}") }
-            }
-            .show()
+        dismissActiveDialog()
+        val dialog =
+            AlertDialog.Builder(requireContext())
+                .setTitle("先配好万象拼音")
+                .setMessage("这些设置要先走向导配一次，配好之后回来就能改。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("去输入方案配置向导") { _, _ ->
+                    runCatching {
+                        findNavController().navigate(
+                            com.osfans.trime.ui.main.NavigationRoute.WanxiangSetup,
+                        )
+                    }.onFailure { toast("打不开向导：${it.message}") }
+                }
+                .create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
+        dialog.show()
     }
 
     /**
@@ -370,10 +710,25 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         restore: (() -> Unit)? = null,
         onClick: () -> Unit,
     ) {
-        addRow(title = title, summary = summary, restore = restore) {
+        addRow(
+            title = title,
+            summary = summary,
+            restore = if (enabled) restore else null,
+        ) {
             if (enabled && ensureWritable()) onClick()
         }.apply { isEnabled = enabled }
     }
+
+    private fun editSchemaSettings(transform: (WanxiangSchemaSettings) -> WanxiangSchemaSettings) {
+        val schemaId = WanxiangCustom.currentSchemaForWrite() ?: return
+        WanxiangPrefs.updateSettings(schemaId, transform)
+        refresh()
+    }
+
+    private fun keySummary(
+        value: String,
+        default: String,
+    ): String = "当前「$value」（官方默认「$default」）"
 
     private fun scopeLabel(scope: WanxiangCustom.Scope): String = when (scope) {
         WanxiangCustom.Scope.BASE_26 -> "万象 Base（全键盘）"
@@ -383,7 +738,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
     }
 
     private fun scopeBlockedReason(scope: WanxiangCustom.Scope): String = when (scope) {
-        WanxiangCustom.Scope.BASE_9 -> "九键方案没有独立的配置文件，这三项在这里改不了"
+        WanxiangCustom.Scope.BASE_9 -> "九键方案不支持模糊音、快速符号或以词定字"
         WanxiangCustom.Scope.FOREIGN ->
             "您使用的不是内置的 Base 方案以及万象 Pro 方案。不对您自己的方案提供修改。"
         WanxiangCustom.Scope.NONE -> "请先在「输入方案配置向导」里配置你的输入方案"
@@ -419,7 +774,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         // 页面已经销毁/正在销毁时（比如部署的协程刚回来、或对话框回调晚于 onDestroyView），
         // 重建页面会撞上 requireContext() 抛 "not attached to a context"，直接放弃。
         if (!isAdded || view == null) return
-        // 每次改动后顺手把互斥项收干净（九键 → 全拼/无辅码/无模糊音；关词典 → 关调频）
+        // 每次改动后顺手把互斥项收干净（九键 → 全拼/无辅码）
         WanxiangPrefs.sanitize()
         rebuildPreferencesKeepingScroll { buildScreen() }
     }
@@ -474,36 +829,141 @@ class WanxiangFragment : PaddingPreferenceFragment() {
 
     private fun pickFuzzy() {
         val ctx = context ?: return
+        val schemaId = WanxiangCustom.currentSchemaForWrite() ?: return
+        val current = WanxiangPrefs.settingsFor(schemaId).fuzzy
         val labels =
             WanxiangPrefs.FUZZY_KEYS.map { WanxiangPrefs.FUZZY_LABELS[it] ?: it }.toTypedArray()
-        val checked = WanxiangPrefs.FUZZY_KEYS.map { WanxiangPrefs.fuzzy.contains(it) }.toBooleanArray()
+        val checked = WanxiangPrefs.FUZZY_KEYS.map { current.contains(it) }.toBooleanArray()
+        val working = current.toMutableSet()
         dismissActiveDialog()
         val dialog =
             AlertDialog.Builder(ctx)
                 .setTitle("模糊音")
                 .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
                     val key = WanxiangPrefs.FUZZY_KEYS[which]
-                    val next = WanxiangPrefs.fuzzy.toMutableSet()
-                    if (isChecked) next.add(key) else next.remove(key)
-                    WanxiangPrefs.fuzzy = next
+                    if (isChecked) working.add(key) else working.remove(key)
                 }
                 .setNegativeButton("取消", null)
-                .setPositiveButton("好") { _, _ -> refresh() }
+                .setPositiveButton("好") { _, _ ->
+                    if (isAdded) {
+                        WanxiangPrefs.updateSettings(schemaId) { it.copy(fuzzy = working) }
+                        refresh()
+                    }
+                }
                 .create()
         dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
         activeDialog = dialog
         dialog.show()
     }
 
+    private fun promptText(
+        title: String,
+        initial: String,
+        hint: String,
+        validate: (String) -> String? = { value ->
+            if (value.isEmpty() || value.any { it.isWhitespace() }) {
+                "不能为空，且不能包含空白字符"
+            } else {
+                null
+            }
+        },
+        onOk: (String) -> Unit,
+    ) {
+        val ctx = context ?: return
+        val input =
+            EditText(ctx).apply {
+                setText(initial)
+                this.hint = hint
+                isSingleLine = true
+                setSelection(text.length)
+            }
+        val density = ctx.resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val container =
+            FrameLayout(ctx).apply {
+                setPadding(pad, (8 * density).toInt(), pad, 0)
+                addView(input)
+            }
+        dismissActiveDialog()
+        val dialog =
+            AlertDialog.Builder(ctx)
+                .setTitle(title)
+                .setView(container)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定", null)
+                .create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = input.text.toString().trim()
+                val error = validate(value)
+                if (error != null) {
+                    toast(error)
+                } else {
+                    dialog.dismiss()
+                    if (isAdded) onOk(value)
+                }
+            }
+        }
+        activeDialog = dialog
+        dialog.show()
+    }
+
+    private fun editQuickSymbols() {
+        val ctx = context ?: return
+        val schemaId = WanxiangCustom.currentSchemaForWrite() ?: return
+        val current = WanxiangPrefs.settingsFor(schemaId)
+        val input =
+            EditText(ctx).apply {
+                setText(WanxiangSchemaDefaults.formatQuickSymbols(current))
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                minLines = 8
+                maxLines = 12
+                setSelection(0)
+            }
+        val density = ctx.resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val container =
+            FrameLayout(ctx).apply {
+                setPadding(pad, (8 * density).toInt(), pad, 0)
+                addView(input)
+            }
+        dismissActiveDialog()
+        val dialog =
+            AlertDialog.Builder(ctx)
+                .setTitle("快速符号映射")
+                .setMessage("每行 字母=内容；\\t 表示 Tab，\\\\ 表示反斜杠；删掉某行恢复该项默认")
+                .setView(container)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定", null)
+                .create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val parsed = WanxiangSchemaDefaults.parseQuickSymbols(input.text.toString())
+                if (parsed == null) {
+                    toast("格式不对：每行应为 字母=内容，字母限定 a-z 且不能重复")
+                } else {
+                    dialog.dismiss()
+                    if (isAdded) {
+                        WanxiangPrefs.updateSettings(schemaId) { it.copy(quickSymbols = parsed) }
+                        refresh()
+                    }
+                }
+            }
+        }
+        activeDialog = dialog
+        dialog.show()
+    }
+
     private fun applyAndDeploy() {
-        val scoped = WanxiangCustom.scopeTarget()
-        if (scoped == null) {
+        val target = WanxiangCustom.scopeTarget()
+        val schemaId = WanxiangCustom.currentSchemaForWrite()
+        if (target == null || schemaId == null) {
             toast(scopeBlockedReason(WanxiangCustom.currentScope()))
             return
         }
         lifecycleScope.launch {
-            val target = scoped
-
             // 目标是 Base 而没解包：直接解（67 MB，几秒），解完再配。
             if (target == SchemaPackStore.BASE_ID && !SchemaPackStore.isInstalled(SchemaPackStore.BASE_ID)) {
                 toast("正在释放内置方案包…")
@@ -524,9 +984,8 @@ class WanxiangFragment : PaddingPreferenceFragment() {
             val ok = withContext(Dispatchers.IO) {
                 WanxiangCustom.applySettings(
                     pkgId = target,
-                    fuzzy = WanxiangPrefs.fuzzy,
-                    pageSize = WanxiangPrefs.pageSize,
-                    contextual = WanxiangPrefs.contextual,
+                    schemaId = schemaId,
+                    settings = WanxiangPrefs.settingsFor(schemaId),
                 )
             }
             if (!ok) {
@@ -560,22 +1019,52 @@ class WanxiangFragment : PaddingPreferenceFragment() {
     }
 
     private fun confirmRestoreDefaults() {
-        AlertDialog.Builder(requireContext())
-            .setTitle("恢复官方默认")
-            .setMessage(
-                "只恢复这三项：\n\n" +
-                    "· 候选个数 → 6\n" +
-                    "· 模糊音 → 全部关闭\n" +
-                    "· 是否调频 → 关闭\n\n" +
-                    "编码方式、键盘形态、辅助码不受影响（那些在「输入方案配置向导」里改）。\n" +
-                    "改完会立刻写盘并重新部署一次。",
-            )
-            .setNegativeButton("取消", null)
-            .setPositiveButton("恢复") { _, _ ->
-                WanxiangPrefs.resetScopeDefaults()
-                applyAndDeploy()
+        val schemaId = WanxiangCustom.currentSchemaForWrite() ?: return
+        val defaults = WanxiangSchemaDefaults.defaults(schemaId)
+        val scope = WanxiangCustom.currentScope()
+        val message = buildString {
+            append("只恢复「").append(scopeLabel(scope)).append("」这一套页面设置：\n\n")
+            append("· 候选个数 → ").append(defaults.pageSize).append('\n')
+            append("· 自动调频 → ").append(if (defaults.autoFrequency) "开启" else "关闭").append('\n')
+            append("· 上下文联想 → ").append(if (defaults.contextualSuggestions) "开启" else "关闭").append('\n')
+            if (WanxiangSchemaDefaults.supportsFuzzy(schemaId)) {
+                append("· 模糊音 → 全部关闭\n")
             }
-            .show()
+            append("· 提示触发键 → ")
+                .append(WanxiangSchemaDefaults.tipsSymbol(defaults.tipsKey))
+                .append('\n')
+            append("· 反查引导键 → ").append(defaults.reverseKey).append('\n')
+            if (WanxiangSchemaDefaults.supportsQuickSymbols(schemaId)) {
+                append("· 快速符号 → 官方默认（触发式与 26 项映射）\n")
+            }
+            if (WanxiangSchemaDefaults.supportsPartialCommit(schemaId)) {
+                append("· 以词定字 → ")
+                    .append(if (defaults.partialCommitEnabled) "开启" else "关闭")
+                    .append("（起始键 ")
+                    .append(defaults.firstKey)
+                    .append("，结束键 ")
+                    .append(defaults.lastKey)
+                    .append("）\n")
+            }
+            append("\n编码方式、键盘形态、辅助码不受影响（那些在「输入方案配置向导」里改）。\n")
+            append("改完会立刻写盘并重新部署一次。")
+        }
+        dismissActiveDialog()
+        val dialog =
+            AlertDialog.Builder(requireContext())
+                .setTitle("恢复官方默认")
+                .setMessage(message)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("恢复") { _, _ ->
+                    if (isAdded) {
+                        WanxiangPrefs.resetSettings(schemaId)
+                        applyAndDeploy()
+                    }
+                }
+                .create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
+        dialog.show()
     }
 
     private fun toast(text: String) {
@@ -620,6 +1109,27 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         )
     }
 
+    private fun PreferenceGroup.accentSettingRow(
+        title: String,
+        summary: String,
+        enabled: Boolean = true,
+        onClick: () -> Unit,
+    ) {
+        addPreference(
+            CompactAccentBarRow(context).apply {
+                setTitle(title)
+                setSummary(summary)
+                isIconSpaceReserved = false
+                isPersistent = false
+                isEnabled = enabled
+                setOnPreferenceClickListener {
+                    if (enabled && ensureWritable()) onClick()
+                    false
+                }
+            },
+        )
+    }
+
     private fun PreferenceGroup.addRow(
         title: String,
         summary: String,
@@ -627,7 +1137,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         onClick: (() -> Unit)? = null,
     ) {
         addPreference(
-            BambooClick(context).apply {
+            CompactClickRow(context).apply {
                 this.title = title
                 this.summary = summary
                 onRestore = restore
@@ -643,4 +1153,55 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         )
     }
 
+    /**
+     * 万象拼音页专用紧凑行：取消系统布局的 64dp 最小高度、文字上下留白和恢复按钮的 44dp 高度，
+     * 目标总高约 30dp，比默认行明显更矮；不影响「输入方案配置向导」入口。
+     */
+    private fun compactSettingRow(view: View) {
+        val density = view.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        view.minimumHeight = 0
+        // 默认行本身没有上下 padding，这里保持 0：旧版加 6dp padding 反而把行撑高了。
+        view.setPaddingRelative(view.paddingStart, 0, view.paddingEnd, 0)
+        val content = view.findViewById<View>(android.R.id.title)?.parent as? ViewGroup
+        (content?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.topMargin = 0
+            lp.bottomMargin = 0
+            content.layoutParams = lp
+        }
+        listOf(android.R.id.title, android.R.id.summary).forEach { id ->
+            (view.findViewById<View>(id) as? TextView)?.apply {
+                includeFontPadding = false
+                setLineSpacing(0f, 1f)
+            }
+        }
+        // 行尾恢复按钮是行高的另一个下限：只在本页缩到 30dp（其它页面仍保持 44dp 热区）。
+        view.findViewWithTag<View>(RESTORE_BUTTON_TAG)?.let { button ->
+            button.minimumHeight = dp(30)
+            button.setPadding(dp(3), dp(3), dp(3), dp(3))
+            button.layoutParams = button.layoutParams?.apply { height = dp(30) }
+        }
+    }
+
+    private open inner class CompactClickRow(
+        context: Context,
+    ) : BambooClick(context) {
+        override fun onBindViewHolder(holder: PreferenceViewHolder) {
+            super.onBindViewHolder(holder)
+            compactSettingRow(holder.itemView)
+        }
+    }
+
+    private open inner class CompactAccentBarRow(
+        context: Context,
+    ) : com.osfans.trime.util.AccentBarRow(context) {
+        override fun onBindViewHolder(holder: PreferenceViewHolder) {
+            super.onBindViewHolder(holder)
+            compactSettingRow(holder.itemView)
+        }
+    }
+
+    private companion object {
+        private const val KEY_ADVANCED = "wanxiang_advanced_expanded"
+    }
 }

@@ -206,27 +206,12 @@ local function day_id(timestamp)
     return string.format("%04d%02d%02d", date.year, date.month, date.day)
 end
 
-local function is_chinese(code)
-    return (code >= 0x4E00 and code <= 0x9FFF)
-        or (code >= 0x3400 and code <= 0x4DBF)
-        or (code >= 0x20000 and code <= 0x2A6DF)
-        or (code >= 0x2A700 and code <= 0x2B73F)
-        or (code >= 0x2B740 and code <= 0x2B81F)
-        or (code >= 0x2B820 and code <= 0x2CEAF)
-        or (code >= 0x2CEB0 and code <= 0x2EBEF)
-        or (code >= 0x30000 and code <= 0x3134F)
-        or (code >= 0x31350 and code <= 0x323AF)
-        or (code >= 0x2EBF0 and code <= 0x2EE5F)
-        or (code >= 0xF900 and code <= 0xFAFF)
-        or (code >= 0x2F800 and code <= 0x2FA1F)
-        or (code >= 0x2E80 and code <= 0x2EFF)
-        or (code >= 0x2F00 and code <= 0x2FDF)
-end
+local is_han_codepoint = wanxiang.is_han_codepoint
 
 local function chinese_length(text)
     local count = 0
     for _, code in utf8.codes(text) do
-        if is_chinese(code) then count = count + 1 end
+        if is_han_codepoint(code, true) then count = count + 1 end
     end
     return count
 end
@@ -557,17 +542,6 @@ local function aggregate_statistics(env, start_day, end_day, device_id,
     return stats.commits > 0 and stats or nil
 end
 
-local function platform_info(name, version)
-    local names = {
-        Weasel="小狼毫", trime="同文输入法", hamster3="元书输入法",
-        hamster="仓输入法", lyraime="灵韵输入法", xime="曦码输入法",
-        ["Cobra​"]="元书输入法(PC)", default="超越输入法",
-    }
-    version = tostring(version or "")
-    return names[name] or name or "",
-        version:match("^([vV]?%d+%.%d+%.%d+)") or version
-end
-
 local function ensure_titles(env)
     if env.titles then return env.titles end
     local titles = {}
@@ -621,9 +595,9 @@ local function format_summary(title, subtitle, data, env)
         data.length_3 / data.commits * 100, data.length_4 / data.commits * 100,
         data.length_5_plus / data.commits * 100,
     }
-    local software, version = platform_info(
-        SOFTWARE_NAME, rime_api.get_distribution_version()
-    )
+    local software = wanxiang.get_frontend_info().name
+    local version = tostring(rime_api.get_distribution_version() or "")
+    version = version:match("^([vV]?%d+%.%d+%.%d+)") or version
     local style = wanxiang.get_input_method_type(env)
     local zwsp = "\226\128\139"
     local header = string.format("※ %s统计 · 效率仪表盘\n", title)

@@ -53,15 +53,11 @@ object SchemaPackageManager {
         if (!dir.isDirectory) return false
         if (dir.name in excludedDirs) return false
         if (dir.name.startsWith(".")) return false
-        val hasDefault = File(dir, "default.yaml").exists()
-        val hasSchema = dir.listFiles()?.any { it.name.endsWith(".schema.yaml") } ?: false
-        if (!hasDefault) {
-            Timber.d("discoverPackages: ${dir.absolutePath} skipped, no default.yaml")
-        }
+        val hasSchema = dir.listFiles()?.any { it.isFile && it.name.endsWith(".schema.yaml") } ?: false
         if (!hasSchema) {
             Timber.d("discoverPackages: ${dir.absolutePath} skipped, no .schema.yaml files")
         }
-        return hasDefault && hasSchema
+        return hasSchema
     }
 
     private fun buildPackage(dir: File, parseNames: Boolean): SchemaPackage {

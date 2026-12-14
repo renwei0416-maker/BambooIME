@@ -33,16 +33,14 @@ import java.util.Locale
 object WanxiangCustom {
 
     /** Base 包（内置）的 26 键方案 id。 */
-    const val SCHEMA_BASE_26 = "wanxiang"
+    const val SCHEMA_BASE_26 = WANXIANG_SCHEMA_BASE_26
 
     /** Base 包（内置）的九键方案 id（官方自带，Pro 没有九键）。 */
-    const val SCHEMA_BASE_T9 = "wanxiang_t9"
+    const val SCHEMA_BASE_T9 = WANXIANG_SCHEMA_BASE_T9
 
     /** Pro 包（下载）的 26 键方案 id。 */
-    const val SCHEMA_PRO_26 = "wanxiang_pro"
+    const val SCHEMA_PRO_26 = WANXIANG_SCHEMA_PRO_26
 
-    private const val BASE_CUSTOM = "wanxiang.custom.yaml"
-    private const val PRO_CUSTOM = "wanxiang_pro.custom.yaml"
     private const val DEFAULT_CUSTOM = "default.custom.yaml"
 
     // ---- 方案快照：切换 T9/Base/Pro 时各自恢复「最后一次部署该方案」的 custom 全文 ----
@@ -84,17 +82,28 @@ object WanxiangCustom {
         else -> SCHEMA_BASE_26
     }
 
-    /** 包里那份「主 custom」的文件名。 */
-    private fun customFileOf(pkgId: String): String =
-        if (pkgId == SchemaPackStore.PRO_ID) PRO_CUSTOM else BASE_CUSTOM
+    /** 方案 id → 它自己的 custom 文件名；目录仍由 pkgId 决定。 */
+    fun customFileName(schemaId: String): String = WanxiangPatch.customFileName(schemaId)
+
+    /** 包里对应 [schemaId] 的那份 custom 文件。 */
+    private fun customFileFor(pkgId: String, schemaId: String): File =
+        File(SchemaPackStore.dir(pkgId), customFileName(schemaId))
 
     /**
-     * 这个包配置过没有：看它的 custom 文件在不在。
+     * 这个包配置过没有：看它的方案 custom 在不在（Base 两份任一、Pro 一份）。
      *
      * 只装包不写 custom = 裸包，用户还没选过输入方式，不该拿默认值替他配。
      */
-    fun isConfigured(pkgId: String = activePackage()): Boolean =
-        File(SchemaPackStore.dir(pkgId), customFileOf(pkgId)).isFile
+    fun isConfigured(pkgId: String = activePackage()): Boolean {
+        val dir = SchemaPackStore.dir(pkgId)
+        if (!dir.isDirectory) return false
+        val schemas = if (pkgId == SchemaPackStore.PRO_ID) {
+            listOf(SCHEMA_PRO_26)
+        } else {
+            listOf(SCHEMA_BASE_26, SCHEMA_BASE_T9)
+        }
+        return schemas.any { File(dir, customFileName(it)).isFile }
+    }
 
     /** algebra 节点前缀：Base 用 `base/`，Pro 用 `pro/`。 */
     private fun sectionOf(pkgId: String): String =
@@ -110,6 +119,7 @@ object WanxiangCustom {
 
     private const val SEC_ALGEBRA = "  # ── 编码方式（双拼 / 辅助码 / 键位） ──"
     private const val SEC_CANDIDATE = "  # ── 候选窗 ──"
+    private const val SEC_ADVANCED = "  # ── 进阶设置 ──"
     private const val SEC_IDS = "  # ── IDS 部件反查 ──"
     private const val SEC_NNLM = "  # ── 长句重排（NNLM） ──"
     private const val NNLM_SENTENCE_CUTOFF = 0.2
@@ -123,6 +133,13 @@ object WanxiangCustom {
             "menu/page_size",
             "translator/enable_user_dict",
             "translator/contextual_suggestions",
+            "super_tips/tips_key",
+            "wanxiang_lookup/key",
+            "wanxiang_reverse/prefix",
+            "quick_symbol_text/trigger",
+            "partial_commit/control_digits",
+            "partial_commit/first_key",
+            "partial_commit/last_key",
             "schema_list",
             "nnlm/enabled",
             "nnlm/debug_log",
@@ -134,7 +151,7 @@ object WanxiangCustom {
             "translator/max_sentences",
             "translator/sentence_cutoff_threshold",
             "nnlm/model_kind",
-        )
+        ) + WanxiangSchemaDefaults.QUICK_SYMBOL_LETTERS.map { "quick_symbol_text/symkey/$it" }
 
     /** 按包 + 布局决定用哪个方案。 */
     fun activeSchema(pkgId: String, layout: Int): String = schemaOf(pkgId, layout)
@@ -149,14 +166,22 @@ object WanxiangCustom {
      *
      * 键位映射必须放最后（9/14/18/26 都是「字母级别」的折叠，放在前面会把源码改掉）。
      */
-    fun algebraNodes(pkgId: String = activePackage()): List<String> = algebraNodes(
-        pkgId = pkgId,
-        fuzzy = WanxiangPrefs.fuzzy,
-        encode = WanxiangPrefs.encode,
-        scheme = WanxiangPrefs.scheme,
-        aux = WanxiangPrefs.aux,
-        layout = WanxiangPrefs.layout,
-    )
+    fun algebraNodes(
+        pkgId: String = activePackage(),
+        schemaId: String = schemaOf(pkgId, WanxiangPrefs.layout),
+    ): List<String> {
+        // 九键方案有自己的编码，绝不能把 26 键 algebra 写进 wanxiang_t9.custom.yaml。
+        if (schemaId == SCHEMA_BASE_T9) return emptyList()
+        val fuzzy = WanxiangPrefs.settingsFor(schemaId).fuzzy
+        return algebraNodes(
+            pkgId = pkgId,
+            fuzzy = fuzzy,
+            encode = WanxiangPrefs.encode,
+            scheme = WanxiangPrefs.scheme,
+            aux = WanxiangPrefs.aux,
+            layout = WanxiangPrefs.layout,
+        )
+    }
 
     private fun algebraNodes(
         pkgId: String,
@@ -198,26 +223,46 @@ object WanxiangCustom {
     // ------------------------------------------------------------ 渲染
 
     /**
-     * 只写两样：`speller/algebra` 与 `menu/page_size`。
+     * 重写托管块：algebra（仅 Base 26 / Pro）+ 只与官方默认不同的设置行 + IDS/NNLM。
      *
-     * 用户词典、智能调频一律不写，交给方案自己的默认值 —— 官方 Base 的 custom 也只写这两样，
-     * 少写一个键就少一处和上游打架的地方。
+     * 九键没有 algebra；当它所有设置都是默认且没有 IDS/NNLM 时块里只有空 `patch:`，
+     * 由调用方删除文件而不是留下无效 YAML。
      */
     private fun renderCustomBlock(
+        schemaId: String,
+        pkgId: String,
         nodes: List<String>,
-        pageSize: Int,
-        contextual: Boolean = WanxiangPrefs.contextual,
+        settings: WanxiangSchemaSettings,
         ids: IdsConfig? = idsConfigOrNull(),
     ): String = buildString {
+        val v = WanxiangSchemaDefaults.normalize(schemaId, settings)
         appendLine(BEGIN)
         appendLine("patch:")
-        appendLine(SEC_ALGEBRA)
-        appendLine("  speller/algebra:")
-        appendLine("    __patch:")
-        nodes.forEach { appendLine("      - $it") }
-        appendLine(SEC_CANDIDATE)
-        appendLine("  menu/page_size: $pageSize")
-        appendLine("  translator/contextual_suggestions: $contextual")
+        if (nodes.isNotEmpty()) {
+            appendLine(SEC_ALGEBRA)
+            appendLine("  speller/algebra:")
+            appendLine("    __patch:")
+            nodes.forEach { appendLine("      - $it") }
+        }
+        val settingLines = WanxiangPatch.settingsLines(schemaId, v)
+        var candidateCommented = false
+        var advancedCommented = false
+        settingLines.forEach { line ->
+            val trimmed = line.trimStart()
+            val advanced = trimmed.startsWith("super_tips/") ||
+                trimmed.startsWith("wanxiang_lookup/") ||
+                trimmed.startsWith("wanxiang_reverse/") ||
+                trimmed.startsWith("quick_symbol_text/") ||
+                trimmed.startsWith("partial_commit/")
+            if (advanced && !advancedCommented) {
+                appendLine(SEC_ADVANCED)
+                advancedCommented = true
+            } else if (!advanced && !candidateCommented) {
+                appendLine(SEC_CANDIDATE)
+                candidateCommented = true
+            }
+            appendLine(line)
+        }
         if (ids != null) {
             appendLine(SEC_IDS)
             IDS_ENGINE_LINES.forEach { appendLine(it) }
@@ -280,14 +325,17 @@ object WanxiangCustom {
         else -> null
     }
 
-    /**
-     * 能不能在设置页里改这三项。
-     *
-     * 九键不给改：`wanxiang_t9` 没有独立的 custom（我们按约定不新建），写包里那份
-     * `wanxiang.custom.yaml` 只对 26 键方案生效，改了九键也没反应 —— 所以整块灰掉。
-     */
+    /** 当前作用域对应的 schema_id；null = 不归我们管。 */
+    fun currentSchemaForWrite(): String? = when (currentScope()) {
+        Scope.BASE_26 -> SCHEMA_BASE_26
+        Scope.BASE_9 -> SCHEMA_BASE_T9
+        Scope.PRO_26 -> SCHEMA_PRO_26
+        else -> null
+    }
+
+    /** 能不能在设置页里改设置。三个万象方案各自有自己的 custom 文件，都可写。 */
     fun scopeEditable(): Boolean = when (currentScope()) {
-        Scope.BASE_26, Scope.PRO_26 -> true
+        Scope.BASE_26, Scope.BASE_9, Scope.PRO_26 -> true
         else -> false
     }
 
@@ -321,14 +369,16 @@ object WanxiangCustom {
     /**
      * 部署产物：`<包目录>/build/<schema_id>.schema.yaml`。设置页拿它做「有没有真的合并进去」自检。
      */
-    fun deployedArtifact(pkgId: String): File =
-        File(
-            SchemaPackStore.dir(pkgId),
-            "build/${if (pkgId == SchemaPackStore.PRO_ID) SCHEMA_PRO_26 else SCHEMA_BASE_26}.schema.yaml",
-        )
+    fun deployedArtifact(
+        pkgId: String,
+        schemaId: String = schemaOf(pkgId, WanxiangPrefs.layout),
+    ): File = File(SchemaPackStore.dir(pkgId), "build/$schemaId.schema.yaml")
 
-    /** 当前方案包的 custom 文件（设置页读回校验 / 回滚用）。 */
-    fun customFile(pkgId: String): File = File(SchemaPackStore.dir(pkgId), customFileOf(pkgId))
+    /** 包里对应方案的 custom 文件（设置页读回校验 / 回滚用）。 */
+    fun customFile(
+        pkgId: String,
+        schemaId: String = schemaOf(pkgId, WanxiangPrefs.layout),
+    ): File = customFileFor(pkgId, schemaId)
 
     /**
      * 把最近一份 `.bak*` 还原回 custom 文件。
@@ -336,8 +386,11 @@ object WanxiangCustom {
      * 只在「写完读回校验不一致」时用：宁可退回上一次的正确状态，也不留一个半截文件。
      * [backup] 的命名是 `<file>.bak-<stamp>` / `<file>.bak-legacy-<stamp>`，按修改时间取最新。
      */
-    fun restoreLatestBackup(pkgId: String): Boolean = runCatching {
-        val file = customFile(pkgId)
+    fun restoreLatestBackup(
+        pkgId: String,
+        schemaId: String = schemaOf(pkgId, WanxiangPrefs.layout),
+    ): Boolean = runCatching {
+        val file = customFileFor(pkgId, schemaId)
         val latest = file.parentFile
             ?.listFiles { f -> f.isFile && f.name.startsWith("${file.name}.bak") }
             ?.maxByOrNull { it.lastModified() }
@@ -465,45 +518,57 @@ object WanxiangCustom {
     }
 
     /**
-     * 只改托管块里的三处：模糊音节点、`menu/page_size`、`translator/contextual_suggestions`。
+     * 只改托管块里由设置页管的行；路径按 `pkgId`（目录）+ [schemaId]（文件名）一起确定。
      *
-     * 其余行（向导写进去的编码方案、键位折叠、用户自己加的子键）一个字节都不动 ——
-     * 早先的实现是拿 prefs 重建整段 algebra，那样会把向导的选择覆盖掉。
+     * 默认值不写：等于官方默认的键会被删掉；algebra 行、用户加的子键保持不动。
      */
     private fun mergeBlock(
         block: String,
-        fuzzy: Set<String>,
-        pageSize: Int,
-        contextual: Boolean,
+        schemaId: String,
+        settings: WanxiangSchemaSettings,
         ids: IdsConfig? = idsConfigOrNull(),
     ): String {
+        val v = WanxiangSchemaDefaults.normalize(schemaId, settings)
         val lines = block.lines().toMutableList()
 
         lines.removeAll { it.trimStart().startsWith("- wanxiang_algebra:/模糊音_") }
+        if (schemaId == SCHEMA_BASE_T9) removeSection(lines, "speller/algebra")
         // 部件反查：先整段清掉再按开关插回，避免反复「应用」堆叠出重复行。
         lines.removeAll { line -> IDS_ENGINE_PREFIXES.any { line.trimStart().startsWith(it) } }
         removeSection(lines, "ids_reverse")
         lines.dropNnlmLines()
 
-        val wanted =
-            WanxiangPrefs.FUZZY_KEYS.filter { fuzzy.contains(it) }
-                .map { "      - wanxiang_algebra:/模糊音_$it" }
+        val wanted = WanxiangPatch.fuzzyAlgebraNodes(schemaId, v.fuzzy)
+            .map { "      - $it" }
         if (wanted.isNotEmpty()) {
             val at = lines.indexOfFirst { it.trim() == "__patch:" }
             if (at >= 0) lines.addAll(at + 1, wanted)
         }
 
-        fun setOrAppend(prefix: String, line: String) {
-            val i = lines.indexOfFirst { it.trimStart().startsWith(prefix) }
-            if (i >= 0) {
-                lines[i] = line
-            } else {
-                val end = lines.indexOfFirst { it.trim() == END }
-                if (end >= 0) lines.add(end, line) else lines.add(line)
-            }
+        val managedPrefixes = listOf(
+            "menu/page_size:",
+            "translator/enable_user_dict:",
+            "translator/contextual_suggestions:",
+            "super_tips/tips_key:",
+            "wanxiang_lookup/key:",
+            "wanxiang_reverse/prefix:",
+            "quick_symbol_text/trigger:",
+            "quick_symbol_text/symkey/",
+            "partial_commit/control_digits:",
+            "partial_commit/first_key:",
+            "partial_commit/last_key:",
+        )
+        lines.removeAll { line ->
+            val t = line.trimStart()
+            managedPrefixes.any { t.startsWith(it) }
         }
-        setOrAppend("menu/page_size:", "  menu/page_size: $pageSize")
-        setOrAppend("translator/contextual_suggestions:", "  translator/contextual_suggestions: $contextual")
+
+        val addedSettings = WanxiangPatch.settingsLines(schemaId, v)
+        if (addedSettings.isNotEmpty()) {
+            val end = lines.indexOfFirst { it.trim() == END }
+            val at = if (end >= 0) end else lines.size
+            lines.addAll(at, addedSettings)
+        }
 
         if (ids != null) {
             val end = lines.indexOfFirst { it.trim() == END }
@@ -523,28 +588,45 @@ object WanxiangCustom {
         }
 
         // 分组注释：每次重写都重新插一遍，跟着对应组走；模块关掉时连注释一起没了。
-        fun commentBefore(prefix: String, comment: String) {
-            val i = lines.indexOfFirst { it.trimStart().startsWith(prefix) }
+        fun commentBeforeAny(prefixes: List<String>, comment: String) {
+            val i = lines.indexOfFirst { line -> prefixes.any { line.trimStart().startsWith(it) } }
             if (i > 0 && !lines[i - 1].trimStart().startsWith("# ──")) lines.add(i, comment)
         }
-        commentBefore("speller/algebra:", SEC_ALGEBRA)
-        commentBefore("menu/page_size:", SEC_CANDIDATE)
-        if (ids != null) commentBefore("engine/processors/@before 0: ids_reverse_processor", SEC_IDS)
-        if (nnlm.isNotEmpty()) commentBefore("nnlm/enabled:", SEC_NNLM)
+        commentBeforeAny(listOf("speller/algebra:"), SEC_ALGEBRA)
+        commentBeforeAny(
+            listOf(
+                "menu/page_size:",
+                "translator/enable_user_dict:",
+                "translator/contextual_suggestions:",
+            ),
+            SEC_CANDIDATE,
+        )
+        commentBeforeAny(
+            listOf(
+                "super_tips/tips_key:",
+                "wanxiang_lookup/key:",
+                "wanxiang_reverse/prefix:",
+                "quick_symbol_text/trigger:",
+                "quick_symbol_text/symkey/",
+                "partial_commit/",
+            ),
+            SEC_ADVANCED,
+        )
+        if (ids != null) commentBeforeAny(listOf("engine/processors/@before 0: ids_reverse_processor"), SEC_IDS)
+        if (nnlm.isNotEmpty()) commentBeforeAny(listOf("nnlm/enabled:"), SEC_NNLM)
 
         return lines.joinToString("\n")
     }
 
     /**
-     * 设置页「应用并部署」用这个：只改那三行，不重建 algebra。
+     * 设置页「应用并部署」用这个：按 [schemaId] 改对应文件里的设置行，不重建 algebra。
      *
      * @return 写入成功与否；[pkgId] 目录不存在直接返回 false（不去创建）。
      */
     fun applySettings(
         pkgId: String,
-        fuzzy: Set<String>,
-        pageSize: Int,
-        contextual: Boolean,
+        schemaId: String,
+        settings: WanxiangSchemaSettings,
         ids: IdsConfig? = idsConfigOrNull(),
     ): Boolean = runCatching {
         val dir = SchemaPackStore.dir(pkgId)
@@ -552,20 +634,58 @@ object WanxiangCustom {
             Timber.w("wanxiang: applySettings skipped, %s not installed", pkgId)
             return@runCatching false
         }
-        val file = File(dir, customFileOf(pkgId))
+        val file = customFileFor(pkgId, schemaId)
         val old = if (file.isFile) file.readText() else ""
-        val base =
-            if (hasMarkers(old)) {
-                blockOf(old)
-            } else {
-                renderCustomBlock(algebraNodes(pkgId), pageSize, contextual, ids)
+        val v = WanxiangSchemaDefaults.normalize(schemaId, settings)
+        val base = if (hasMarkers(old)) {
+            blockOf(old)
+        } else {
+            renderCustomBlock(
+                schemaId = schemaId,
+                pkgId = pkgId,
+                nodes = if (schemaId == SCHEMA_BASE_T9) emptyList() else algebraNodes(pkgId, schemaId),
+                settings = v,
+                ids = ids,
+            )
+        }
+        val merged = mergeBlock(base, schemaId, v, ids)
+        if (isEffectivelyEmptyBlock(merged)) {
+            if (file.isFile) {
+                backup(file, "reset")
+                file.delete()
             }
-        writeManaged(file, mergeBlock(base, fuzzy, pageSize, contextual, ids))
-        captureSnapshot(pkgId)
+        } else {
+            writeManaged(file, merged)
+        }
+        captureSnapshot(pkgId, schemaId)
+        WanxiangPrefs.markApplied(schemaId, v)
         true
     }.getOrElse {
         Timber.w(it, "wanxiang: applySettings failed")
         false
+    }
+
+    @Deprecated("Use applySettings(pkgId, schemaId, settings, ids)")
+    fun applySettings(
+        pkgId: String,
+        fuzzy: Set<String>,
+        pageSize: Int,
+        contextual: Boolean,
+        ids: IdsConfig? = idsConfigOrNull(),
+    ): Boolean {
+        val schemaId = schemaOf(pkgId, WanxiangPrefs.layout)
+        val base = WanxiangPrefs.settingsFor(schemaId)
+        return applySettings(
+            pkgId,
+            schemaId,
+            base.copy(fuzzy = fuzzy, pageSize = pageSize, contextualSuggestions = contextual),
+            ids,
+        )
+    }
+
+    private fun isEffectivelyEmptyBlock(block: String): Boolean = block.lines().none { line ->
+        val t = line.trim()
+        t.isNotEmpty() && t != "patch:" && t != BEGIN.trim() && t != END.trim() && !t.startsWith("#")
     }
 
     // ------------------------------------------------------------ 写入
@@ -725,26 +845,35 @@ object WanxiangCustom {
     ) {
         runCatching {
             dir.mkdirs()
-            val main = File(dir, customFileOf(pkgId))
+            val schemaId = schemaOf(pkgId, WanxiangPrefs.LAYOUT_26)
+            val main = File(dir, customFileName(schemaId))
             if (!main.exists()) {
+                val nodes = if (schemaId == SCHEMA_BASE_T9) {
+                    emptyList()
+                } else {
+                    algebraNodes(
+                        pkgId = pkgId,
+                        fuzzy = emptySet(),
+                        encode = WanxiangPrefs.ENCODE_QUANPIN,
+                        scheme = WanxiangPrefs.SCHEMES.first(),
+                        aux = WanxiangPrefs.AUX_NONE,
+                        layout = WanxiangPrefs.LAYOUT_26,
+                    )
+                }
                 writeManaged(
                     main,
                     renderCustomBlock(
-                        nodes = algebraNodes(
-                            pkgId = pkgId,
-                            fuzzy = emptySet(),
-                            encode = WanxiangPrefs.ENCODE_QUANPIN,
-                            scheme = WanxiangPrefs.SCHEMES.first(),
-                            aux = WanxiangPrefs.AUX_NONE,
-                            layout = WanxiangPrefs.LAYOUT_26,
-                        ),
-                        pageSize = 6,
+                        schemaId = schemaId,
+                        pkgId = pkgId,
+                        nodes = nodes,
+                        settings = WanxiangSchemaDefaults.defaults(schemaId),
+                        ids = null,
                     ),
                 )
             }
-            val defaults = File(dir, DEFAULT_CUSTOM)
-            if (!defaults.exists()) {
-                writeManaged(defaults, renderSchemaListBlock(schemaOf(pkgId, WanxiangPrefs.LAYOUT_26)))
+            val defaultsFile = File(dir, DEFAULT_CUSTOM)
+            if (!defaultsFile.exists()) {
+                writeManaged(defaultsFile, renderSchemaListBlock(schemaOf(pkgId, WanxiangPrefs.LAYOUT_26)))
             }
         }.onFailure { Timber.w(it, "wanxiang: writeInitialConfigIfMissing failed") }
     }
@@ -760,86 +889,75 @@ object WanxiangCustom {
     }
 
     /**
-     * 把当前状态全部写盘（不动 rime，不部署）。返回是否全部成功。
+     * 把当前方案的状态全部写盘（不动 rime，不部署）。返回是否全部成功。
      *
-     * 注意：九键时也照样写 26 键那份 custom —— 幂等、无害，切回全键盘时直接就是对的。
+     * 只写当前布局对应的那份 custom；默认设置不落盘（块为空时删掉文件）。
      */
     fun writeAll(pkgId: String = activePackage()): Boolean {
         if (!SchemaPackStore.isInstalled(pkgId)) return false
-        val dir = SchemaPackStore.dir(pkgId)
-        val ok =
-            runCatching {
-                writeManaged(
-                    File(dir, customFileOf(pkgId)),
-                    renderCustomBlock(
-                        nodes = algebraNodes(pkgId),
-                        pageSize = WanxiangPrefs.pageSize,
-                    ),
-                )
-            }.onFailure { Timber.w(it, "wanxiang: write custom of $pkgId failed") }
-                .isSuccess && writeSchemaList(pkgId)
+        val schemaId = schemaOf(pkgId, WanxiangPrefs.layout)
+        val settings = WanxiangPrefs.settingsFor(schemaId)
+        val ok = runCatching {
+            val file = customFileFor(pkgId, schemaId)
+            val block = renderCustomBlock(
+                schemaId = schemaId,
+                pkgId = pkgId,
+                nodes = algebraNodes(pkgId, schemaId),
+                settings = settings,
+            )
+            if (isEffectivelyEmptyBlock(block)) {
+                if (file.isFile) {
+                    backup(file, "reset")
+                    file.delete()
+                }
+            } else {
+                writeManaged(file, block)
+            }
+        }.onFailure { Timber.w(it, "wanxiang: write custom of $pkgId failed") }
+            .isSuccess && writeSchemaList(pkgId)
 
         if (ok) {
-            WanxiangPrefs.appliedSignature = WanxiangPrefs.signature()
-            captureSnapshot(pkgId)
+            WanxiangPrefs.markApplied(schemaId, settings)
+            captureSnapshot(pkgId, schemaId)
         }
         return ok
     }
 
     /** 部署写盘成功后，把该方案当前 custom 全文存成快照（切换时恢复用）。 */
-    private fun captureSnapshot(pkgId: String) {
+    private fun captureSnapshot(pkgId: String, schemaId: String) {
         runCatching {
-            val schema = schemaOf(pkgId, WanxiangPrefs.layout)
-            val custom = File(SchemaPackStore.dir(pkgId), customFileOf(pkgId))
-            if (custom.isFile) custom.copyTo(snapshotFile(schema), overwrite = true)
-        }.onFailure { Timber.w(it, "wanxiang: capture snapshot $pkgId failed") }
+            val custom = customFileFor(pkgId, schemaId)
+            if (custom.isFile) {
+                custom.copyTo(snapshotFile(schemaId), overwrite = true)
+            } else {
+                snapshotFile(schemaId).delete()
+            }
+        }.onFailure { Timber.w(it, "wanxiang: capture snapshot $schemaId failed") }
     }
 
     /**
      * 切到 [schema] 前调用：把该方案「最后一次部署」的 custom 全文原样拷回。
      *
-     * - 有快照 → 原样覆盖（内容相同则跳过，避免每次切换都备份）；
-     * - 九键从没部署过（没快照）→ 现场生成一份「全拼默认」写盘并顺手存成快照，
-     *   保证九键不会被 Base 留下的双拼 patch 卡死；
-     * - Base/Pro 没快照 → 保持现状（Pro 没快照时 switchSchema 里的 isInstalled 检查已先拦住）。
+     * 三个方案各用各的 custom 文件和快照；没有快照就保持现状，不再拿 Base 的块去生成九键。
      */
     fun restoreSnapshot(schema: String) {
+        if (schema != SCHEMA_BASE_26 && schema != SCHEMA_BASE_T9 && schema != SCHEMA_PRO_26) return
         runCatching {
             val pkg =
                 if (schema == SCHEMA_PRO_26) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
-            val target = File(SchemaPackStore.dir(pkg), customFileOf(pkg))
+            val target = customFileFor(pkg, schema)
             val snap = snapshotFile(schema)
-            when {
-                snap.isFile -> {
-                    val content = snap.readText()
-                    if (target.isFile && target.readText() == content) return@runCatching
-                    backup(target, "switch")
-                    target.writeText(content)
-                }
-                schema == SCHEMA_BASE_T9 -> {
-                    writeManaged(
-                        target,
-                        renderCustomBlock(
-                            nodes = algebraNodes(
-                                pkgId = pkg,
-                                fuzzy = emptySet(),
-                                encode = WanxiangPrefs.ENCODE_QUANPIN,
-                                scheme = WanxiangPrefs.SCHEMES.first(),
-                                aux = WanxiangPrefs.AUX_NONE,
-                                layout = WanxiangPrefs.LAYOUT_26,
-                            ),
-                            pageSize = WanxiangPrefs.pageSize,
-                        ),
-                    )
-                    target.copyTo(snap, overwrite = true)
-                }
+            if (snap.isFile) {
+                val content = snap.readText()
+                if (target.isFile && target.readText() == content) return@runCatching
+                backup(target, "switch")
+                target.writeText(content)
             }
         }.onFailure { Timber.w(it, "wanxiang: restore snapshot $schema failed") }
     }
 
     /**
-     * 启动时自检：三份 custom 里只要有一份出现多个 `patch:`（旧版本追加写留下的），
-     * 就用当前设置整体重写一遍（每份都会先备份成 `*.bak-legacy-*`）。
+     * 启动时自检：每个方案的 custom（以及 default.custom）出现多个 `patch:` 时就地归一化。
      *
      * @return 是否真的修过
      */
@@ -849,16 +967,28 @@ object WanxiangCustom {
             .filter { SchemaPackStore.isInstalled(it) }
             .forEach { pkgId ->
                 val dir = SchemaPackStore.dir(pkgId)
-                val broken = runCatching {
-                    listOf(customFileOf(pkgId), DEFAULT_CUSTOM).any { name ->
-                        val f = File(dir, name)
-                        if (!f.isFile) false else countTopLevelPatches(f.readText()) > 1
-                    }
-                }.getOrDefault(false)
-                if (broken) {
-                    Timber.w("wanxiang: $pkgId 发现重复 patch:，开始归一化")
-                    if (runCatching { writeAll(pkgId) }.getOrDefault(false)) fixed = true
+                val schemas = if (pkgId == SchemaPackStore.PRO_ID) {
+                    listOf(SCHEMA_PRO_26)
+                } else {
+                    listOf(SCHEMA_BASE_26, SCHEMA_BASE_T9)
                 }
+                schemas.forEach { schemaId ->
+                    val f = File(dir, customFileName(schemaId))
+                    val broken = runCatching {
+                        f.isFile && countTopLevelPatches(f.readText()) > 1
+                    }.getOrDefault(false)
+                    if (broken) {
+                        Timber.w("wanxiang: %s/%s 发现重复 patch:，开始归一化", pkgId, schemaId)
+                        if (applySettings(pkgId, schemaId, WanxiangPrefs.settingsFor(schemaId))) {
+                            fixed = true
+                        }
+                    }
+                }
+                val defaultFile = File(dir, DEFAULT_CUSTOM)
+                val defaultBroken = runCatching {
+                    defaultFile.isFile && countTopLevelPatches(defaultFile.readText()) > 1
+                }.getOrDefault(false)
+                if (defaultBroken && writeSchemaList(pkgId)) fixed = true
             }
         return fixed
     }
@@ -887,7 +1017,9 @@ object WanxiangCustom {
                 else -> "关闭"
             },
         ).append('\n')
-        append("候选数：").append(WanxiangPrefs.pageSize).append('\n')
+        append("候选数：").append(
+            WanxiangPrefs.settingsFor(activeSchema(activePackage(), WanxiangPrefs.layout)).pageSize,
+        ).append('\n')
         append("方案包：").append(if (isPro(activePackage())) "Pro（下载）" else "Base（内置）")
             .append('\n')
         append("启用方案：").append(activeSchema(activePackage(), WanxiangPrefs.layout))

@@ -111,7 +111,7 @@ object SchemeTreePicker {
                 append("已选 ${selected.size} 个文件 · ${formatSize(bytes)}")
                 val hasDefault = filesUnder(tree).any { it == "default.yaml" }
                 if (hasDefault && "default.yaml" !in selected) {
-                    append("\n注意：没有勾选 default.yaml，装完在方案包里可能不显示")
+                    append("\n注意：没有勾选 default.yaml，将使用内置共享默认配置")
                 }
                 if (mapped.hasConflicts) {
                     append("\nB 模式有 ${mapped.conflicts.size} 个重名路径，确认时会提示处理")

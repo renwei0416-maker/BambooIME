@@ -123,9 +123,9 @@ AiPanel            = { label = "AI", popup_label = "'ic@robot'", text = "BambooA
   CandRight          = { label = "ic@pan_right", send = "Control+k" },                               -- 推后选中候选位置
   CandReset          = { label = "ic@lock_reset", send = "Control+l" },                              -- 重置选中候选位置
   CandTop            = { label = "ic@pin", send = "Control+p" },                                     -- 置顶选中候选
-  CandPin            = { label = "ic@pin", send = "Control+t" },                                     -- 置顶/取消置顶选中候选
-  CandUp             = { label = "ic@pan_up", send = "Control+equal" },                              -- 上移选中的 pin 候选
-  CandDown           = { label = "ic@pan_down", send = "Control+plus" },                             -- 下移选中的 pin 候选
+  CandPin            = { label = "ic@pin", send = "Control+p" },                                     -- 置顶/取消置顶选中候选
+  CandUp             = { label = "ic@pan_up", send = "Control+j" },                                  -- 前移选中候选
+  CandDown           = { label = "ic@pan_down", send = "Control+k" },                                -- 后移选中候选
   ReverseLookup      = { label = "ic@magnify", text = "`" },                                         -- 反查
   AddDict            = { label = "ic@pen_plus", text = "``" },                                       -- 造词
   Calculator         = { label = "ic@calculator_variant", actions = { "KeyboardCalculator" } }, -- 计算器（native 直算，不再先上屏 V）

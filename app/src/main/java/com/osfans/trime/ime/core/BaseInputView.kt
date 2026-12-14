@@ -19,9 +19,6 @@ import android.widget.ListPopupWindow
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.graphics.drawable.toDrawable
-import androidx.core.text.bold
-import androidx.core.text.buildSpannedString
-import androidx.core.text.color
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.osfans.trime.R
@@ -38,6 +35,7 @@ import com.osfans.trime.data.theme.KeyActionManager
 import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.data.theme.ThemePrefs
+import com.osfans.trime.data.theme.model.CandidatesTool
 import com.osfans.trime.ime.keyboard.InputFeedbackManager
 import com.osfans.trime.ime.keyboard.KeyCode
 import com.osfans.trime.ime.keyboard.KeyboardWindow
@@ -82,27 +80,32 @@ abstract class BaseInputView(
 
     private var candidateActionMenu: ListPopupWindow? = null
 
+    private val extraCandidatePopupActions = listOf(
+        CandidatesTool.PopupAction("CandUp", "上移"),
+        CandidatesTool.PopupAction("CandDown", "下移"),
+        CandidatesTool.PopupAction("CandReset", "重置"),
+    )
+
     fun showCandidateActionMenu(idx: Int, text: String, view: View, global: Boolean, type: String = "") {
         candidateActionMenu?.dismiss()
         candidateActionMenu = null
         val tool = theme.candidatesTool
         val typeConfig = tool?.popupByType?.get(type)
         val popupWidthDp = typeConfig?.popupWidth?.takeIf { it > 0 } ?: (tool?.popupWidth ?: 0)
-        val highlightColor = ColorManager.getColor("hilited_candidate_text_color")
         val density = resources.displayMetrics.density
         val textPaint =
             TextPaint().apply {
                 textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, themedContext.resources.displayMetrics)
             }
         val availWidthPx = (popupWidthDp - 24) * density
-        val title = buildSpannedString {
-            bold {
-                color(highlightColor) {
-                    append(truncateText(text, popupWidthDp, textPaint, availWidthPx))
-                }
+        val basePopupActions = (typeConfig?.popup?.takeIf { it.isNotEmpty() } ?: tool?.popup?.takeIf { it.isNotEmpty() })
+        val popupActions = basePopupActions?.let { actions ->
+            val merged = actions.toMutableList()
+            extraCandidatePopupActions.forEach { extra ->
+                if (merged.none { it.action == extra.action }) merged.add(extra)
             }
+            merged
         }
-        val popupActions = typeConfig?.popup ?: tool?.popup
         val popupTextSize = tool?.popupTextSize ?: 0f
         val popupTextColorKey = tool?.popupTextColor?.takeIf { it.isNotEmpty() } ?: "candidate_text_color"
         val popupTextColor = ColorManager.getColor(popupTextColorKey)
@@ -113,7 +116,6 @@ abstract class BaseInputView(
         service.lifecycleScope.launch {
             InputFeedbackManager.keyPressVibrate(view, longPress = true)
             val items = mutableListOf<CharSequence>()
-            items.add(title)
             if (popupActions.isNullOrEmpty()) {
                 items.add(themedContext.getString(R.string.forget_this_word))
             } else {
@@ -137,7 +139,6 @@ abstract class BaseInputView(
                     R.layout.candidate_popup_item,
                     items,
                 ) {
-                    override fun isEnabled(position: Int) = position != 0
                     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                         val view = super.getView(position, convertView, parent) as TextView
                         val hPad = dp(8)
@@ -158,7 +159,7 @@ abstract class BaseInputView(
                     if (popupActions.isNullOrEmpty()) {
                         rime.runIfReady { deleteCandidate(idx, global) }
                     } else {
-                        handlePopupAction(popupActions[position - 1].action, idx, global)
+                        handlePopupAction(popupActions[position].action, idx, global)
                     }
                 }
                 setOnDismissListener {
@@ -180,11 +181,20 @@ abstract class BaseInputView(
     }
 
     private fun handlePopupAction(action: String, idx: Int, global: Boolean) {
-        if (action == "DeleteCandidate") {
+        if (action == "DeleteCandidate" || action == "CandDelete") {
             rime.runIfReady { deleteCandidate(idx, global) }
             return
         }
-        val keyAction = KeyActionManager.getAction(action)
+        // 内置主题的预设键位可能还是旧版（老用户目录不会被覆盖），弹窗动作按万象
+        // 调整候选顺序的快捷键直接翻译：Control+p 置顶、Control+j/k 上下移动、Control+l 重置。
+        val effectiveAction = when (action) {
+            "CandPin" -> "Control+p"
+            "CandUp" -> "Control+j"
+            "CandDown" -> "Control+k"
+            "CandReset" -> "Control+l"
+            else -> action
+        }
+        val keyAction = KeyActionManager.getAction(effectiveAction)
         val rimeKeyVal = RimeKeyMapping
             .keyCodeToVal(keyAction.code)
             .takeIf { it != RimeKeyMapping.RimeKey_VoidSymbol }

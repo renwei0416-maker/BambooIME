@@ -17,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -41,6 +42,53 @@ class BambooField(
 )
 
 object BambooDialogs {
+    /**
+     * 自定义内容弹窗：沿用设置页卡片样式（卡片底、20dp 圆角、1dp 描边、标题与文字颜色都取自
+     * [SettingsTokens]），[content] 返回的内容自动放进可滚动区域，最高约占屏幕 56%。
+     */
+    fun custom(
+        context: Context,
+        title: String,
+        negative: String = "关闭",
+        positive: String? = null,
+        onNegative: (() -> Unit)? = null,
+        onPositive: (() -> Unit)? = null,
+        content: (Context, SettingsTokens) -> View,
+    ): Dialog {
+        val card = Card(context)
+        card.title(title)
+        val maxHeight = (context.resources.displayMetrics.heightPixels * 0.56f).toInt()
+        val scroll =
+            object : ScrollView(context) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    super.onMeasure(
+                        widthMeasureSpec,
+                        MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST),
+                    )
+                }
+            }
+        val contentView = content(context, card.tokens)
+        scroll.addView(
+            contentView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        card.content(scroll)
+        card.negative(negative) {
+            card.dismiss()
+            onNegative?.invoke()
+        }
+        if (positive != null && onPositive != null) {
+            card.positive(positive) {
+                card.dismiss()
+                onPositive()
+            }
+        }
+        return card.show()
+    }
+
     /** 单行输入（快捷码、数值、密钥……）。 */
     fun input(
         context: Context,

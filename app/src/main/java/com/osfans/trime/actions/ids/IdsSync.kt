@@ -39,22 +39,23 @@ object IdsSync {
             return@withContext Outcome(false, false, "数据没装，未改动方案")
         }
 
+        val schemaId = WanxiangCustom.currentSchemaForWrite()
+            ?: return@withContext Outcome(false, false, "当前方案不是万象方案")
         val written = WanxiangCustom.applySettings(
             pkgId = target,
-            fuzzy = WanxiangPrefs.fuzzy,
-            pageSize = WanxiangPrefs.pageSize,
-            contextual = WanxiangPrefs.contextual,
+            schemaId = schemaId,
+            settings = WanxiangPrefs.settingsFor(schemaId),
             ids = if (wantIds) idsConfigOrNull() else null,
         )
         if (!written) {
             return@withContext Outcome(false, wantIds, "写入失败：检查 Documents 目录是否可写")
         }
 
-        val file = WanxiangCustom.customFile(target)
+        val file = WanxiangCustom.customFile(target, schemaId)
         val text = if (file.isFile) runCatching { file.readText() }.getOrDefault("") else ""
         val hasIds = text.contains("ids_reverse")
         if (hasIds != wantIds) {
-            WanxiangCustom.restoreLatestBackup(target)
+            WanxiangCustom.restoreLatestBackup(target, schemaId)
             return@withContext Outcome(
                 false,
                 hasIds,

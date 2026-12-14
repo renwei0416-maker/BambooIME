@@ -25,6 +25,9 @@ object DataManager {
 
     private const val DATA_CHECKSUMS_NAME = "checksums.json"
 
+    /** 内置共享 Rime 资源（default.yaml、symbols.yaml、opencc/ 等）在 assets 里的目录。 */
+    private const val SHARED_ASSET_DIR = "rime-shared"
+
     private const val SCHEMA_LIST_CUSTOM_PATCH = """
       patch:
         schema_list: []
@@ -146,6 +149,7 @@ object DataManager {
         ResourceUtils.copyFile(DATA_CHECKSUMS_NAME, dataDir.resolve(DATA_CHECKSUMS_NAME).absolutePath)
 
         Timber.d("DataManager.sync: sharedDataDir=$sharedDataDir")
+        seedSharedDefaults()
         sharedDataDir.listFiles()?.forEach { f ->
             Timber.d("DataManager.sync: sharedDataDir file: ${f.name} (dir=${f.isDirectory})")
         }
@@ -162,5 +166,47 @@ object DataManager {
         }
 
         Timber.d("Synced!")
+    }
+
+    /**
+     * 把内置共享 Rime 资源写给 librime 的 shared_data_dir。
+     *
+     * 包括 `default.yaml`、`symbols.yaml` 以及 `opencc/` 下的 OpenCC 配置与词典。
+     * 方案包自带同名文件时仍优先使用包内文件；这里只覆盖与内置资源字节不同的
+     * 文件，用户自己的 `default.custom.yaml` 不受影响。
+     */
+    private fun seedSharedDefaults() {
+        seedSharedAssets(SHARED_ASSET_DIR, sharedDataDir)
+    }
+
+    private fun seedSharedAssets(assetDir: String, targetDir: File) {
+        val entries = runCatching { appContext.assets.list(assetDir) }.getOrNull().orEmpty()
+        if (entries.isEmpty()) {
+            Timber.w("DataManager.sync: 共享资产目录缺失或为空 %s", assetDir)
+            return
+        }
+        for (name in entries) {
+            val childAsset = "$assetDir/$name"
+            val childEntries = runCatching { appContext.assets.list(childAsset) }.getOrNull().orEmpty()
+            if (childEntries.isNotEmpty()) {
+                seedSharedAssets(childAsset, File(targetDir, name))
+                continue
+            }
+            val bytes = runCatching {
+                appContext.assets.open(childAsset).use { it.readBytes() }
+            }.getOrNull()
+            if (bytes == null) {
+                Timber.w("DataManager.sync: 共享资产缺失 %s", childAsset)
+                continue
+            }
+            val target = File(targetDir, name)
+            val same = target.isFile && target.length() == bytes.size.toLong() &&
+                runCatching { target.readBytes().contentEquals(bytes) }.getOrDefault(false)
+            if (!same) {
+                target.parentFile?.mkdirs()
+                target.writeBytes(bytes)
+                Timber.d("DataManager.sync: 写入共享默认 %s (%d 字节)", target.absolutePath, bytes.size)
+            }
+        }
     }
 }

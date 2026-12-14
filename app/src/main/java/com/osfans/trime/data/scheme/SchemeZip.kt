@@ -133,10 +133,9 @@ object SchemeZip {
         return ExtractResult(destDir, "", fileCount, totalBytes)
     }
 
-    /** 目录同时有 `default.yaml` 与至少一个 `*.schema.yaml` 才算方案根。 */
+    /** 目录里有至少一个 `*.schema.yaml` 就算方案根；缺 `default.yaml` 时由内置共享默认兜底。 */
     fun isSchemeRoot(dir: File): Boolean {
         if (!dir.isDirectory) return false
-        if (!File(dir, "default.yaml").isFile) return false
         return dir.listFiles()?.any { it.isFile && it.name.endsWith(".schema.yaml") } == true
     }
 
@@ -179,11 +178,11 @@ object SchemeZip {
     private fun stripPrefix(name: String, prefix: String): String =
         if (prefix.isEmpty()) name else name.removePrefix("$prefix/")
 
-    /** 解压后目录只有一个子目录且其下有 default.yaml 时，把它当作内容根。 */
+    /** 解压后目录只有一个子目录且其下有 `*.schema.yaml` 时，把它当作内容根。 */
     private fun detectContentRoot(destDir: File): Pair<File, String> {
         val children = destDir.listFiles()
         if (children != null && children.size == 1 && children[0].isDirectory &&
-            File(children[0], "default.yaml").isFile
+            children[0].listFiles()?.any { it.isFile && it.name.endsWith(".schema.yaml") } == true
         ) {
             return children[0] to children[0].name
         }

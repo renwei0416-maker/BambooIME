@@ -79,4 +79,34 @@ class SchemeSelfCheckTest : StringSpec({
         none.checkedSchemas shouldBe 0
         none.isClean shouldBe true
     }
+
+    "词库文件自身的 import_tables 缺失时递归查出" {
+        val dir = Files.createTempDirectory("scheme-selfcheck-nested").toFile()
+        dir.resolve("demo.schema.yaml").writeText("schema:\n  schema_id: demo\n")
+        dir.resolve("cn_dicts/base.dict.yaml").apply { parentFile?.mkdirs() }
+            .writeText("name: base\nimport_tables:\n  - cn_dicts/missing\n")
+        val nestedParse: (File, String) -> String = { file, key ->
+            when {
+                key == "translator.dictionary" -> "\"cn_dicts/base\""
+                key == "translator.import_tables" -> "[]"
+                key == "import_tables" && file.name == "base.dict.yaml" ->
+                    "[\"cn_dicts/missing\"]"
+                else -> ""
+            }
+        }
+
+        val result = SchemeSelfCheck.check(dir, nestedParse)
+        result.checkedSchemas shouldBe 1
+        result.missing.map { it.schemaId } shouldContainExactly listOf("demo")
+        result.missing.map { it.dictionary } shouldContainExactly listOf("cn_dicts/missing")
+    }
+
+    "可以只检查指定的 schema 文件" {
+        val dir = pkg("cn_dicts/base.dict.yaml", "cn_dicts/extra.dict.yaml", "cn_dicts/third.txt")
+        dir.resolve("other.schema.yaml").writeText("schema:\n  schema_id: other\n")
+        val onlyDemo = SchemeSelfCheck.check(dir, parse, listOf(File(dir, "demo.schema.yaml")))
+
+        onlyDemo.checkedSchemas shouldBe 1
+        onlyDemo.isClean shouldBe true
+    }
 })

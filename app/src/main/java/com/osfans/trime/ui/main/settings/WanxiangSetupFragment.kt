@@ -138,7 +138,7 @@ class WanxiangSetupFragment : Fragment() {
         applied = false
         page = 0
         history.clear()
-        WanxiangPrefs.resetToDefaults()
+        WanxiangPrefs.resetWizardDefaults()
         render()
     }
 
@@ -358,13 +358,21 @@ class WanxiangSetupFragment : Fragment() {
         val usePro = WanxiangPrefs.aux != WanxiangPrefs.AUX_NONE &&
             WanxiangPrefs.layout != WanxiangPrefs.LAYOUT_9
         val pkgId = if (usePro) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
+        val schemaId = WanxiangCustom.activeSchema(pkgId, WanxiangPrefs.layout)
+        val settings = WanxiangPrefs.settingsFor(schemaId)
+        val nodes = WanxiangCustom.algebraNodes(pkgId, schemaId)
+        val nodesText = if (nodes.isEmpty()) {
+            "  （九键方案保持官方编码）"
+        } else {
+            nodes.joinToString("\n") { "  - $it" }
+        }
         title.text = "确认并应用"
         content.addView(hint(if (usePro) "将使用 Pro（带辅助码词库）" else "将使用 Base（内置）"))
         content.addView(
             hint(
-                "会写进 ${SchemaPackStore.dir(pkgId).name}/：\n\n" +
-                    WanxiangCustom.algebraNodes(pkgId).joinToString("\n") { "  - $it" } +
-                    "\n  menu/page_size: ${WanxiangPrefs.pageSize}\n\n" +
+                "会写进 ${SchemaPackStore.dir(pkgId).name}/${WanxiangCustom.customFileName(schemaId)}：\n\n" +
+                    nodesText +
+                    "\n  menu/page_size: ${settings.pageSize}\n\n" +
                     "点「完成并应用」后部署一次（1–4 分钟）。",
             ),
         )

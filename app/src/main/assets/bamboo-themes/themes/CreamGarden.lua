@@ -199,6 +199,9 @@ local theme = theme {
     popup_background_color = "back_color",  -- [string] 菜单背景颜色，查表配色
     popup = {
       { action = "CandPin", label = "置顶" },   -- 候选词置顶
+      { action = "CandUp", label = "上移" },
+      { action = "CandDown", label = "下移" },
+      { action = "CandReset", label = "重置" },
       { action = "CandDelete", label = "删除" }   -- 删除该候选词
     },
     -- 【已经置顶的候选词】长按，弹出的特殊菜单（popup_by_type：按词条状态区分菜单）
@@ -209,6 +212,7 @@ local theme = theme {
           { action = "CandPin", label = "取消置顶" },
           { action = "CandUp", label = "前移该词" },
           { action = "CandDown", label = "后移该词" },
+          { action = "CandReset", label = "重置" },
           { action = "CandDelete", label = "删除该词" }
         }
       }

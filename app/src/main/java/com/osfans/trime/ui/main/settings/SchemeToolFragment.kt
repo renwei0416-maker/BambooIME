@@ -8,7 +8,9 @@ package com.osfans.trime.ui.main.settings
 import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -71,6 +73,7 @@ import com.osfans.trime.data.scheme.ShaKind
 import com.osfans.trime.data.scheme.net.SchemeHostClient
 import com.osfans.trime.receiver.RimeIntentReceiver
 import com.osfans.trime.ui.main.NavigationRoute
+import com.osfans.trime.ui.common.BambooDialogs
 import com.osfans.trime.ui.common.buildDialog
 import com.osfans.trime.ui.common.SettingsTokens
 import com.osfans.trime.ui.common.SettingsTokensResolver
@@ -1117,12 +1120,12 @@ class SchemeToolFragment : Fragment() {
         launchTask("探测 $repo") {
             val probe = withContext(Dispatchers.IO) { client.probeRepo(repo, host) }
             if (probe.candidates.isEmpty()) {
-                safeToast("没找到方案根（同时含 default.yaml 与 *.schema.yaml 的目录）")
+                safeToast("没找到方案根（含 *.schema.yaml 的目录）")
                 return@launchTask
             }
             val labels = probe.candidates.map {
                 val root = it.root.ifEmpty { "（仓库根）" }
-                "$root · default.yaml:${if (it.hasDefault) "有" else "无"} · ${it.schemaIds.size} 个 schema"
+                "$root · default.yaml:${if (it.hasDefault) "有" else "无（用内置共享默认）"} · ${it.schemaIds.size} 个 schema"
             }.toTypedArray()
             dialogBuilder()
                 .setTitle("选择方案根（${probe.repo}@${probe.defaultBranch}）")
@@ -1337,109 +1340,241 @@ class SchemeToolFragment : Fragment() {
         }
     }
 
-    private fun detectScheme(dir: File): SchemeHealth.Report = SchemeChecker.check(dir) { file, key ->
-        runCatching {
-            com.osfans.trime.data.theme.LuaThemeBridge.nativeParseYaml(file.absolutePath, key)
-        }.getOrNull()
-    }
+    private fun detectScheme(dir: File): SchemeHealth.Report = SchemeChecker.check(
+        dir = dir,
+        parseYaml = { file, key ->
+            runCatching {
+                com.osfans.trime.data.theme.LuaThemeBridge.nativeParseYaml(file.absolutePath, key)
+            }.getOrNull()
+        },
+        sharedDir = runCatching { DataManager.sharedDataDir }.getOrNull(),
+    )
 
     private fun showHealthReport(report: SchemeHealth.Report) {
         val context = context ?: return
-        val view = LayoutInflater.from(context).inflate(R.layout.dialog_scheme_health, null)
-        val body = view.findViewById<LinearLayout>(R.id.healthBody)
-        body.addView(healthText(context, buildHealthSummary(report), 13f, true))
-        report.items.forEach { item ->
-            body.addView(healthText(context, buildHealthItem(item), 12f, false))
-        }
         val fixRows = mutableListOf<HealthFixRow>()
-        if (report.fixes.isNotEmpty()) {
-            body.addView(healthText(context, "可修复项（取消勾选可跳过）", 12f, true))
-            report.fixes.forEach { fix -> fixRows += addHealthFixRow(context, body, fix) }
-        }
-        val builder = dialogBuilder()
-            .setTitle("方案检测 · ${report.status.label}")
-            .setView(view)
-            .setNegativeButton("关闭", null)
-        if (report.fixes.isNotEmpty()) {
-            builder.setPositiveButton("应用修复") { _, _ ->
-                val selected = fixRows.mapNotNull { it.selected() }
-                if (selected.isEmpty()) {
-                    safeToast("没有勾选任何修复项")
-                } else {
-                    report.root?.let { root -> confirmRepair(root, selected) }
+        val hasFixes = report.fixes.isNotEmpty()
+        BambooDialogs.custom(
+            context = context,
+            title = "方案检测 · ${report.status.label}",
+            negative = "关闭",
+            positive = if (hasFixes) "应用修复" else null,
+            onPositive = if (hasFixes) {
+                {
+                    val selected = fixRows.mapNotNull { it.selected() }
+                    if (selected.isEmpty()) {
+                        safeToast("没有勾选任何修复项")
+                    } else {
+                        report.root?.let { root -> confirmRepair(root, selected) }
+                    }
                 }
+            } else {
+                null
+            },
+        ) { ctx, tk ->
+            val column = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            column.addView(buildHealthHeader(ctx, tk, report))
+            if (report.items.none { it.severity != SchemeHealth.Severity.INFO }) {
+                column.addView(healthBanner(ctx, tk, "没有发现需要处理的问题", tk.success))
+            }
+            if (report.items.isNotEmpty()) {
+                column.addView(healthSection(ctx, tk, "检测结果（${report.items.size}）"))
+                report.items.forEach { item -> column.addView(healthItemRow(ctx, tk, item)) }
+            }
+            if (hasFixes) {
+                column.addView(healthSection(ctx, tk, "可修复项（取消勾选可跳过）"))
+                report.fixes.forEach { fix -> fixRows += addHealthFixRow(ctx, tk, column, fix) }
+            }
+            column
+        }
+    }
+
+    private fun buildHealthHeader(context: Context, tk: SettingsTokens, report: SchemeHealth.Report): View {
+        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val top = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val statusColor = when (report.status) {
+            SchemeHealth.Status.HEALTHY -> tk.success
+            SchemeHealth.Status.REPAIRABLE -> tk.warning
+            SchemeHealth.Status.BROKEN -> tk.danger
+        }
+        top.addView(healthChip(context, report.status.label, statusColor))
+        val root = report.root
+        val detail = if (root == null) {
+            "未找到方案根目录"
+        } else {
+            "${report.schemas.size} 个 schema · 根目录 ${root.name.ifEmpty { root.absolutePath }}"
+        }
+        top.addView(
+            TextView(context).apply {
+                text = detail
+                textSize = 12f
+                setTextColor(tk.textSecondary)
+                setPadding(dp(10), 0, 0, 0)
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        column.addView(top)
+        val counts = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        listOf(
+            Triple(SchemeHealth.Severity.FATAL, "致命", tk.danger),
+            Triple(SchemeHealth.Severity.ERROR, "错误", tk.danger),
+            Triple(SchemeHealth.Severity.WARNING, "警告", tk.warning),
+            Triple(SchemeHealth.Severity.INFO, "提示", tk.textSecondary),
+        ).forEachIndexed { index, (severity, label, color) ->
+            val chip = healthChip(context, "$label ${report.count(severity)}", color)
+            if (index > 0) {
+                chip.layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { marginStart = dp(6) }
+            }
+            counts.addView(chip)
+        }
+        column.addView(counts)
+        return column
+    }
+
+    private fun healthChip(context: Context, label: String, color: Int): TextView {
+        val density = context.resources.displayMetrics.density
+        return TextView(context).apply {
+            text = label
+            textSize = 11.5f
+            setTextColor(color)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(
+                (9 * density).toInt(),
+                (3 * density).toInt(),
+                (9 * density).toInt(),
+                (3 * density).toInt(),
+            )
+            background = GradientDrawable().apply {
+                setColor((color and 0x00FFFFFF) or 0x26000000)
+                cornerRadius = 9f * density
             }
         }
-        builder.show()
     }
 
-    private fun buildHealthSummary(report: SchemeHealth.Report): String = buildString {
-        append("结论：").append(report.status.label)
-        report.root?.let { root ->
-            append(" · ").append(report.schemas.size).append(" 个 schema")
-            append(" · 根目录 ").append(root.name.ifEmpty { root.absolutePath })
-        }
-        append("\n致命 ").append(report.count(SchemeHealth.Severity.FATAL))
-        append(" · 错误 ").append(report.count(SchemeHealth.Severity.ERROR))
-        append(" · 警告 ").append(report.count(SchemeHealth.Severity.WARNING))
-        append(" · 提示 ").append(report.count(SchemeHealth.Severity.INFO))
-        if (report.items.none { it.severity != SchemeHealth.Severity.INFO }) {
-            append("\n没有发现需要处理的问题")
-        }
-    }
-
-    private fun buildHealthItem(item: SchemeHealth.Item): String {
-        val marker = when (item.severity) {
-            SchemeHealth.Severity.FATAL -> "✕"
-            SchemeHealth.Severity.ERROR -> "✕"
-            SchemeHealth.Severity.WARNING -> "！"
-            SchemeHealth.Severity.INFO -> "·"
-        }
-        val where = item.file?.name?.takeIf { it.isNotEmpty() }?.let { "（$it）" }.orEmpty()
-        return "$marker [${item.severity.label}] ${item.message}$where"
-    }
-
-    private fun healthText(context: Context, text: String, sizeSp: Float, bold: Boolean): TextView =
+    private fun healthSection(context: Context, tk: SettingsTokens, text: String): TextView =
         TextView(context).apply {
             this.text = text
-            textSize = sizeSp
-            if (bold) setTypeface(typeface, Typeface.BOLD)
-            setTextColor(SettingsTokensResolver.resolve(context).textPrimary)
-            setPadding(0, dp(5), 0, dp(5))
-            setLineSpacing(dp(2).toFloat(), 1f)
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(tk.textSecondary)
+            setPadding(0, dp(14), 0, dp(4))
         }
+
+    private fun healthBanner(context: Context, tk: SettingsTokens, text: String, color: Int): TextView {
+        val density = context.resources.displayMetrics.density
+        return TextView(context).apply {
+            this.text = text
+            textSize = 12.5f
+            setTextColor(color)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor((color and 0x00FFFFFF) or 0x1F000000)
+                cornerRadius = 12f * density
+                setStroke(dp(1), tk.divider)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(12) }
+        }
+    }
+
+    private fun healthItemRow(context: Context, tk: SettingsTokens, item: SchemeHealth.Item): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val color = when (item.severity) {
+            SchemeHealth.Severity.FATAL, SchemeHealth.Severity.ERROR -> tk.danger
+            SchemeHealth.Severity.WARNING -> tk.warning
+            SchemeHealth.Severity.INFO -> tk.textSecondary
+        }
+        row.addView(healthChip(context, item.severity.label, color))
+        val textColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        textColumn.addView(
+            TextView(context).apply {
+                text = item.message
+                textSize = 12.5f
+                setTextColor(tk.textPrimary)
+                setLineSpacing(dp(2).toFloat(), 1.4f)
+            },
+        )
+        item.file?.name?.takeIf { it.isNotEmpty() }?.let { name ->
+            textColumn.addView(
+                TextView(context).apply {
+                    text = name
+                    textSize = 11f
+                    setTextColor(tk.textSecondary)
+                    setPadding(0, dp(2), 0, 0)
+                },
+            )
+        }
+        row.addView(
+            textColumn,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) },
+        )
+        return row
+    }
 
     private fun addHealthFixRow(
         context: Context,
+        tk: SettingsTokens,
         parent: LinearLayout,
         fix: SchemeHealth.Fix,
     ): HealthFixRow {
-        val tk = SettingsTokensResolver.resolve(context)
+        val density = context.resources.displayMetrics.density
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = GradientDrawable().apply {
+                setColor(tk.chip)
+                cornerRadius = 12f * density
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(6) }
+        }
+        val tint = ColorStateList.valueOf(tk.accent)
         val check = CheckBox(context).apply {
             text = healthFixLabel(fix)
-            textSize = 12f
+            textSize = 12.5f
             setTextColor(tk.textPrimary)
+            buttonTintList = tint
             isChecked = true
         }
-        parent.addView(check)
+        box.addView(check)
         val schemaChecks = mutableListOf<Pair<CheckBox, SchemeHealth.SchemaRef>>()
         if (fix.kind == SchemeHealth.FixKind.CREATE_DEFAULT || fix.kind == SchemeHealth.FixKind.APPEND_TO_LIST) {
             val nested = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(24), 0, 0, 0)
+                setPadding(dp(22), 0, 0, 0)
             }
             fix.schemas.forEach { schema ->
                 val schemaCheck = CheckBox(context).apply {
                     text = schema.id
-                    textSize = 11f
+                    textSize = 11.5f
                     setTextColor(tk.textSecondary)
+                    buttonTintList = tint
                     isChecked = true
                 }
                 nested.addView(schemaCheck)
                 schemaChecks += schemaCheck to schema
             }
-            parent.addView(nested)
+            box.addView(nested)
         }
+        parent.addView(box)
         return HealthFixRow(fix, check, schemaChecks)
     }
 
@@ -1463,27 +1598,59 @@ class SchemeToolFragment : Fragment() {
 
     private fun showRepairPreview(root: File, plan: SchemeRepair.Plan) {
         val context = context ?: return
-        val view = LayoutInflater.from(context).inflate(R.layout.dialog_scheme_health, null)
-        val body = view.findViewById<LinearLayout>(R.id.healthBody)
-        body.addView(
-            healthText(context, "将写入 ${plan.changes.size} 个文件；原文件会先备份到 .backup-检测修复-时间戳/", 12f, true),
-        )
-        plan.changes.forEach { change ->
-            val action = if (change.action == SchemeRepair.Action.CREATE) "新建" else "覆盖"
-            body.addView(healthText(context, "${change.file.name}（$action）", 12f, true))
-            body.addView(
-                healthText(context, change.preview.take(4000), 11f, false).apply {
-                    setTypeface(Typeface.MONOSPACE)
-                    setTextColor(SettingsTokensResolver.resolve(context).textSecondary)
+        BambooDialogs.custom(
+            context = context,
+            title = "修复预览 · ${plan.changes.size} 个文件",
+            negative = "取消",
+            positive = "写入",
+            onPositive = { applyRepair(root, plan) },
+        ) { ctx, tk ->
+            val density = ctx.resources.displayMetrics.density
+            val column = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            column.addView(
+                TextView(ctx).apply {
+                    text = "将写入 ${plan.changes.size} 个文件；原文件会先备份到 .backup-检测修复-时间戳/"
+                    textSize = 12f
+                    setTextColor(tk.textSecondary)
+                    setLineSpacing(dp(2).toFloat(), 1.4f)
                 },
             )
+            plan.changes.forEach { change ->
+                val created = change.action == SchemeRepair.Action.CREATE
+                val header = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(12), 0, dp(6))
+                }
+                header.addView(
+                    TextView(ctx).apply {
+                        text = change.file.name
+                        textSize = 12.5f
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(tk.textPrimary)
+                    },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                )
+                header.addView(healthChip(ctx, if (created) "新建" else "覆盖", if (created) tk.success else tk.warning))
+                column.addView(header)
+                column.addView(
+                    TextView(ctx).apply {
+                        text = change.preview.take(4000)
+                        textSize = 11f
+                        setTypeface(Typeface.MONOSPACE)
+                        setTextColor(tk.textPrimary)
+                        setLineSpacing(dp(2).toFloat(), 1.3f)
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        background = GradientDrawable().apply {
+                            setColor(tk.background)
+                            cornerRadius = 10f * density
+                            setStroke(dp(1), tk.divider)
+                        }
+                    },
+                )
+            }
+            column
         }
-        dialogBuilder()
-            .setTitle("修复预览 · ${plan.changes.size} 个文件")
-            .setView(view)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("写入") { _, _ -> applyRepair(root, plan) }
-            .show()
     }
 
     private fun applyRepair(root: File, plan: SchemeRepair.Plan) {

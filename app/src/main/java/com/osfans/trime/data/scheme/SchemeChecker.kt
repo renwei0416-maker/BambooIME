@@ -47,7 +47,19 @@ object SchemeChecker {
      *
      * @param parseYaml 解析 YAML 的某个键，返回 JSON 文本；文件读不了或键不存在返回 null。
      */
-    fun check(dir: File, parseYaml: (File, String) -> String?): SchemeHealth.Report {
+    fun check(dir: File, parseYaml: (File, String) -> String?): SchemeHealth.Report =
+        check(dir, parseYaml, null)
+
+    /**
+     * 检测 [dir]，并把 [sharedDir]（app 的 shared 数据目录）纳入引用检查的搜索范围。
+     *
+     * @param parseYaml 解析 YAML 的某个键，返回 JSON 文本；文件读不了或键不存在返回 null。
+     */
+    fun check(
+        dir: File,
+        parseYaml: (File, String) -> String?,
+        sharedDir: File?,
+    ): SchemeHealth.Report {
         val items = mutableListOf<SchemeHealth.Item>()
         if (!dir.isDirectory) {
             return SchemeHealth.Report(
@@ -90,10 +102,43 @@ object SchemeChecker {
             return SchemeHealth.Report(dir, root, emptyList(), sortItems(items))
         }
 
+        val defaultFile = File(root, DEFAULT_FILE)
+        val customFile = File(root, CUSTOM_FILE)
+        val sharedDefaultFile = sharedDir?.let { File(it, DEFAULT_FILE) }?.takeIf { it.isFile }
+
+        val patchObject: JsonObject? = if (customFile.isFile) {
+            runCatching {
+                val raw = parseYaml(customFile, "patch") ?: return@runCatching null
+                json.parseToJsonElement(raw).jsonObject
+            }.getOrNull()
+        } else {
+            null
+        }
+        val patchIds: List<String>? = patchObject?.get("schema_list")?.let { parseIdList(it.toString()) }
+        val baseDefaultFile = if (defaultFile.isFile) defaultFile else sharedDefaultFile
+        val baseIds = baseDefaultFile
+            ?.let { file -> parseIdList(runCatching { parseYaml(file, "schema_list") }.getOrNull()) }
+            .orEmpty()
+        val effectiveIds = patchIds ?: baseIds
+
         val schemas = schemaFiles.map { file ->
             val fileName = file.name.removeSuffix(SCHEMA_SUFFIX)
             val declared = parseSchemaId(file, parseYaml)
-            if (declared != null && declared != fileName) {
+            if (declared == null) {
+                if (fileName in effectiveIds) {
+                    items += SchemeHealth.Item(
+                        SchemeHealth.Severity.ERROR,
+                        "schema 里没有 schema_id（schema.schema_id），Rime 部署该方案会失败",
+                        file,
+                    )
+                } else {
+                    items += SchemeHealth.Item(
+                        SchemeHealth.Severity.WARNING,
+                        "schema 里没有 schema_id（schema.schema_id），该方案当前未启用",
+                        file,
+                    )
+                }
+            } else if (declared != fileName) {
                 items += SchemeHealth.Item(
                     SchemeHealth.Severity.WARNING,
                     "schema_id「$declared」与文件名「$fileName」不一致，Rime 会按 schema_id 找词典",
@@ -103,22 +148,26 @@ object SchemeChecker {
             SchemeHealth.SchemaRef(declared ?: fileName, file)
         }
 
-        val defaultFile = File(root, DEFAULT_FILE)
-        val customFile = File(root, CUSTOM_FILE)
-        val enabledIds = mutableListOf<String>()
-
         if (!defaultFile.isFile) {
-            items += SchemeHealth.Item(
-                SchemeHealth.Severity.FATAL,
-                "缺少 default.yaml：Rime 没有方案列表，输入法无法加载这套方案",
-                root,
-                SchemeHealth.Fix(SchemeHealth.FixKind.CREATE_DEFAULT, defaultFile, schemas),
-            )
-        } else {
-            val raw = parseYaml(defaultFile, "schema_list")
-            val ids = parseIdList(raw)
-            enabledIds += ids
-            if (ids.isEmpty()) {
+            if (sharedDefaultFile == null) {
+                items += SchemeHealth.Item(
+                    SchemeHealth.Severity.FATAL,
+                    "缺少 default.yaml：Rime 没有方案列表，输入法无法加载这套方案",
+                    root,
+                    SchemeHealth.Fix(SchemeHealth.FixKind.CREATE_DEFAULT, defaultFile, schemas),
+                )
+            } else {
+                items += SchemeHealth.Item(
+                    SchemeHealth.Severity.INFO,
+                    "包内没有 default.yaml，使用内置共享默认 default.yaml",
+                    sharedDefaultFile,
+                )
+            }
+        }
+
+        val fromPatch = patchIds != null
+        if (effectiveIds.isEmpty()) {
+            if (!fromPatch && defaultFile.isFile) {
                 items += SchemeHealth.Item(
                     SchemeHealth.Severity.WARNING,
                     "default.yaml 的 schema_list 为空或读不出来",
@@ -126,24 +175,36 @@ object SchemeChecker {
                     SchemeHealth.Fix(SchemeHealth.FixKind.APPEND_TO_LIST, defaultFile, schemas),
                 )
             }
-        }
-
-        if (defaultFile.isFile && enabledIds.isNotEmpty()) {
-            val missing = enabledIds.filter { id -> schemas.none { it.id == id } }
+        } else {
+            val missing = effectiveIds.filter { id -> schemas.none { it.id == id } }
             if (missing.isNotEmpty()) {
-                items += SchemeHealth.Item(
-                    SchemeHealth.Severity.ERROR,
-                    "schema_list 引用了 ${missing.size} 个不存在的 schema：${missing.joinToString("、")}",
-                    defaultFile,
-                    SchemeHealth.Fix(
-                        SchemeHealth.FixKind.REMOVE_FROM_LIST,
+                if (fromPatch) {
+                    items += SchemeHealth.Item(
+                        SchemeHealth.Severity.ERROR,
+                        "default.custom.yaml 的 schema_list 引用了 ${missing.size} 个不存在的 schema：${missing.joinToString("、")}",
+                        customFile,
+                    )
+                } else if (defaultFile.isFile) {
+                    items += SchemeHealth.Item(
+                        SchemeHealth.Severity.ERROR,
+                        "schema_list 引用了 ${missing.size} 个不存在的 schema：${missing.joinToString("、")}",
                         defaultFile,
-                        missing.map { id -> SchemeHealth.SchemaRef(id, defaultFile) },
-                    ),
-                )
+                        SchemeHealth.Fix(
+                            SchemeHealth.FixKind.REMOVE_FROM_LIST,
+                            defaultFile,
+                            missing.map { id -> SchemeHealth.SchemaRef(id, defaultFile) },
+                        ),
+                    )
+                } else {
+                    items += SchemeHealth.Item(
+                        SchemeHealth.Severity.ERROR,
+                        "共享 default.yaml 的 schema_list 引用了 ${missing.size} 个不存在的 schema：${missing.joinToString("、")}",
+                        sharedDefaultFile,
+                    )
+                }
             }
-            val notListed = schemas.filter { schema -> schema.id !in enabledIds }
-            if (notListed.isNotEmpty()) {
+            val notListed = schemas.filter { schema -> schema.id !in effectiveIds }
+            if (notListed.isNotEmpty() && !fromPatch && defaultFile.isFile) {
                 items += SchemeHealth.Item(
                     SchemeHealth.Severity.WARNING,
                     "有 ${notListed.size} 个 schema 没列进 schema_list，Rime 不会加载：${notListed.joinToString("、") { it.id }}",
@@ -163,32 +224,43 @@ object SchemeChecker {
             )
         }
 
-        runCatching {
-            SchemeSelfCheck.check(root) { file, key -> parseYaml(file, key) ?: "" }
-        }.getOrNull()?.missing.orEmpty()
-            .distinctBy { it.schemaId to it.dictionary }
-            .forEach { missing ->
-                items += SchemeHealth.Item(
-                    SchemeHealth.Severity.ERROR,
-                    "词典文件缺失：${missing.dictionary}（schema ${missing.schemaId}）",
-                    root,
-                )
-            }
-
-        if (customFile.isFile) {
-            val patch = parseYaml(customFile, "patch")
-            if (patch != null) {
-                val keys = runCatching { json.parseToJsonElement(patch).jsonObject.keys }.getOrNull().orEmpty()
-                val copied = keys.filter {
-                    it != "schema_list" && it != "schema_list/+" && !it.endsWith("/+")
-                }
-                if (copied.isNotEmpty()) {
+        val enabledSchemas = schemas.filter { it.id in effectiveIds }
+        if (enabledSchemas.isNotEmpty()) {
+            runCatching {
+                SchemeSelfCheck.check(root, { file, key -> parseYaml(file, key) ?: "" }, enabledSchemas.map { it.file })
+            }.getOrNull()?.missing.orEmpty()
+                .distinctBy { it.schemaId to it.dictionary }
+                .forEach { missing ->
                     items += SchemeHealth.Item(
-                        SchemeHealth.Severity.INFO,
-                        "default.custom.yaml 里还有 ${copied.size} 个 patch 键不会被复制（${copied.take(5).joinToString("、")}）",
-                        customFile,
+                        SchemeHealth.Severity.ERROR,
+                        "词典文件缺失：${missing.dictionary}（schema ${missing.schemaId}）",
+                        root,
                     )
                 }
+
+            runCatching {
+                SchemeReferenceCheck.check(root, enabledSchemas.map { it.file }, sharedDir, parseYaml)
+            }.getOrNull().orEmpty().forEach { items += it }
+        }
+
+        if (patchObject != null) {
+            val listElement = patchObject["schema_list"]
+            if (listElement != null && parseIdList(listElement.toString()).isEmpty()) {
+                items += SchemeHealth.Item(
+                    SchemeHealth.Severity.WARNING,
+                    "default.custom.yaml 的 patch.schema_list 为空，Rime 不会加载任何方案（可在方案包管理里启用方案）",
+                    customFile,
+                )
+            }
+            val copied = patchObject.keys.filter {
+                it != "schema_list" && it != "schema_list/+" && !it.endsWith("/+")
+            }
+            if (copied.isNotEmpty()) {
+                items += SchemeHealth.Item(
+                    SchemeHealth.Severity.INFO,
+                    "default.custom.yaml 里还有 ${copied.size} 个 patch 键不会被复制（${copied.take(5).joinToString("、")}）",
+                    customFile,
+                )
             }
         }
 

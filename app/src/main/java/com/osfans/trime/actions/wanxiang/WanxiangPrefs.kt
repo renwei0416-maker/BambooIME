@@ -14,9 +14,9 @@ import com.osfans.trime.BuildConfig
  * 万象拼音方案的用户偏好（独立于设置界面存的文件，只放「要写进 custom 的那几个值」）。
  *
  * 口径：
- *  * **一律以官方默认为默认值**，官方关掉的一律关（`userDict` / `contextual` 默认 false）；
- *  * 辅助码默认关闭，只有手动打开才写进 custom；
- *  * 九键那一侧保持官方 schema 的值（`userDict` 默认 true），单独一组键[KEY_T9_*]。
+ *  * **一律以官方默认为默认值**，三套方案（`wanxiang` / `wanxiang_t9` / `wanxiang_pro`）各存一份；
+ *  * 辅助码、键盘形态、编码方式仍归「输入方案配置向导」管；
+ *  * 旧的全局键（[KEY_PAGE_SIZE] 等）仅用于一次性迁移到按方案的新键。
  */
 object WanxiangPrefs {
     private const val SP = "bamboo_wanxiang"
@@ -261,30 +261,156 @@ object WanxiangPrefs {
         get() = ready().getBoolean(KEY_T9_CONTEXTUAL, false)
         set(v) = ready().edit { putBoolean(KEY_T9_CONTEXTUAL, v) }
 
+    // ---- 按方案保存的设置（首屏 + 进阶），三套方案各一份
+    private val SCHEMA_IDS = listOf(
+        WANXIANG_SCHEMA_BASE_26,
+        WANXIANG_SCHEMA_BASE_T9,
+        WANXIANG_SCHEMA_PRO_26,
+    )
+
+    private fun schemaKey(schemaId: String, field: String): String = "schema_${schemaId}_$field"
+
+    /** 旧全局键第一次迁移到某个方案；迁移完打标记，之后只读写按方案的新键。 */
+    private fun ensureSchemaMigrated(schemaId: String) {
+        val sp = ready()
+        val marker = schemaKey(schemaId, "initialized")
+        if (sp.getBoolean(marker, false)) return
+        fun legacyInt(key: String, default: Int): Int = if (sp.contains(key)) sp.getInt(key, default) else default
+        fun legacyBool(key: String, default: Boolean): Boolean = if (sp.contains(key)) sp.getBoolean(key, default) else default
+        val editor = sp.edit()
+        when (schemaId) {
+            WANXIANG_SCHEMA_BASE_T9 -> {
+                editor.putInt(schemaKey(schemaId, "page_size"), legacyInt(KEY_T9_PAGE_SIZE, 6).coerceIn(3, 6))
+                editor.putBoolean(schemaKey(schemaId, "auto_frequency"), legacyBool(KEY_T9_USER_DICT, true))
+                editor.putBoolean(schemaKey(schemaId, "contextual"), legacyBool(KEY_T9_CONTEXTUAL, false))
+            }
+            else -> {
+                editor.putInt(schemaKey(schemaId, "page_size"), legacyInt(KEY_PAGE_SIZE, 6).coerceIn(3, 6))
+                editor.putBoolean(
+                    schemaKey(schemaId, "auto_frequency"),
+                    legacyBool(KEY_USER_DICT, WanxiangSchemaDefaults.autoFrequencyDefault(schemaId)),
+                )
+                editor.putBoolean(schemaKey(schemaId, "contextual"), legacyBool(KEY_CONTEXTUAL, false))
+                editor.putStringSet(
+                    schemaKey(schemaId, "fuzzy"),
+                    sp.getStringSet(KEY_FUZZY, emptySet())?.toSet() ?: emptySet(),
+                )
+            }
+        }
+        editor.putBoolean(marker, true).apply()
+    }
+
+    fun settingsFor(schemaId: String): WanxiangSchemaSettings {
+        ensureSchemaMigrated(schemaId)
+        val sp = ready()
+        val d = WanxiangSchemaDefaults.defaults(schemaId)
+        fun str(field: String, default: String): String = sp.getString(schemaKey(schemaId, field), default) ?: default
+        val symbols = WanxiangSchemaDefaults.QUICK_SYMBOL_LETTERS.associateWith { letter ->
+            val default = WanxiangSchemaDefaults.QUICK_SYMBOLS.getValue(letter)
+            sp.getString(schemaKey(schemaId, "quick_sym_$letter"), default) ?: default
+        }
+        return WanxiangSchemaDefaults.normalize(
+            schemaId,
+            WanxiangSchemaSettings(
+                pageSize = sp.getInt(schemaKey(schemaId, "page_size"), d.pageSize),
+                autoFrequency = sp.getBoolean(schemaKey(schemaId, "auto_frequency"), d.autoFrequency),
+                contextualSuggestions = sp.getBoolean(schemaKey(schemaId, "contextual"), d.contextualSuggestions),
+                fuzzy = if (WanxiangSchemaDefaults.supportsFuzzy(schemaId)) {
+                    sp.getStringSet(schemaKey(schemaId, "fuzzy"), d.fuzzy)?.toSet() ?: emptySet()
+                } else {
+                    emptySet()
+                },
+                tipsKey = str("tips_key", d.tipsKey),
+                reverseKey = str("reverse_key", d.reverseKey),
+                quickSymbolTrigger = str("quick_trigger", d.quickSymbolTrigger),
+                quickSymbols = symbols,
+                partialCommitEnabled = sp.getBoolean(
+                    schemaKey(schemaId, "partial_commit"),
+                    d.partialCommitEnabled,
+                ),
+                firstKey = str("first_key", d.firstKey),
+                lastKey = str("last_key", d.lastKey),
+            ),
+        )
+    }
+
+    fun saveSettings(schemaId: String, settings: WanxiangSchemaSettings) {
+        ensureSchemaMigrated(schemaId)
+        val v = WanxiangSchemaDefaults.normalize(schemaId, settings)
+        ready().edit {
+            putInt(schemaKey(schemaId, "page_size"), v.pageSize)
+            putBoolean(schemaKey(schemaId, "auto_frequency"), v.autoFrequency)
+            putBoolean(schemaKey(schemaId, "contextual"), v.contextualSuggestions)
+            putStringSet(schemaKey(schemaId, "fuzzy"), v.fuzzy)
+            putString(schemaKey(schemaId, "tips_key"), v.tipsKey)
+            putString(schemaKey(schemaId, "reverse_key"), v.reverseKey)
+            putString(schemaKey(schemaId, "quick_trigger"), v.quickSymbolTrigger)
+            WanxiangSchemaDefaults.QUICK_SYMBOL_LETTERS.forEach { letter ->
+                putString(
+                    schemaKey(schemaId, "quick_sym_$letter"),
+                    v.quickSymbols[letter] ?: WanxiangSchemaDefaults.QUICK_SYMBOLS.getValue(letter),
+                )
+            }
+            putBoolean(schemaKey(schemaId, "partial_commit"), v.partialCommitEnabled)
+            putString(schemaKey(schemaId, "first_key"), v.firstKey)
+            putString(schemaKey(schemaId, "last_key"), v.lastKey)
+        }
+    }
+
+    fun updateSettings(
+        schemaId: String,
+        transform: (WanxiangSchemaSettings) -> WanxiangSchemaSettings,
+    ): WanxiangSchemaSettings {
+        val updated = WanxiangSchemaDefaults.normalize(schemaId, transform(settingsFor(schemaId)))
+        saveSettings(schemaId, updated)
+        return updated
+    }
+
+    fun settingsSignature(
+        schemaId: String,
+        settings: WanxiangSchemaSettings = settingsFor(schemaId),
+    ): String = WanxiangPatch.signature(schemaId, settings)
+
+    fun appliedSignatureOf(schemaId: String): String =
+        ready().getString(schemaKey(schemaId, "applied_signature"), "").orEmpty()
+
+    fun markApplied(
+        schemaId: String,
+        settings: WanxiangSchemaSettings = settingsFor(schemaId),
+    ) {
+        ready().edit {
+            putString(schemaKey(schemaId, "applied_signature"), settingsSignature(schemaId, settings))
+        }
+    }
+
+    fun hasPendingChanges(schemaId: String): Boolean {
+        val settings = settingsFor(schemaId)
+        val applied = appliedSignatureOf(schemaId)
+        if (applied.isNotEmpty()) return applied != settingsSignature(schemaId, settings)
+        return WanxiangSchemaDefaults.normalize(schemaId, settings) != WanxiangSchemaDefaults.defaults(schemaId)
+    }
+
     /** 当前状态的可比较指纹（不含「上次应用」本身）。 */
     fun signature(): String = buildString {
         append(layout).append('|').append(encode).append('|').append(scheme).append('|')
-        append(aux).append('|').append(pageSize).append('|')
-        append(userDict).append('|').append(contextual).append('|')
-        append(fuzzy.sorted().joinToString(",")).append('|')
-        append(t9PageSize).append('|').append(t9UserDict).append('|').append(t9Contextual)
+        append(aux).append('|')
+        SCHEMA_IDS.forEach { append(WanxiangPatch.signature(it, settingsFor(it))).append('|') }
+        append(hideNumberRow)
     }
 
     fun hasPendingChanges(): Boolean = signature() != appliedSignature
 
     /**
      * 把互斥项收干净（改任何设置后都调一次）：
-     * - 九键没有字母键：编码固定全拼、辅助码与模糊音都用不上；
-     * - 关掉用户词典后，智能调频没有依据，一并关掉。
+     * - 九键没有字母键：编码固定全拼、辅助码用不上；
+     * - 候选个数、调频、联想、模糊音等现在按方案各自独立，不再互相强制关闭，
+     *   也不会因为向导切到九键就清掉 Base 26 / Pro 的模糊音。
      */
     fun sanitize() {
         if (layout == LAYOUT_9) {
             encode = ENCODE_QUANPIN
             aux = AUX_NONE
-            fuzzy = emptySet()
         }
-        if (!userDict) contextual = false
-        if (!t9UserDict) t9Contextual = false
     }
 
     /**
@@ -304,16 +430,26 @@ object WanxiangPrefs {
     }
 
     /**
-     * 只重置「万象拼音」设置页那三项：候选个数 / 模糊音 / 是否调频。
+     * 把某个方案在「万象拼音」设置页的全部设置（首屏 + 进阶）恢复成官方默认。
      *
-     * 编码方式、键盘形态、辅助码都归「输入方案配置向导」管，这里一个都不碰 —— 否则点一次
-     * 「恢复官方默认」就把用户在向导里做的选择全清掉，方案会当场变样。
+     * 编码方式、键盘形态、辅助码都归「输入方案配置向导」管，这里一个都不碰。
      */
+    fun resetSettings(schemaId: String) {
+        saveSettings(schemaId, WanxiangSchemaDefaults.defaults(schemaId))
+    }
+
+    /** 旧名字保留：恢复 Base 26 的方案设置默认。 */
     fun resetScopeDefaults() {
+        resetSettings(WANXIANG_SCHEMA_BASE_26)
+    }
+
+    /** 向导每次进来只把「键盘形态 / 编码 / 双拼方案 / 辅助码」重置成初始值，不动已保存的方案设置。 */
+    fun resetWizardDefaults() {
         ready().edit {
-            putInt(KEY_PAGE_SIZE, 6)
-            putBoolean(KEY_CONTEXTUAL, false)
-            putStringSet(KEY_FUZZY, emptySet())
+            putInt(KEY_LAYOUT, LAYOUT_26)
+            putString(KEY_ENCODE, ENCODE_QUANPIN)
+            putString(KEY_SCHEME, SCHEMES.first())
+            putInt(KEY_AUX, AUX_NONE)
         }
     }
 
@@ -347,6 +483,9 @@ object WanxiangPrefs {
             putBoolean(KEY_T9_USER_DICT, true)
             putBoolean(KEY_T9_CONTEXTUAL, false)
             putBoolean(KEY_HIDE_NUMBER_ROW, false)
+        }
+        SCHEMA_IDS.forEach { schemaId ->
+            saveSettings(schemaId, WanxiangSchemaDefaults.defaults(schemaId))
         }
     }
 }

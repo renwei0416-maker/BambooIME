@@ -31,6 +31,7 @@ import androidx.core.widget.TextViewCompat
 import com.mikepenz.iconics.IconicsDrawable
 import com.mikepenz.iconics.utils.sizePx
 import com.osfans.trime.actions.bamboo.AiPanelWindow
+import com.osfans.trime.actions.bamboo.SymbolPanelWindow
 import com.osfans.trime.actions.glossary.GlossaryPrefs
 import com.osfans.trime.actions.handwriting.HandwritingWindow
 import com.osfans.trime.actions.ocr.OcrWindow
@@ -496,14 +497,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
             }
             Kind.ACTION -> {
                 when (item.arg) {
-                    "symbol" -> {
-                        if (!windowManager.isAttached(HandwritingWindow.instance)) {
-                            windowManager.attachWindow(HandwritingWindow.instance)
-                        }
-                        HandwritingWindow.instance.openPanelStandalone(
-                            com.osfans.trime.actions.handwriting.SymbolPages.PAGE_SYMBOL,
-                        )
-                    }
+                    "symbol" -> SymbolPanelWindow.instance.openFromToken(SymbolPanelWindow.TOKEN_SYMBOL)
                     "handwriting" -> windowManager.attachWindow(HandwritingWindow.instance)
                     "ocr" -> windowManager.attachWindow(OcrWindow.instance)
                     "ai" -> windowManager.attachWindow(AiPanelWindow.instance)
