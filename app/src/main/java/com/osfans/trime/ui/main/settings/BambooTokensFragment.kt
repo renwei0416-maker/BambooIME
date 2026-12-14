@@ -1,4 +1,4 @@
-/*
+﻿/*
  * SPDX-FileCopyrightText: 2025 Rime community
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -89,7 +89,9 @@ class BambooTokensFragment : Fragment() {
             appendLine()
             appendLine("%2d. %-16s %s".format(total + 2, HandwritingWindow.TOKEN_SYMBOL, PANEL_SYMBOL_HELP))
             appendLine()
-            appendLine("%2d. %-16s %s".format(total + 3, OcrWindow.TOKEN, OCR_HELP))
+            appendLine("%2d. %-16s %s".format(total + 3, HandwritingWindow.TOKEN_EMOJI, PANEL_EMOJI_HELP))
+            appendLine()
+            appendLine("%2d. %-16s %s".format(total + 4, OcrWindow.TOKEN, OCR_HELP))
             appendLine()
             appendLine("──────────────────────────────")
             appendLine("三、手写板（$KEYBOARD_COUNT 个，它是键盘 ID，不是动作名）")
@@ -97,7 +99,7 @@ class BambooTokensFragment : Fragment() {
             appendLine()
             appendLine(
                 "%2d. %-16s %s".format(
-                    total + 4,
+                    total + 5,
                     HandwritingWindow.TOKEN,
                     "切到手写板。写进 popup 列表里，就在键位弹窗中多加一行「手写」",
                 ),
@@ -156,10 +158,11 @@ class BambooTokensFragment : Fragment() {
         }
 
     private companion object {
-        const val PANEL_COUNT = 3
+        const val PANEL_COUNT = 4
         const val KEYBOARD_COUNT = 1
         const val PANEL_NUMBER_HELP = "打开「数字和符号」面板的第一页（数字）"
         const val PANEL_SYMBOL_HELP = "打开同一面板的符号页；面板页签可左右滑，共 22 类"
+        const val PANEL_EMOJI_HELP = "打开同一面板的「表情」页；上滑符号键即可进入"
         const val OCR_HELP = "打开拍照识字（相机取景、相册识别）"
     }
 }

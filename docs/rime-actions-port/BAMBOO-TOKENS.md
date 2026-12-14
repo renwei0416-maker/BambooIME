@@ -53,6 +53,7 @@ popup = { "BambooRevert", "BambooAiSend" }
 | `BambooSettings` | 打开「苍竹增强」设置页 | 设置 → 苍竹增强 |
 | `BambooNumber` | 打开「数字和符号」面板，停在**数字**页 | 手写板点「数字」 |
 | `BambooSymbol` | 打开「数字和符号」面板，停在**符号**页 | 手写板点「符号」 |
+| `BambooEmoji` | 打开「数字和符号」面板，停在**表情**页 | — |
 | `Handwriting` | 打开手写板 | 长按键盘切换键 → 手写 |
 
 ### BambooRevert
@@ -91,7 +92,7 @@ popup = { "BambooRevert", "BambooAiSend" }
 
 ---
 
-### BambooNumber / BambooSymbol（数字和符号面板）
+### BambooNumber / BambooSymbol / BambooEmoji（数字和符号面板）
 
 从键盘直接唤起「数字和符号」面板，进去就是对应的页签：
 
@@ -100,6 +101,8 @@ popup = { "BambooRevert", "BambooAiSend" }
 swipe_up = "BambooSymbol"
 -- 下滑进「数字」页
 swipe_down = "BambooNumber"
+-- 上滑进「表情」页
+swipe_up = "BambooEmoji"
 ```
 
 和「手写板里点数字/符号」的区别：

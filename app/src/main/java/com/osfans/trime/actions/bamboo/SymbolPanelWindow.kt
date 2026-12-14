@@ -600,13 +600,19 @@ class SymbolPanelWindow : BoardWindow.BarBoardWindow() {
         /** `click = "BambooNumber"`。 */
         const val TOKEN_NUMBER = "BambooNumber"
 
-        fun isToken(text: String): Boolean =
-            text.equals(TOKEN_SYMBOL, ignoreCase = true) || text.equals(TOKEN_NUMBER, ignoreCase = true)
+        /** `click = "BambooEmoji"`（BambooIME 4.1.4 起）：打开符号面板并停在「表情」页。 */
+        const val TOKEN_EMOJI = "BambooEmoji"
 
-        /** 数字 token 进「数字」页；符号 token 按当前中英状态进「中文」/「英文」页。 */
+        fun isToken(text: String): Boolean =
+            text.equals(TOKEN_SYMBOL, ignoreCase = true) ||
+                text.equals(TOKEN_NUMBER, ignoreCase = true) ||
+                text.equals(TOKEN_EMOJI, ignoreCase = true)
+
+        /** 数字 token 进「数字」页；表情 token 进「表情」页；符号 token 按当前中英状态进「中文」/「英文」页。 */
         fun entryPageOf(token: String): Int =
             when {
                 token.equals(TOKEN_NUMBER, ignoreCase = true) -> SymbolPages.PAGE_NUMBER
+                token.equals(TOKEN_EMOJI, ignoreCase = true) -> SymbolPages.PAGE_EMOJI
                 runCatching { RimeDaemon.isAsciiMode }.getOrDefault(false) -> SymbolPages.PAGE_EN
                 else -> SymbolPages.PAGE_CN
             }

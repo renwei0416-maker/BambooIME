@@ -194,6 +194,7 @@ class HandwritingWindow : BoardWindow.BarBoardWindow() {
         const val TOKEN = "Handwriting"
     const val TOKEN_NUMBER = "BambooNumber"
     const val TOKEN_SYMBOL = "BambooSymbol"
+    const val TOKEN_EMOJI = "BambooEmoji"
 
     // 面板来源
     private const val ORIGIN_CANVAS = 0
@@ -209,10 +210,11 @@ class HandwritingWindow : BoardWindow.BarBoardWindow() {
 
         fun isToken(text: String): Boolean = text.equals(TOKEN, ignoreCase = true)
 
-    /** 主题 token：`BambooNumber` → 数字页，`BambooSymbol` → 符号页。 */
+    /** 主题 token：`BambooNumber` → 数字页，`BambooSymbol` → 符号页，`BambooEmoji` → 表情页。 */
     fun panelTokenPage(text: String): Int? = when {
         text.equals(TOKEN_NUMBER, ignoreCase = true) -> SymbolPages.PAGE_NUMBER
         text.equals(TOKEN_SYMBOL, ignoreCase = true) -> SymbolPages.PAGE_SYMBOL
+        text.equals(TOKEN_EMOJI, ignoreCase = true) -> SymbolPages.PAGE_EMOJI
         else -> null
     }
 

@@ -146,9 +146,9 @@ local keyboard = keyboard {
     row {
       keys = {
         -- 数字布局切换键 S.symbol模板；单击切数字键盘；长按菜单：计算器、重载主题、部署配置
-        key(merge(S.symbol, key { click = "BambooSymbol", popup = { "Calculator", "ThemeReload", "Deploy" }, has_menu = "Tab", width = 0.15 })),
+        key(merge(S.symbol, key { click = "BambooSymbol", swipe_up = "BambooEmoji", popup = { "BambooEmoji", "ThemeReload", "Deploy" }, has_menu = "Tab", width = 0.15 })),
 -- /斜杠按键 S.slash模板；上滑输出单引号'；hint调色板图标；下滑ThemeList：打开主题列表；单引号放大1.5倍加粗
-        key(merge(S.slash, key { click = "KeyboardNumber", label_symbol = { { text = "'", bold = true, scale = 1.5 } }, swipe_up = "'", hint = { { text = "ic@palette_swatch_outline" } }, swipe_down = "ThemeList" })),
+        key(merge(S.slash, key { click = "KeyboardNumber", popup = { "Calculator" }, label_symbol = { { text = "'", bold = true, scale = 1.5 } }, swipe_up = "'", hint = { { text = "ic@palette_swatch_outline" } }, swipe_down = "ThemeList" })),
         -- 逗号键 S.punct模板；主标签"，"；上滑输出[；hint提示图标；下滑 SchemeList：打开配色方案列表
         key(merge(S.punct, key { label = { { text = "，" } }, click = ",", label_symbol = { { text = "[" } }, swipe_up = "[", hint = { { text = "ic@list_box_outline" } }, swipe_down = "SchemeList", key_text_offset_y = -5 })),
         -- 空格键：宽度0.3；主标签"指尖文流"；单击空格Space；长按VoiceAssist语音输入；hint提示--；下滑LiquidEmoji打开表情面板；文字纵向偏移+1

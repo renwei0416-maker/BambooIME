@@ -942,4 +942,7 @@ object SymbolPages {
 
     /** `BambooSymbol` 指向的页。 */
     const val PAGE_SYMBOL = 5
+
+    /** `BambooEmoji` 指向的页（「表情」页，PAGES 里的第 7 项）。 */
+    const val PAGE_EMOJI = 6
 }

@@ -43,7 +43,7 @@ ST.hint_offset = key {
 
 -- 模板：number 数字行按键模板，继承off_key基础颜色
 ST.number = key(merge(ST.off_key, {
-  key_text_size = 13,  -- 数字主文字字号13
+  key_text_size = 12,  -- 数字主文字字号12
   key_text_offset_y = 2,  -- 数字主文字下移 2dp
   symbol_text_size = 8,       -- 右上角上档小符号字号9
   key_symbol_offset_x = 2     -- 上档符号向右偏移2px
@@ -70,7 +70,7 @@ ST.func = key(merge(ST.off_key, {
 -- 模板：base 字母行B模板（45键第二行 q‑p）
 -- Catppuccin主题最浅一层按键底色
 ST.base = key {
-  key_text_size = 15,
+  key_text_size = 14,
   popup_text_size = 20,                -- 弹窗（按键气泡）字号
   key_long_text_size = 10,             -- 长标签按键字号
   symbol_text_size = 8,                -- 符号（上符）字号
@@ -83,7 +83,7 @@ ST.base = key {
 -- 模板：mantle 字母行M模板（45键第三行 a‑l）
 -- Catppuccin中间层级底色，比base深一点
 ST.mantle = key {
-  key_text_size = 15,
+  key_text_size = 14,
   popup_text_size = 20,                -- 弹窗（按键气泡）字号
   key_long_text_size = 10,             -- 长标签按键字号
   symbol_text_size = 8,                -- 符号（上符）字号
@@ -96,7 +96,7 @@ ST.mantle = key {
 -- 模板：crust 字母行C模板（45键第四行 z‑m）
 -- Catppuccin最深一层普通字母按键底色
 ST.crust = key {
-  key_text_size = 15,
+  key_text_size = 14,
   popup_text_size = 20,                -- 弹窗（按键气泡）字号
   key_long_text_size = 10,             -- 长标签按键字号
   symbol_text_size = 8,                -- 符号（上符）字号

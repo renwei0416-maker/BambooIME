@@ -102,6 +102,7 @@ AiPanel            = { label = "AI", popup_label = "'ic@robot'", text = "BambooA
   -- 数字和符号面板（BambooIME 2.0.0 起）：从键盘直接唤起，进去停在「符号」页。
   -- label 用 ic@ 图标（不带引号 = 整串当图标），text 必须是 "BambooSymbol"
   BambooSymbol       = { label = "ic@symbol", popup_label = "ic@symbol", text = "BambooSymbol" },
+  BambooEmoji        = { label = "ic@emoticon_outline", popup_label = "ic@emoticon_outline", text = "BambooEmoji" },
 
   -- 方案切换（需配合方案使用）
 

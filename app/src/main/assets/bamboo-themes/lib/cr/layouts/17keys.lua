@@ -56,10 +56,14 @@ local keyboard = keyboard {
     },
     row {
       keys = {
-        key(merge(S.symbol, key { key_text_size = 19, symbol_text_size = 6, click = "BambooSymbol", popup = { "Calculator", "ThemeReload", "Deploy" }, has_menu = "Tab", width = 0.15 })),
-        key(merge(S.slash, key { key_text_size = 19, click = "KeyboardNumber", label_symbol = { { text = "[" } }, swipe_up = "[", hint = { { text = "ic@list_box_outline" } }, swipe_down = "SchemeList", swipe_left = "HideSymbols", width = 0.13 })),
-        key(merge(S.space, key { key_text_size = 16, label = { { text = "␣" } }, click = "Space", long_click = "VoiceAi", swipe_down = "LiquidEmoji", key_text_offset_y = 1 })),
-        key(merge(S.switch, key { key_text_size = 19, click = "KeyboardEnglish", label_symbol = { { text = "]" } }, swipe_up = "]", long_click = "BambooKeyPanel", hint = { { text = "ic@web" } }, swipe_down = "IMESwitch", width = 0.13 })),
+        key(merge(S.symbol, key { key_text_size = 19, symbol_text_size = 6, click = "BambooSymbol", swipe_up = "BambooEmoji", popup = { "BambooEmoji", "ThemeReload", "Deploy" }, has_menu = "Tab", width = 0.15 })),
+        key(merge(S.slash, key { key_text_size = 19, click = "KeyboardNumber", popup = { "Calculator" }, label_symbol = { { text = "'", bold = true, scale = 1.5 } }, swipe_up = "'", hint = { { text = "ic@palette_swatch_outline" } }, swipe_down = "ThemeList" })),
+        -- 逗号键 S.punct模板；主标签"，"；上滑输出[；hint提示图标；下滑 SchemeList：打开配色方案列表
+        key(merge(S.punct, key { label = { { text = "，" } }, click = ",", label_symbol = { { text = "[" } }, swipe_up = "[", hint = { { text = "ic@list_box_outline" } }, swipe_down = "SchemeList", key_text_offset_y = -5 })),
+        key(merge(S.space, key { key_text_size = 16, label = { { text = "␣" } }, click = "Space", long_click = "VoiceAi", swipe_down = "LiquidEmoji", key_text_offset_y = 1, width = 0.3 })),
+        -- 句号键 S.punct模板；主标签"。"；上滑输出]；hint灯泡图标；下滑 HideSymbols：收起符号与顶部图标；左滑 HintSwitch：提示开关
+        key(merge(S.punct, key { label = { { text = "。" } }, click = ".", label_symbol = { { text = "]" } }, swipe_up = "]", hint = { { text = "ic@lightbulb_outline" } }, swipe_down = "HideSymbols", swipe_left = "HintSwitch", key_text_offset_y = -5 })),
+        key(merge(S.switch, key { key_text_size = 19, click = "KeyboardEnglish", label_symbol = { { text = "ic@keyboard_settings_outline" } }, popup = KS.popup_for("Keyboard45key"), hint = { { text = "ic@web" } }, swipe_down = "IMESwitch" })),
         key(merge(S.enter, key { key_text_size = 19, swipe_up = "AI", swipe_right = "ClipboardAI", label = { { text = "enter_labels" } }, click = "Enter", width = 0.15 }))
       }
     }

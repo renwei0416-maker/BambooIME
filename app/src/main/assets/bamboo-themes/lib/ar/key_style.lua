@@ -41,7 +41,7 @@ ST.hint_offset = key {
 
 -- 模板：number 数字行按键模板，继承off_key基础颜色
 ST.number = key(merge(ST.off_key, {
-  key_text_size = 19,         -- 数字主文字字号19
+  key_text_size = 18,         -- 数字主文字字号18
   symbol_text_size = 8,       -- 右上角上档小符号字号9
   key_symbol_offset_x = 2     -- 上档符号向右偏移2px
 }))
