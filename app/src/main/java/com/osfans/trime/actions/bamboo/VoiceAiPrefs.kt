@@ -79,13 +79,6 @@ object VoiceAiPrefs {
             if (ensure()) sp.edit().putString("fix_prompt", value).apply()
         }
 
-    /** AI 失败时把识别到的原文上屏（否则什么都不留）。 */
-    var commitOnFail: Boolean
-        get() = !ensure() || sp.getBoolean("commit_on_fail", true)
-        set(value) {
-            if (ensure()) sp.edit().putBoolean("commit_on_fail", value).apply()
-        }
-
     /** 请求超时（秒）。 */
     var timeoutSec: Int
         get() = if (ensure()) sp.getInt("timeout_sec", 20) else 20

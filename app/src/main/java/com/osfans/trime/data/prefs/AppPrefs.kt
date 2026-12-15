@@ -448,6 +448,8 @@ class AppPrefs(
             const val HORIZONTAL_CANDIDATE_MODE = "horizontal_candidate_mode"
             const val AUTO_FLOAT_LANDSCAPE = "auto_float_landscape"
             const val FLOATING_SYNC_INPUT = "floating_sync_input"
+            const val FLOATING_SYNC_INPUT_FONT_SIZE = "floating_sync_input_font_size"
+            const val FLOATING_SYNC_INPUT_POSITION = "floating_sync_input_position"
         }
 
         enum class LandscapeMode(override val stringRes: Int) : PreferenceDelegateEnum {
@@ -457,6 +459,11 @@ class AppPrefs(
             ALWAYS(R.string.always),
         }
 
+        enum class SyncInputPosition(override val stringRes: Int) : PreferenceDelegateEnum {
+            TOP(R.string.sync_input_position_top),
+            LEFT(R.string.sync_input_position_left),
+        }
+
         val landscapeMode = enum(R.string.enable_landscape_mode, LANDSCAPE_MODE, LandscapeMode.NEVER)
         val autoFloatLandscape = switch(R.string.auto_float_landscape, AUTO_FLOAT_LANDSCAPE, false)
         val floatingSyncInput = switch(
@@ -464,6 +471,19 @@ class AppPrefs(
             FLOATING_SYNC_INPUT,
             true,
             R.string.floating_sync_input_summary,
+        )
+        val floatingSyncInputFontSize = int(
+            R.string.floating_sync_input_font_size,
+            FLOATING_SYNC_INPUT_FONT_SIZE,
+            16,
+            10,
+            30,
+            "sp",
+        )
+        val floatingSyncInputPosition = enum(
+            R.string.floating_sync_input_position,
+            FLOATING_SYNC_INPUT_POSITION,
+            SyncInputPosition.TOP,
         )
         val splitSpacePercent = int(
             R.string.split_space_percent,

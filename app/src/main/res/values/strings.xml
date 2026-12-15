@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 
 <!--
   ~ SPDX-FileCopyrightText: 2015 - 2025 Rime community
@@ -181,7 +181,11 @@
     <string name="theme">Keyboard Style</string>
     <string name="floating_keyboard">Floating Keyboard</string>
     <string name="floating_sync_input">Floating sync input box</string>
-    <string name="floating_sync_input_summary">Show and edit the target field content above the floating keyboard</string>
+    <string name="floating_sync_input_summary">Show and edit the target field content above or to the left of the floating keyboard</string>
+    <string name="floating_sync_input_font_size">Sync input box font size</string>
+    <string name="floating_sync_input_position">Sync input box position</string>
+    <string name="sync_input_position_top">Above keyboard</string>
+    <string name="sync_input_position_left">Left of keyboard</string>
     <string name="about">About</string>
     <string name="storage">Storage</string>
     <string name="maintenance">Maintenance</string>

@@ -33,6 +33,8 @@ import androidx.lifecycle.lifecycleScope
 import com.osfans.trime.BuildConfig
 import com.osfans.trime.R
 import com.osfans.trime.actions.bamboo.VoiceAi
+import com.osfans.trime.actions.bamboo.VoiceComposing
+import com.osfans.trime.actions.bamboo.VoiceFinalOnce
 import com.osfans.trime.data.base.DataManager
 import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.ime.core.TrimeInputMethodService
@@ -99,6 +101,7 @@ object DoubaoFreeSpeechClient {
     private const val FINAL_WAIT_MS = 5_000L
     private const val DRAFT_MIN_INTERVAL_MS = 120L
     private const val AMPLITUDE_MIN_INTERVAL_MS = 30L
+    private const val JOIN_TIMEOUT_MS = 15_000L
 
     private const val PHASE_IDLE = 0
     private const val PHASE_CONNECTING = 1
@@ -146,6 +149,7 @@ object DoubaoFreeSpeechClient {
 
     private val isHolding = AtomicBoolean(false)
     private val sessionId = AtomicInteger(0)
+    private val finalOnce = VoiceFinalOnce()
 
     @Volatile
     private var audioJob: Job? = null
@@ -162,6 +166,10 @@ object DoubaoFreeSpeechClient {
     /** 松手后不再往输入框刷草稿，避免定稿之后还冒出预览。 */
     @Volatile
     private var acceptDraft = false
+
+    /** 当前这一轮语音在 VoiceComposing 里的会话令牌。 */
+    @Volatile
+    private var previewToken: Int = 0
 
     private var lastDraftAt = 0L
     private var lastDraftText = ""
@@ -228,6 +236,7 @@ object DoubaoFreeSpeechClient {
         if (!isHolding.compareAndSet(false, true)) return
 
         serviceRef = WeakReference(service)
+        finalOnce.reset()
         acceptDraft = true
         lastDraftAt = 0L
         lastDraftText = ""
@@ -242,11 +251,16 @@ object DoubaoFreeSpeechClient {
         }
 
         val myId = sessionId.incrementAndGet()
+        val myToken = VoiceComposing.beginSession()
+        previewToken = myToken
+        VoiceOverlayUiBridge.bindSession(myToken)
         val previous = audioJob
         audioJob = service.lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { previous?.join() }
+            if (withTimeoutOrNull(JOIN_TIMEOUT_MS) { previous?.join() } == null) {
+                previous?.cancel()
+            }
             if (myId != sessionId.get()) return@launch
-            runSession(service, myId)
+            runSession(service, myId, myToken)
         }
     }
 
@@ -260,20 +274,33 @@ object DoubaoFreeSpeechClient {
     fun forceStop() {
         isHolding.set(false)
         acceptDraft = false
+        phase = PHASE_IDLE
+        stopPending = false
         sessionId.incrementAndGet()
+        val token = previewToken
+        previewToken = 0
+        serviceRef?.get()?.let { svc ->
+            runCatching {
+                if (token != 0) {
+                    VoiceComposing.endSession(token, svc.currentInputConnection)
+                } else {
+                    VoiceComposing.cancelActive(svc.currentInputConnection)
+                }
+            }
+        }
+        VoiceOverlayUiBridge.done(token)
         runCatching { socket?.cancel() }
         socket = null
         audioRecord?.let { rec -> runCatching { rec.stop() } }
         runCatching { audioJob?.cancel() }
         audioJob = null
         serviceRef = null
-        runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
     }
 
     // ---------------------------------------------------------------- 会话
 
     @SuppressLint("MissingPermission")
-    private suspend fun runSession(service: TrimeInputMethodService, myId: Int) {
+    private suspend fun runSession(service: TrimeInputMethodService, myId: Int, myToken: Int) {
         if (ContextCompat.checkSelfPermission(service, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -284,9 +311,10 @@ object DoubaoFreeSpeechClient {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
-                runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+                VoiceComposing.endSession(myToken, service.currentInputConnection)
+                VoiceOverlayUiBridge.done(myToken)
             }
-            resetSession()
+            if (myId == sessionId.get()) resetSession(myToken)
             return
         }
 
@@ -295,9 +323,10 @@ object DoubaoFreeSpeechClient {
         if (device == null || myId != sessionId.get()) {
             withContext(Dispatchers.Main) {
                 service.applicationContext.toast(R.string.doubao_free_register_failed)
-                runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+                VoiceComposing.endSession(myToken, service.currentInputConnection)
+                VoiceOverlayUiBridge.done(myToken)
             }
-            resetSession()
+            if (myId == sessionId.get()) resetSession(myToken)
             return
         }
 
@@ -305,9 +334,10 @@ object DoubaoFreeSpeechClient {
         if (record == null) {
             withContext(Dispatchers.Main) {
                 service.applicationContext.toast(R.string.doubao_connect_failed)
-                runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+                VoiceComposing.endSession(myToken, service.currentInputConnection)
+                VoiceOverlayUiBridge.done(myToken)
             }
-            resetSession()
+            if (myId == sessionId.get()) resetSession(myToken)
             return
         }
         audioRecord = record
@@ -324,13 +354,13 @@ object DoubaoFreeSpeechClient {
         val finished = CompletableDeferred<Unit>()
         val connectError = arrayOfNulls<String>(1)
 
-        val ws = openSocket(record, device.second, opened, connectError, finished, myId)
+        val ws = openSocket(record, device.second, opened, connectError, finished, myId, myToken)
         socket = ws
 
         val connected = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { opened.await() } ?: false
         if (!connected || myId != sessionId.get()) {
             runCatching { ws.cancel() }
-            socket = null
+            if (socket == ws) socket = null
             withContext(Dispatchers.Main) {
                 val detail = connectError[0]
                 val msg = if (detail.isNullOrBlank()) {
@@ -340,14 +370,15 @@ object DoubaoFreeSpeechClient {
                 }
                 dbg("toast: $msg")
                 service.applicationContext.toast(msg)
-                runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+                VoiceComposing.endSession(myToken, service.currentInputConnection)
+                VoiceOverlayUiBridge.done(myToken)
             }
             runCatching {
                 record.stop()
                 record.release()
             }
             audioRecord = null
-            resetSession()
+            if (myId == sessionId.get()) resetSession(myToken)
             return
         }
 
@@ -370,10 +401,10 @@ object DoubaoFreeSpeechClient {
                 if (!startedOverlay) {
                     startedOverlay = true
                     withContext(Dispatchers.Main) {
-                        runCatching { VoiceOverlayUiBridge.onRecordingStarted?.invoke() }
+                        VoiceOverlayUiBridge.recordingStarted(myToken)
                     }
                 }
-                emitAmplitude(pcm, n)
+                emitAmplitude(pcm, n, myId, myToken)
                 appendAudio(pcm, n)
             }
 
@@ -389,26 +420,30 @@ object DoubaoFreeSpeechClient {
             withTimeoutOrNull(FINAL_WAIT_MS) { finished.await() }
 
             val finalText = currentText().trim()
-            if (finalText.isNotEmpty() && myId == sessionId.get()) {
-                withContext(Dispatchers.Main) {
-                    serviceRef?.get()?.let { svc ->
-                        runCatching { VoiceAi.handleFinal(svc, finalText) }
-                    }
-                    runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+            val current = myId == sessionId.get() && VoiceComposing.isActive(myToken)
+            val claimed = current && finalText.isNotEmpty() && finalOnce.claim()
+            if (finalText.isEmpty() && !failed) {
+                dbg("session ended without text")
+            }
+            withContext(Dispatchers.Main) {
+                val svc = serviceRef?.get()
+                if (current && claimed) {
+                    svc?.let { runCatching { VoiceAi.handleFinal(it, finalText, myToken) } }
+                } else {
+                    val ic = svc?.currentInputConnection
+                    if (ic != null) VoiceComposing.endSession(myToken, ic)
                 }
-            } else {
-                if (finalText.isEmpty() && !failed) {
-                    dbg("session ended without text")
-                }
-                withContext(Dispatchers.Main) {
-                    runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+                VoiceOverlayUiBridge.done(myToken)
+                if (myId == sessionId.get() && previewToken == myToken) {
+                    previewToken = 0
                 }
             }
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             Timber.e(t, "doubao-free: session failed")
             withContext(Dispatchers.Main) {
-                runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+                serviceRef?.get()?.let { VoiceComposing.endSession(myToken, it.currentInputConnection) }
+                VoiceOverlayUiBridge.done(myToken)
             }
         } finally {
             runCatching {
@@ -418,15 +453,19 @@ object DoubaoFreeSpeechClient {
             if (audioRecord == record) audioRecord = null
             runCatching { ws.close(1000, null) }
             if (socket == ws) socket = null
-            resetSession()
+            if (myId == sessionId.get()) {
+                serviceRef?.get()?.let { VoiceComposing.endSession(myToken, it.currentInputConnection) }
+                resetSession(myToken)
+            }
         }
     }
 
-    private fun resetSession() {
+    private fun resetSession(token: Int = previewToken) {
         acceptDraft = false
         serviceRef = null
         phase = PHASE_IDLE
         stopPending = false
+        if (previewToken == token) previewToken = 0
         if (!isHolding.get()) audioJob = null
     }
 
@@ -598,6 +637,7 @@ object DoubaoFreeSpeechClient {
         connectError: Array<String?>,
         finished: CompletableDeferred<Unit>,
         myId: Int,
+        myToken: Int,
     ): WebSocket {
         val url = "$WS_URL?aid=401734&device_id=$sessionDid"
         val request = Request.Builder()
@@ -612,15 +652,15 @@ object DoubaoFreeSpeechClient {
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     dbg("ws open")
-                    if (myId != sessionId.get()) return
+                    if (myId != sessionId.get() || !VoiceComposing.isActive(myToken)) return
                     phase = PHASE_TASK
                     if (!opened.isCompleted) opened.complete(true)
                     webSocket.send(requestPb(APP_KEY, "StartTask", null, null, sessionRid, 0).asByteString())
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    if (myId != sessionId.get()) return
-                    runCatching { handleBinary(webSocket, bytes.toByteArray(), finished) }
+                    if (myId != sessionId.get() || !VoiceComposing.isActive(myToken)) return
+                    runCatching { handleBinary(webSocket, bytes.toByteArray(), finished, myId, myToken) }
                         .onFailure {
                             Timber.w(it, "doubao-free: bad frame")
                             if (!opened.isCompleted) {
@@ -641,12 +681,12 @@ object DoubaoFreeSpeechClient {
                         opened.complete(false)
                     }
                     runCatching { finished.complete(Unit) }
-                    onTransportClosed(detail)
+                    onTransportClosed(detail, myId, myToken)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     runCatching { finished.complete(Unit) }
-                    onTransportClosed("关闭 $code")
+                    onTransportClosed("关闭 $code", myId, myToken)
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -660,29 +700,46 @@ object DoubaoFreeSpeechClient {
      * 连接意外断开：已经识别出文字就直接保底定稿（不丢字），
      * 否则按阶段报错——收尾阶段没字说明服务端没给结果，说话中途断说明连接断了。
      */
-    private fun onTransportClosed(detail: String) {
-        if (phase == PHASE_IDLE || failed) return
+    private fun onTransportClosed(detail: String, myId: Int, myToken: Int) {
+        if (phase == PHASE_IDLE || failed || myId != sessionId.get() ||
+            !VoiceComposing.isActive(myToken)
+        ) {
+            return
+        }
         val recovered = currentText().trim()
         val wasFinishing = phase == PHASE_FINISHING || stopPending
         phase = PHASE_IDLE
         if (recovered.isNotEmpty()) {
+            if (!finalOnce.claim()) return
             val svc = serviceRef?.get() ?: return
             svc.lifecycleScope.launch(Dispatchers.Main) {
-                runCatching { VoiceAi.handleFinal(svc, recovered) }
-                runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+                if (myId == sessionId.get() && VoiceComposing.isActive(myToken)) {
+                    runCatching { VoiceAi.handleFinal(svc, recovered, myToken) }
+                    if (previewToken == myToken) previewToken = 0
+                } else {
+                    VoiceComposing.endSession(myToken, svc.currentInputConnection)
+                }
+                VoiceOverlayUiBridge.done(myToken)
             }
             return
         }
         if (wasFinishing) {
-            fail("豆包没有返回识别结果（$detail）")
+            fail("豆包没有返回识别结果（$detail）", myId, myToken)
         } else {
-            fail("豆包连接断了（$detail）")
+            fail("豆包连接断了（$detail）", myId, myToken)
         }
     }
 
     // ---------------------------------------------------------------- 下行
 
-    private fun handleBinary(webSocket: WebSocket, data: ByteArray, finished: CompletableDeferred<Unit>) {
+    private fun handleBinary(
+        webSocket: WebSocket,
+        data: ByteArray,
+        finished: CompletableDeferred<Unit>,
+        myId: Int,
+        myToken: Int,
+    ) {
+        if (myId != sessionId.get() || !VoiceComposing.isActive(myToken)) return
         val msg = parsePb(data) ?: return
         val respRid = msg.bytes[8]?.toString(Charsets.UTF_8).orEmpty()
         if (respRid.isNotEmpty() && sessionRid.isNotEmpty() && respRid != sessionRid) return
@@ -696,14 +753,14 @@ object DoubaoFreeSpeechClient {
             if (status != SILENCE_STATUS && status != EMPTY_AUDIO_STATUS) {
                 clearDeviceCache()
             }
-            fail("豆包 $event：$message".trim())
+            fail("豆包 $event：$message".trim(), myId, myToken)
             runCatching { finished.complete(Unit) }
             return
         }
 
         // 先吸收结果：有的服务端把最终结果挂在 SessionFinished 上。
         if (result.isNotEmpty()) {
-            absorbResult(result, event == "SessionFinished")
+            absorbResult(result, event == "SessionFinished", myId, myToken)
         }
 
         when (event) {
@@ -732,7 +789,7 @@ object DoubaoFreeSpeechClient {
     }
 
     /** 兼容新旧两种结果形态：新后端整段累计；旧后端按 index 累加定稿分句。 */
-    private fun absorbResult(result: String, isFinal: Boolean) {
+    private fun absorbResult(result: String, isFinal: Boolean, myId: Int, myToken: Int) {
         val root = runCatching { JSONObject(result) }.getOrNull() ?: return
         val results = root.optJSONArray("results") ?: return
         if (results.length() == 0) return
@@ -750,7 +807,7 @@ object DoubaoFreeSpeechClient {
             val text = results.optJSONObject(0)?.optString("text", "").orEmpty()
             if (text.isEmpty()) return
             synchronized(textLock) { lastText = text }
-            if (!isFinal) emitDraft(text)
+            if (!isFinal) emitDraft(text, myId, myToken)
             return
         }
 
@@ -777,7 +834,7 @@ object DoubaoFreeSpeechClient {
         synchronized(textLock) { liveDraft = current }
         if (!isFinal) {
             val text = buildOldFormatText(currentIdx)
-            if (text.isNotEmpty()) emitDraft(text)
+            if (text.isNotEmpty()) emitDraft(text, myId, myToken)
         }
     }
 
@@ -866,8 +923,8 @@ object DoubaoFreeSpeechClient {
         // 覆盖层自带的「正在收尾」状态：官方通道由服务端事件驱动，这里没有等价物，直接跳过。
     }
 
-    private fun fail(message: String) {
-        if (failed) return
+    private fun fail(message: String, myId: Int, myToken: Int) {
+        if (failed || myId != sessionId.get() || !VoiceComposing.isActive(myToken)) return
         failed = true
         phase = PHASE_IDLE
         stopPending = false
@@ -877,14 +934,18 @@ object DoubaoFreeSpeechClient {
         socket = null
         val svc = serviceRef?.get() ?: return
         svc.lifecycleScope.launch(Dispatchers.Main) {
-            runCatching { svc.applicationContext.toast(svc.getString(R.string.doubao_error_fmt, message.take(80))) }
-            runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+            if (myId == sessionId.get() && VoiceComposing.isActive(myToken)) {
+                runCatching { VoiceComposing.endSession(myToken, svc.currentInputConnection) }
+                runCatching { svc.applicationContext.toast(svc.getString(R.string.doubao_error_fmt, message.take(80))) }
+                if (previewToken == myToken) previewToken = 0
+            }
+            VoiceOverlayUiBridge.done(myToken)
         }
     }
 
     // ---------------------------------------------------------------- 上屏
 
-    private fun emitDraft(text: String) {
+    private fun emitDraft(text: String, myId: Int, myToken: Int) {
         if (!acceptDraft || !isHolding.get()) return
         if (text == lastDraftText) return
         val now = SystemClock.uptimeMillis()
@@ -893,19 +954,21 @@ object DoubaoFreeSpeechClient {
         lastDraftText = text
         val svc = serviceRef?.get() ?: return
         svc.lifecycleScope.launch(Dispatchers.Main) {
+            if (myId != sessionId.get() || !VoiceComposing.isActive(myToken)) return@launch
             if (!acceptDraft || !isHolding.get()) return@launch
-            runCatching { svc.currentInputConnection?.setComposingText(text, 1) }
+            VoiceComposing.writePreview(myToken, svc.currentInputConnection, text)
         }
     }
 
-    private fun emitAmplitude(pcm: ByteArray, size: Int) {
+    private fun emitAmplitude(pcm: ByteArray, size: Int, myId: Int, myToken: Int) {
         val now = SystemClock.uptimeMillis()
         if (now - lastAmplitudeAt < AMPLITUDE_MIN_INTERVAL_MS) return
         lastAmplitudeAt = now
         val amp = amplitude(pcm, size)
         val svc = serviceRef?.get() ?: return
         svc.lifecycleScope.launch(Dispatchers.Main) {
-            runCatching { VoiceOverlayUiBridge.onAmplitude?.invoke(amp) }
+            if (myId != sessionId.get() || !VoiceComposing.isActive(myToken)) return@launch
+            VoiceOverlayUiBridge.amplitude(myToken, amp)
         }
     }
 

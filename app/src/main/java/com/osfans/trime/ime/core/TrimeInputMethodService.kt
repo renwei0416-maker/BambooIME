@@ -70,6 +70,10 @@ import com.osfans.trime.ime.composition.TargetTextSnapshot
 import com.osfans.trime.ime.hardware.HardwareStatusBar
 import com.osfans.trime.ime.keyboard.InputFeedbackManager
 import com.osfans.trime.ime.keyboard.KeyboardWindow
+import com.osfans.trime.actions.bamboo.VoiceComposing
+import com.osfans.trime.link.AsrkbSpeechClient
+import com.osfans.trime.link.DoubaoFreeSpeechClient
+import com.osfans.trime.link.DoubaoSpeechClient
 import com.osfans.trime.link.SherpaSpeechClient
 import com.osfans.trime.link.WxSpeechClient
 import com.osfans.trime.receiver.RimeIntentReceiver
@@ -795,6 +799,9 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         KeyboardWindow.sidebarController?.clear()
         decorLocationUpdated = false
         inputDeviceManager.onFinishInputView()
+        // 先撤语音预览：finishComposingText 会把剩余 composing 交给编辑器，
+        // 部分编辑器会把它固定成正文，随后的识别结果再上屏就重复了。
+        VoiceComposing.cancelActive(currentInputConnection)
         currentInputConnection?.apply {
             finishComposingText()
             monitorCursorAnchor(false)
@@ -811,6 +818,9 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         }
         SherpaSpeechClient.forceStop()
         WxSpeechClient.forceStop()
+        AsrkbSpeechClient.forceStop()
+        DoubaoSpeechClient.forceStop()
+        DoubaoFreeSpeechClient.forceStop()
         inputView?.stopVoiceRecognition()
         InputFeedbackManager.finishInput()
         InputStatsRepository.flushAsync()

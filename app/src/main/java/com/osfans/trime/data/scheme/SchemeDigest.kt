@@ -6,6 +6,7 @@
 package com.osfans.trime.data.scheme
 
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 
 /** 快照里 sha 的算法：git 仓库用 blob sha1，Release 资产用 sha256。 */
@@ -56,6 +57,13 @@ object SchemeDigest {
         return digest.digest().toHex()
     }
 
+    /** 从流计算 SHA-256；不关闭 [input]，由调用方负责释放。 */
+    fun sha256(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        updateFromStream(digest, input)
+        return digest.digest().toHex()
+    }
+
     private fun blobDigest(algorithm: String, bytes: ByteArray): ByteArray {
         val digest = MessageDigest.getInstance(algorithm)
         digest.update(("blob " + bytes.size + "\u0000").toByteArray(Charsets.UTF_8))
@@ -65,12 +73,16 @@ object SchemeDigest {
 
     private fun updateFromFile(digest: MessageDigest, file: File) {
         file.inputStream().buffered(BUFFER_SIZE).use { input ->
-            val buffer = ByteArray(BUFFER_SIZE)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
+            updateFromStream(digest, input)
+        }
+    }
+
+    private fun updateFromStream(digest: MessageDigest, input: InputStream) {
+        val buffer = ByteArray(BUFFER_SIZE)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
         }
     }
 

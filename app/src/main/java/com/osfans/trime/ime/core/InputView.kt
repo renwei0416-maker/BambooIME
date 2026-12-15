@@ -166,6 +166,8 @@ class InputView(
     private val inlinePreeditMode by AppPrefs.defaultInstance().general.inlinePreeditMode
     private val appPrefs = AppPrefs.defaultInstance()
     private val floatingSyncInput by appPrefs.keyboard.floatingSyncInput
+    private val floatingSyncInputFontSize by appPrefs.keyboard.floatingSyncInputFontSize
+    private val floatingSyncInputPosition by appPrefs.keyboard.floatingSyncInputPosition
     private val effectiveWindowMode get() = service.inputDeviceManager.effectiveWindowMode
     private val candidatesMode by AppPrefs.defaultInstance().candidates.mode
 
@@ -175,6 +177,24 @@ class InputView(
             if (!enabled) {
                 hideSyncInputBox()
             } else if (isEffectiveFloating) {
+                service.scheduleFloatingSyncInputUpdate(0L)
+            }
+        }
+
+    @Keep
+    private val floatingSyncInputFontSizeListener =
+        PreferenceDelegate.OnChangeListener<Int> { _, _ ->
+            if (isEffectiveFloating) {
+                applySyncInputPlacement()
+                service.scheduleFloatingSyncInputUpdate(0L)
+            }
+        }
+
+    @Keep
+    private val floatingSyncInputPositionListener =
+        PreferenceDelegate.OnChangeListener<AppPrefs.Keyboard.SyncInputPosition> { _, _ ->
+            if (isEffectiveFloating) {
+                applySyncInputPlacement()
                 service.scheduleFloatingSyncInputUpdate(0L)
             }
         }
@@ -949,6 +969,12 @@ class InputView(
         }
 
         appPrefs.keyboard.floatingSyncInput.registerOnChangeListener(floatingSyncInputListener)
+        appPrefs.keyboard.floatingSyncInputFontSize.registerOnChangeListener(
+            floatingSyncInputFontSizeListener,
+        )
+        appPrefs.keyboard.floatingSyncInputPosition.registerOnChangeListener(
+            floatingSyncInputPositionListener,
+        )
         applyFloatingLayout()
     }
 
@@ -1461,6 +1487,12 @@ class InputView(
     override fun onDetachedFromWindow() {
         ViewCompat.setOnApplyWindowInsetsListener(this, null)
         appPrefs.keyboard.floatingSyncInput.unregisterOnChangeListener(floatingSyncInputListener)
+        appPrefs.keyboard.floatingSyncInputFontSize.unregisterOnChangeListener(
+            floatingSyncInputFontSizeListener,
+        )
+        appPrefs.keyboard.floatingSyncInputPosition.unregisterOnChangeListener(
+            floatingSyncInputPositionListener,
+        )
         // cancel the notification job and clear all broadcast receivers,
         // implies that InputView should not be attached again after detached.
         updateWindowViewHeightJob.cancel()
@@ -1521,15 +1553,7 @@ class InputView(
                 topToTop = ConstraintLayout.LayoutParams.UNSET
                 bottomToBottom = ConstraintLayout.LayoutParams.UNSET
             }
-            syncInputBox.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                width = 0
-                startToStart = keyboardView.id
-                endToEnd = keyboardView.id
-                bottomToTop = preedit.ui.root.id
-                topToBottom = ConstraintLayout.LayoutParams.UNSET
-                topToTop = ConstraintLayout.LayoutParams.UNSET
-                bottomToBottom = ConstraintLayout.LayoutParams.UNSET
-            }
+            applySyncInputPlacement()
             updateFloatingOverlayTranslation()
         } else {
             applyDockedLayout()
@@ -1547,6 +1571,43 @@ class InputView(
             service.scheduleFloatingSyncInputUpdate(0L)
         } else {
             hideSyncInputBox()
+        }
+    }
+
+    /**
+     * 同步输入框的字号与位置：位置是二选一，顶部一行横向滚动，
+     * 左侧固定约两字宽、与键盘等高并纵向滚动。
+     */
+    private fun applySyncInputPlacement() {
+        val left = floatingSyncInputPosition == AppPrefs.Keyboard.SyncInputPosition.LEFT
+        syncInputBox.setFontSize(floatingSyncInputFontSize.toFloat())
+        syncInputBox.setVerticalLayout(left)
+        syncInputBox.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            startToStart = ConstraintLayout.LayoutParams.UNSET
+            startToEnd = ConstraintLayout.LayoutParams.UNSET
+            endToStart = ConstraintLayout.LayoutParams.UNSET
+            endToEnd = ConstraintLayout.LayoutParams.UNSET
+            topToTop = ConstraintLayout.LayoutParams.UNSET
+            topToBottom = ConstraintLayout.LayoutParams.UNSET
+            bottomToTop = ConstraintLayout.LayoutParams.UNSET
+            bottomToBottom = ConstraintLayout.LayoutParams.UNSET
+        if (left) {
+                width = syncInputBox.verticalWidthPx()
+                height = 0
+                endToStart = keyboardView.id
+                topToTop = keyboardView.id
+                bottomToBottom = keyboardView.id
+            } else {
+                width = 0
+                height = wrapContent
+                startToStart = keyboardView.id
+                endToEnd = keyboardView.id
+                bottomToTop = preedit.ui.root.id
+            }
+        }
+        keyboardView.post {
+            clampFloatingPosition()
+            updateHandlePosition()
         }
     }
 
@@ -1731,8 +1792,15 @@ class InputView(
         }
 
         val maxX = (containerWidth - keyboardWidth).coerceAtLeast(0)
+        // 左侧竖排时给同步框留出宽度，避免键盘贴左拖动后同步框被裁到屏幕外。
+        val leftReserve =
+            if (floatingSyncInputPosition == AppPrefs.Keyboard.SyncInputPosition.LEFT) {
+                syncInputBox.verticalWidthPx().coerceAtMost(maxX)
+            } else {
+                0
+            }
         val maxY = (containerHeight - keyboardHeight).coerceAtLeast(0)
-        val clampedX = keyboardView.translationX.coerceIn(0f, maxX.toFloat())
+        val clampedX = keyboardView.translationX.coerceIn(leftReserve.toFloat(), maxX.toFloat())
         val clampedY = keyboardView.translationY.coerceIn(0f, maxY.toFloat())
 
         if (clampedX != keyboardView.translationX || clampedY != keyboardView.translationY) {

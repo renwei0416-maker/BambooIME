@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 
 <!--
   ~ SPDX-FileCopyrightText: 2015 - 2025 Rime community
@@ -156,7 +156,11 @@
     <string name="stats_cleared">输入统计已清空</string>
     <string name="floating_keyboard">悬浮键盘</string>
     <string name="floating_sync_input">悬浮同步输入框</string>
-    <string name="floating_sync_input_summary">在悬浮键盘上方显示并编辑目标输入框的内容</string>
+    <string name="floating_sync_input_summary">在悬浮键盘上方或左侧显示并编辑目标输入框的内容</string>
+    <string name="floating_sync_input_font_size">悬浮同步输入框字号</string>
+    <string name="floating_sync_input_position">悬浮同步输入框位置</string>
+    <string name="sync_input_position_top">键盘上方</string>
+    <string name="sync_input_position_left">键盘左侧</string>
     <string name="about">关于</string>
     <string name="theme">键盘样式</string>
     <string name="profile_and_synchronization">配置与同步</string>

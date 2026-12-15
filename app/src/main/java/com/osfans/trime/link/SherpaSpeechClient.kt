@@ -27,6 +27,7 @@ import com.osfans.trime.data.stats.InputStatsRepository
 import com.osfans.trime.data.stats.InputStatsVoiceSource
 import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.actions.bamboo.VoiceAi
+import com.osfans.trime.actions.bamboo.VoiceComposing
 import com.osfans.trime.util.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,13 @@ object SherpaSpeechClient {
     private var engineWasReloaded = false
 
     private val isHolding = AtomicBoolean(false)
+
+    /** 每次按住 +1；用于拒绝上一轮还在收尾的协程写预览/提交/释放新会话的流。 */
+    private val sessionSeq = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** 当前这一轮语音在 VoiceComposing 里的会话令牌。 */
+    @Volatile
+    private var previewToken: Int = 0
 
     private var audioJob: Job? = null
     private var audioRecord: AudioRecord? = null
@@ -292,10 +300,19 @@ object SherpaSpeechClient {
         lastEmittedText = null
         lastRawText = null
 
+        // 新会话开始：旧会话立即作废并取消，避免两轮协程共享 currentStreamRef/serviceRef。
+        val mySession = sessionSeq.incrementAndGet()
+        val myToken = VoiceComposing.beginSession()
+        previewToken = myToken
+        VoiceOverlayUiBridge.bindSession(myToken)
+        val previousJob = audioJob
+        audioJob = null
+        previousJob?.cancel()
+
         if (!VoiceModelManager.checkModelFiles()) {
             service.toast(service.getString(R.string.voice_model_not_initialized))
-            runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
-            resetStateDirectly()
+            VoiceOverlayUiBridge.done(myToken)
+            resetStateDirectly(myToken)
             return
         }
 
@@ -333,6 +350,7 @@ object SherpaSpeechClient {
                 service.toast(service.getString(R.string.voice_qnn_fallback_cpu_toast))
             }
 
+            if (mySession != sessionSeq.get()) return@launch
             if (initSuccess) {
                 val engine = recognizerRef.get()
                 if (isHolding.get() && engine != null) {
@@ -341,15 +359,15 @@ object SherpaSpeechClient {
                             val newStream = engine.createStream()
                             currentStreamRef.set(newStream)
                         }
-                        startAudioStreaming(service)
+                        startAudioStreaming(service, mySession, myToken)
                     } catch (t: Throwable) {
                         Timber.e(t, "Failed to create inference stream")
-                        cancelSession()
+                        cancelSession(myToken)
                     }
                 }
             } else {
                 service.toast(service.getString(R.string.voice_engine_init_failed))
-                cancelSession()
+                cancelSession(myToken)
             }
         }
     }
@@ -362,14 +380,27 @@ object SherpaSpeechClient {
         val job = audioJob
         audioJob = null
         if (job == null) {
+            val token = previewToken
+            serviceRef?.get()?.let { svc ->
+                VoiceComposing.endSession(token, svc.currentInputConnection)
+            }
+            VoiceOverlayUiBridge.done(token)
             clearServiceRef()
         }
     }
 
     fun forceStop() {
-        if (!isHolding.compareAndSet(true, false)) return
+        val wasHolding = isHolding.compareAndSet(true, false)
+        if (!wasHolding) return
         invokeHoldingChanged(false)
         IdleReclaimer.touch("voice")
+        sessionSeq.incrementAndGet()
+        val token = previewToken
+        previewToken = 0
+        serviceRef?.get()?.let { svc ->
+            runCatching { VoiceComposing.endSession(token, svc.currentInputConnection) }
+        }
+        VoiceOverlayUiBridge.done(token)
         audioJob?.cancel()
         audioJob = null
         clearServiceRef()
@@ -405,7 +436,11 @@ object SherpaSpeechClient {
         }
     }
 
-    private fun startAudioStreaming(service: TrimeInputMethodService) {
+    private fun startAudioStreaming(
+        service: TrimeInputMethodService,
+        mySession: Int,
+        myToken: Int,
+    ) {
         if (
             ContextCompat.checkSelfPermission(
                 service,
@@ -417,8 +452,8 @@ object SherpaSpeechClient {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             runCatching { service.startActivity(intent) }
-            runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
-            resetStateDirectly()
+            VoiceOverlayUiBridge.done(myToken)
+            resetStateDirectly(myToken)
             return
         }
 
@@ -458,7 +493,7 @@ object SherpaSpeechClient {
 
                     var loopCounter = 0L
 
-                    while (isActive && isHolding.get() && rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    while (isActive && isHolding.get() && mySession == sessionSeq.get() && rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                         val n =
                             try {
                                 rec.read(chunk, 0, chunk.size)
@@ -474,7 +509,7 @@ object SherpaSpeechClient {
                         if (!notifiedRecordingStarted) {
                             notifiedRecordingStarted = true
                             withContext(Dispatchers.Main) {
-                                runCatching { VoiceOverlayUiBridge.onRecordingStarted?.invoke() }
+                                VoiceOverlayUiBridge.recordingStarted(myToken)
                             }
                         }
 
@@ -524,17 +559,22 @@ object SherpaSpeechClient {
                                     lastEmittedText = normalized
                                     lastEmitUptimeMs = now
                                     withContext(Dispatchers.Main) {
-                                        serviceRef?.get()?.currentInputConnection?.setComposingText(
-                                            normalized,
-                                            1,
-                                        )
+                                        if (isHolding.get() && mySession == sessionSeq.get()) {
+                                            serviceRef?.get()?.let { svc ->
+                                                VoiceComposing.writePreview(
+                                                    myToken,
+                                                    svc.currentInputConnection,
+                                                    normalized,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
 
                         withContext(Dispatchers.Main) {
-                            runCatching { VoiceOverlayUiBridge.onAmplitude?.invoke(amp) }
+                            VoiceOverlayUiBridge.amplitude(myToken, amp)
                         }
                         loopCounter++
 
@@ -573,28 +613,41 @@ object SherpaSpeechClient {
                         }
                     }
 
-                    if (!finalText.isNullOrBlank()) {
-                        InputStatsRepository.recordVoice(finalText, InputStatsVoiceSource.BUILTIN)
-                        withContext(Dispatchers.Main) {
-                            // 上屏与「要不要发给 AI」都交给 VoiceAi 收口，
-                            // 这里不再自己 setComposingText。
-                            serviceRef?.get()?.let { VoiceAi.handleFinal(it, finalText) }
-                        }
+                    val final = finalText
+                    val stillCurrent = mySession == sessionSeq.get() && VoiceComposing.isActive(myToken)
+                    if (stillCurrent && !final.isNullOrBlank()) {
+                        InputStatsRepository.recordVoice(final, InputStatsVoiceSource.BUILTIN)
                     }
                     withContext(Dispatchers.Main) {
-                        runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
-                        clearServiceRef()
+                        val svc = serviceRef?.get()
+                        if (stillCurrent && !final.isNullOrBlank()) {
+                            // 上屏与「要不要发给 AI」都交给 VoiceAi 收口，
+                            // 这里不再自己 setComposingText。
+                            svc?.let { VoiceAi.handleFinal(it, final, myToken) }
+                        } else {
+                            svc?.let { VoiceComposing.endSession(myToken, it.currentInputConnection) }
+                        }
+                        VoiceOverlayUiBridge.done(myToken)
+                        if (mySession == sessionSeq.get()) {
+                            clearServiceRef()
+                        }
                     }
                 } catch (t: Throwable) {
                     if (t is CancellationException) {
                         withContext(Dispatchers.Main) {
-                            runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+                            serviceRef?.get()?.let { VoiceComposing.endSession(myToken, it.currentInputConnection) }
+                            VoiceOverlayUiBridge.done(myToken)
                         }
                     } else {
                         Timber.e(t, "Audio recording / inference failed")
                         withContext(Dispatchers.Main) {
-                            serviceRef?.get()?.let { service.toast(it.getString(R.string.asrkb_err_audio_record_failed)) }
-                            runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+                            serviceRef?.get()?.let {
+                                VoiceComposing.endSession(myToken, it.currentInputConnection)
+                                if (mySession == sessionSeq.get()) {
+                                    service.toast(it.getString(R.string.asrkb_err_audio_record_failed))
+                                }
+                            }
+                            VoiceOverlayUiBridge.done(myToken)
                         }
                     }
                 } finally {
@@ -605,10 +658,12 @@ object SherpaSpeechClient {
                     if (audioRecord == rec) {
                         audioRecord = null
                     }
-                    synchronized(audioLock) {
-                        try {
-                            currentStreamRef.getAndSet(null)?.release()
-                        } catch (_: Throwable) {}
+                    if (mySession == sessionSeq.get()) {
+                        synchronized(audioLock) {
+                            try {
+                                currentStreamRef.getAndSet(null)?.release()
+                            } catch (_: Throwable) {}
+                        }
                     }
                 }
             }
@@ -625,15 +680,16 @@ object SherpaSpeechClient {
         )
     }
 
-    private fun cancelSession() {
+    private fun cancelSession(token: Int) {
         isHolding.set(false)
+        sessionSeq.incrementAndGet()
         audioJob?.cancel()
         audioJob = null
-        runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
-        resetStateDirectly()
+        VoiceOverlayUiBridge.done(token)
+        resetStateDirectly(token)
     }
 
-    private fun resetStateDirectly() {
+    private fun resetStateDirectly(token: Int = previewToken) {
         isHolding.set(false)
         invokeHoldingChanged(false)
         synchronized(audioLock) {
@@ -641,6 +697,7 @@ object SherpaSpeechClient {
                 currentStreamRef.getAndSet(null)?.release()
             } catch (_: Throwable) {}
         }
+        serviceRef?.get()?.let { VoiceComposing.endSession(token, it.currentInputConnection) }
         clearServiceRef()
     }
 

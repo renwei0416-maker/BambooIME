@@ -24,6 +24,7 @@ import com.osfans.trime.data.stats.InputStatsRepository
 import com.osfans.trime.data.stats.InputStatsVoiceSource
 import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.actions.bamboo.VoiceAi
+import com.osfans.trime.actions.bamboo.VoiceComposing
 import com.osfans.trime.util.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +42,8 @@ object AsrkbSpeechClient {
     private var connection: ServiceConnection? = null
     private var remote: IBinder? = null
     private var callbackBinder: IBinder? = null
+
+    @Volatile
     private var sessionId: Int = -1
     private var currentState: Int = STATE_IDLE
 
@@ -58,6 +61,13 @@ object AsrkbSpeechClient {
     private var audioRecord: AudioRecord? = null
     private var hasPcmFrame: Boolean = false
 
+    /** 本会话的预览令牌（[VoiceComposing.beginSession] 返回）；0 表示当前没有会话。 */
+    @Volatile
+    private var previewToken: Int = 0
+
+    /** finish 发出后外部服务迟迟不回调 final/error 时的兜底超时。 */
+    private var finalizeTimeoutJob: Job? = null
+
     fun startHoldSession(service: TrimeInputMethodService) {
         if (bound && remote != null && sessionId > 0) {
             if (!holding) {
@@ -71,16 +81,18 @@ object AsrkbSpeechClient {
         ctxRef = service
         holding = true
         hasPcmFrame = false
+        val myToken = VoiceComposing.beginSession()
+        previewToken = myToken
+        VoiceOverlayUiBridge.bindSession(myToken)
 
         val conn =
             object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                    val ctx = ctxRef ?: return
-                    if (!holding) {
-                        Timber.w("Service connected but session is no longer holding; ignore")
-                        unbind()
+                    if (previewToken != myToken || !holding) {
+                        Timber.w("Stale/stopped connection callback ignored")
                         return
                     }
+                    val ctx = ctxRef ?: return
                     try {
                         val b = binder ?: throw IllegalStateException("no binder")
                         remote = b
@@ -99,17 +111,27 @@ object AsrkbSpeechClient {
                                             val sid = data.readInt()
                                             val s = data.readInt()
                                             data.readString()
-                                            currentState = s
+                                            if (sid == sessionId && previewToken == myToken) {
+                                                currentState = s
+                                            }
                                             reply?.writeNoException()
                                             true
                                         }
 
                                         CB_ON_PARTIAL -> {
                                             data.enforceInterface(DESCRIPTOR_CB)
-                                            data.readInt()
+                                            val sid = data.readInt()
                                             val text = data.readString() ?: ""
-                                            ctx.lifecycleScope.launch {
-                                                ctx.currentInputConnection?.setComposingText(text, 1)
+                                            if (sid == sessionId && previewToken == myToken) {
+                                                ctx.lifecycleScope.launch(Dispatchers.Main) {
+                                                    if (sid == sessionId && previewToken == myToken) {
+                                                        VoiceComposing.writePreview(
+                                                            myToken,
+                                                            ctx.currentInputConnection,
+                                                            text,
+                                                        )
+                                                    }
+                                                }
                                             }
                                             reply?.writeNoException()
                                             true
@@ -117,15 +139,19 @@ object AsrkbSpeechClient {
 
                                         CB_ON_FINAL -> {
                                             data.enforceInterface(DESCRIPTOR_CB)
-                                            data.readInt()
+                                            val sid = data.readInt()
                                             val text = data.readString() ?: ""
-                                            if (text.isNotBlank()) {
-                                                InputStatsRepository.recordVoice(text, InputStatsVoiceSource.AIDL)
-                                            }
-                                            ctx.lifecycleScope.launch {
-                                                // 上屏与「要不要发给 AI」都交给 VoiceAi 收口
-                                                VoiceAi.handleFinal(ctx, text)
-                                                unbind()
+                                            if (sid == sessionId && previewToken == myToken) {
+                                                if (text.isNotBlank()) {
+                                                    InputStatsRepository.recordVoice(text, InputStatsVoiceSource.AIDL)
+                                                }
+                                                ctx.lifecycleScope.launch(Dispatchers.Main) {
+                                                    if (sid == sessionId && previewToken == myToken) {
+                                                        // 上屏与「要不要发给 AI」都交给 VoiceAi 收口
+                                                        VoiceAi.handleFinal(ctx, text, myToken)
+                                                        unbind()
+                                                    }
+                                                }
                                             }
                                             reply?.writeNoException()
                                             true
@@ -133,11 +159,21 @@ object AsrkbSpeechClient {
 
                                         CB_ON_ERROR -> {
                                             data.enforceInterface(DESCRIPTOR_CB)
-                                            data.readInt()
+                                            val sid = data.readInt()
                                             val codeVal = data.readInt()
                                             val msg = data.readString()
-                                            toast(ctx, mapCallbackError(ctx, codeVal, msg))
-                                            unbind()
+                                            if (sid == sessionId && previewToken == myToken) {
+                                                ctx.lifecycleScope.launch(Dispatchers.Main) {
+                                                    if (sid == sessionId && previewToken == myToken) {
+                                                        VoiceComposing.endSession(
+                                                            myToken,
+                                                            ctx.currentInputConnection,
+                                                        )
+                                                        toast(ctx, mapCallbackError(ctx, codeVal, msg))
+                                                        unbind()
+                                                    }
+                                                }
+                                            }
                                             reply?.writeNoException()
                                             true
                                         }
@@ -146,7 +182,9 @@ object AsrkbSpeechClient {
                                             data.enforceInterface(DESCRIPTOR_CB)
                                             data.readInt()
                                             val amp = data.readFloat()
-                                            runCatching { VoiceOverlayUiBridge.onAmplitude?.invoke(amp) }
+                                            runCatching {
+                                                VoiceOverlayUiBridge.amplitude(myToken, amp)
+                                            }
                                             reply?.writeNoException()
                                             true
                                         }
@@ -189,23 +227,41 @@ object AsrkbSpeechClient {
                             }
                         }
 
+                        if (previewToken != myToken) {
+                            // 等待 start 期间会话已被取消/替换，不要覆盖新会话状态。
+                            // transact 的 data/reply 不能为 null，这里补发一次带接口令牌的 cancel。
+                            val cancelData = Parcel.obtain()
+                            val cancelReply = Parcel.obtain()
+                            runCatching {
+                                cancelData.writeInterfaceToken(DESCRIPTOR_SVC)
+                                cancelData.writeInt(if (sid > 0) sid else -1)
+                                b.transact(TRANSACTION_CANCEL_SESSION, cancelData, cancelReply, 0)
+                            }.onFailure { Timber.w(it, "cancel stale start failed") }
+                            runCatching { cancelData.recycle() }
+                            runCatching { cancelReply.recycle() }
+                            return
+                        }
                         if (sid <= 0) {
                             toast(ctx, mapStartError(ctx, sid))
                             unbind()
                         } else {
                             sessionId = sid
                             currentState = STATE_RECORDING
-                            startAudioStreaming(ctx)
+                            startAudioStreaming(ctx, myToken)
                         }
                     } catch (t: Throwable) {
                         Timber.w(t, "bind/start failed")
-                        toast(ctx, ctx.getString(R.string.asrkb_err_connect_failed))
-                        unbind()
+                        if (previewToken == myToken) {
+                            toast(ctx, ctx.getString(R.string.asrkb_err_connect_failed))
+                            unbind()
+                        }
                     }
                 }
 
                 override fun onServiceDisconnected(name: ComponentName?) {
-                    unbind()
+                    if (previewToken == myToken) {
+                        unbind()
+                    }
                 }
             }
 
@@ -233,24 +289,72 @@ object AsrkbSpeechClient {
     fun stopHoldSession() {
         if (!holding) return
         holding = false
+        val token = previewToken
 
         when (currentState) {
-            STATE_RECORDING, STATE_PROCESSING -> if (hasPcmFrame) finishPcmSession() else cancelAndUnbind()
+            STATE_RECORDING, STATE_PROCESSING -> if (hasPcmFrame) {
+                finishPcmSession()
+                armFinalizeTimeout(token)
+            } else {
+                cancelAndUnbind()
+            }
             else -> cancelAndUnbind()
         }
     }
 
     fun isHolding(): Boolean = holding
 
-    private fun cancelAndUnbind() {
+    /** 硬停止（输入法窗口收起）：连预览一起清掉。 */
+    fun forceStop() {
+        if (!holding && sessionId <= 0 && remote == null && previewToken == 0) return
+        holding = false
         cancelSession()
+        val token = previewToken
+        ctxRef?.let { ctx ->
+            runCatching { VoiceComposing.endSession(token, ctx.currentInputConnection) }
+        }
         unbind()
     }
 
+    private fun cancelAndUnbind() {
+        cancelSession()
+        val token = previewToken
+        ctxRef?.let { ctx ->
+            runCatching { VoiceComposing.endSession(token, ctx.currentInputConnection) }
+        }
+        unbind()
+    }
+
+    /**
+     * finish 已经发出，但如果外部服务异常/被杀而永不回调 final/error，会话会一直挂着，
+     * 预览记录也会残留到下一次按住说话。这里加硬超时兜底：超时后撤回本会话预览并收尾。
+     */
+    private fun armFinalizeTimeout(token: Int) {
+        val ctx = ctxRef ?: return
+        if (token == 0 || previewToken != token) return
+        finalizeTimeoutJob?.cancel()
+        finalizeTimeoutJob =
+            ctx.lifecycleScope.launch(Dispatchers.Main) {
+                delay(FINALIZE_TIMEOUT_MS)
+                if (previewToken != token || sessionId <= 0) return@launch
+                Timber.w("asrkb: final callback timeout after %dms", FINALIZE_TIMEOUT_MS)
+                cancelAndUnbind()
+            }
+    }
+
     private fun unbind(clearUi: Boolean = true) {
+        finalizeTimeoutJob?.cancel()
+        finalizeTimeoutJob = null
+        val token = previewToken
+        ctxRef?.let { ctx ->
+            if (token != 0) {
+                runCatching { VoiceComposing.endSession(token, ctx.currentInputConnection) }
+            }
+        }
         if (clearUi) {
-            runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
-            VoiceOverlayUiBridge.clear()
+            VoiceOverlayUiBridge.done(token)
+        } else {
+            VoiceOverlayUiBridge.clear(token)
         }
         callbackBinder = null
         val ctx = ctxRef
@@ -273,6 +377,7 @@ object AsrkbSpeechClient {
         holding = false
         ctxRef = null
         hasPcmFrame = false
+        previewToken = 0
     }
 
     private fun finishPcmSession() {
@@ -336,7 +441,10 @@ object AsrkbSpeechClient {
         }
     }
 
-    private fun startAudioStreaming(service: TrimeInputMethodService) {
+    private fun startAudioStreaming(
+        service: TrimeInputMethodService,
+        token: Int,
+    ) {
         stopAudioStreaming()
 
         val permGranted =
@@ -392,6 +500,7 @@ object AsrkbSpeechClient {
 
                 fun toastAndUnbind() {
                     service.lifecycleScope.launch {
+                        if (previewToken != token) return@launch
                         toast(service, service.getString(R.string.asrkb_err_audio_record_failed))
                         unbind()
                     }
@@ -442,7 +551,7 @@ object AsrkbSpeechClient {
                 val chunk = ByteArray(chunkBytes)
                 var notifiedRecordingStarted = false
                 while (true) {
-                    if (sessionId <= 0 || remote == null) break
+                    if (previewToken != token || sessionId <= 0 || remote == null) break
                     val n =
                         try {
                             audioRecord?.read(chunk, 0, chunk.size) ?: -1
@@ -456,7 +565,7 @@ object AsrkbSpeechClient {
                     }
                     if (!notifiedRecordingStarted) {
                         notifiedRecordingStarted = true
-                        runCatching { VoiceOverlayUiBridge.onRecordingStarted?.invoke() }
+                        VoiceOverlayUiBridge.recordingStarted(token)
                     }
                     writePcmFrame(chunk, n, sr, 1)
                 }
@@ -564,4 +673,7 @@ object AsrkbSpeechClient {
     private const val STATE_IDLE = 0
     private const val STATE_RECORDING = 1
     private const val STATE_PROCESSING = 2
+
+    /** finish 发出后等待外部服务 final/error 回调的硬超时。 */
+    private const val FINALIZE_TIMEOUT_MS = 15_000L
 }

@@ -76,15 +76,7 @@ class VoiceAiFragment : PaddingPreferenceFragment() {
                     addPromptSetting(resetters)
                 }
 
-                addCategory("失败与限制", "AI 没返回时怎么办、什么样的不发") {
-                    addSwitchSetting(
-                        title = "AI 失败时上屏原文",
-                        summary = "开（默认）＝请求失败也把识别到的文字留在编辑框里，不至于白说一遍",
-                        default = true,
-                        current = VoiceAiPrefs.commitOnFail,
-                        resetters = resetters,
-                    ) { VoiceAiPrefs.commitOnFail = it }
-
+                addCategory("限制", "什么样的识别结果不发给 AI") {
                     addSliderSetting(
                         title = "超时",
                         summary = "等多久没返回就按失败处理",

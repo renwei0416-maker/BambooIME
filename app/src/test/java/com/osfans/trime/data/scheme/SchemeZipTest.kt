@@ -7,6 +7,7 @@ package com.osfans.trime.data.scheme
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import java.io.File
@@ -54,6 +55,34 @@ class SchemeZipTest : StringSpec({
 
         result.strippedPrefix shouldBe ""
         result.contentRoot.absolutePath shouldBe dest.absolutePath
+    }
+
+    "listEntries 流式计算 SHA-256，并能识别同大小但内容不同的文件" {
+        val zip = File(base, "version.zip")
+        writeZip(
+            zip,
+            mapOf(
+                "rime-x/version.txt" to "18.2.1\n",
+                "rime-x/demo.schema.yaml" to "schema:\n  schema_id: demo\n",
+            ),
+        )
+        val entries = SchemeZip.listEntries(zip)
+
+        entries.map { it.path } shouldContainExactly listOf("demo.schema.yaml", "version.txt")
+        val version = entries.first { it.path == "version.txt" }
+        version.size shouldBe 7L
+        version.sha shouldBe SchemeDigest.sha256("18.2.1\n".toByteArray())
+
+        // 本地版本同为 7 字节但内容不同：有了远端 SHA-256 后不能再按大小误判为未变化。
+        val local = SchemeSnapshot.of(
+            ShaKind.SHA256,
+            SchemeEntry("version.txt", 7, SchemeDigest.sha256("18.3.9\n".toByteArray())),
+        )
+        val diff = SchemeDiff.compute(
+            entries.map { SchemeEntry(it.path, it.size, it.sha) },
+            local.entries,
+        )
+        diff.first { it.path == "version.txt" }.status shouldBe DiffStatus.MODIFIED
     }
 
     "拒绝带 .. 的压缩条目（zip slip）" {

@@ -252,6 +252,11 @@ class KeyAction(
                 shiftLabel = listOf(TextKeyboard.LabelSegment(text = charCode.toChar().toString()))
             }
         }
+        // 老用户的主题目录不会随 APK 升级自动覆盖 preset_keys.lua，这里给退出 AI 模式一个
+        // 内置的弹窗图标兜底；主题显式配置了 popup_label 时仍以主题为准。
+        if (popupLabel.isEmpty() && text == com.osfans.trime.actions.bamboo.BambooTokens.AI_OFF) {
+            popupLabel = "'ic@power'"
+        }
     }
 
     companion object {

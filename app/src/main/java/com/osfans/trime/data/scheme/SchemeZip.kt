@@ -15,14 +15,14 @@ import java.util.zip.ZipFile
  * 安全措施：拒绝绝对路径、`..`、盘符；每个目标文件必须落在解压根之内。
  * 这里不解压符号链接（条目内容按普通文件写出），所以不会因链接逃逸。
  *
- * 支持两步走：先 [listEntries] 只读目录（不落盘）让用户挑文件，再
+ * 支持两步走：先 [listEntries] 只读目录并流式计算 SHA-256（不落盘）让用户挑文件，再
  * [extractSelected] 只解压勾选的文件；[extract] 保留给「整包释放」的旧路径。
  */
 object SchemeZip {
     class UnsafeEntryException(path: String) : Exception("压缩包包含不安全的条目：$path")
 
-    /** 包内一个文件：路径已相对内容根、剥掉唯一顶层包装目录，用 `/` 分隔。 */
-    data class ZipEntryInfo(val path: String, val size: Long)
+    /** 包内一个文件：路径已相对内容根、剥掉唯一顶层包装目录，用 `/` 分隔；[sha] 为内容 SHA-256。 */
+    data class ZipEntryInfo(val path: String, val size: Long, val sha: String)
 
     /** 解压结果。[contentRoot] 在剥掉「唯一顶层包装目录」后指向内容根。 */
     data class ExtractResult(
@@ -33,7 +33,7 @@ object SchemeZip {
     )
 
     /**
-     * 只读压缩包的文件列表，不解压。
+     * 只读压缩包的文件列表，不解压到磁盘；读取条目内容流计算 SHA-256，供与本地目录比对。
      *
      * @param filter 按内容根相对路径过滤（与快照用同一套规则）
      */
@@ -46,8 +46,10 @@ object SchemeZip {
             names.forEach { raw ->
                 val relative = stripPrefix(raw, prefix)
                 if (relative.isEmpty() || !filter.keep(relative)) return@forEach
-                val size = archive.getEntry(raw)?.size?.takeIf { it >= 0 } ?: 0L
-                result[relative] = ZipEntryInfo(relative, size)
+                val entry = archive.getEntry(raw) ?: return@forEach
+                val size = entry.size.takeIf { it >= 0 } ?: 0L
+                val sha = archive.getInputStream(entry).use { SchemeDigest.sha256(it) }
+                result[relative] = ZipEntryInfo(relative, size, sha)
             }
             return result.values.sortedBy { it.path }
         }

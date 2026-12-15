@@ -947,19 +947,18 @@ object BambooActions {
         if (mode.key == TIPS_KEY) return false
 
         val send = if (source.length > VoiceAiPrefs.maxChars) source.take(VoiceAiPrefs.maxChars) else source
-        return sendVoiceRequest(service, mode, send, source)
+        return sendVoiceRequest(service, mode, send)
     }
 
     /**
      * 语音这条路的请求体：与 [aiSend] 的区别只有两点——
      *  * 文本由语音识别给定，不去读组合/剪贴板；
-     *  * 失败时按设置可以把识别到的原文补上屏。
+     *  * 成功结果追加在识别文本后面；失败只提示，不再补上屏原文。
      */
     private fun sendVoiceRequest(
         service: TrimeInputMethodService,
         mode: AiMode,
         sendText: String,
-        sourceText: String,
     ): Boolean {
         if (inFlight) {
             toast("AI 正在处理上一条")
@@ -990,10 +989,6 @@ object BambooActions {
                     }.onFailure { e ->
                         Timber.w(e, "bamboo: voice ai failed")
                         withContext(Dispatchers.Main) {
-                            if (VoiceAiPrefs.commitOnFail) {
-                                service.commitText(sourceText)
-                                RevertLedger.record(sourceText)
-                            }
                             toast("AI 失败：${e.message ?: "未知错误"}")
                         }
                     }

@@ -932,7 +932,7 @@ class SchemeToolFragment : Fragment() {
                         null
                     }
                 }
-                val remoteEntries = entries.map { SchemeEntry(it.path, it.size, "") }
+                val remoteEntries = entries.map { SchemeEntry(it.path, it.size, it.sha) }
                 val diff = SchemeDiff.compute(remoteEntries, local?.entries)
                 if (local != null && diff.none { it.status == DiffStatus.ADDED || it.status == DiffStatus.MODIFIED }) {
                     safeToast("与本地一致，无需更新")
@@ -2337,7 +2337,7 @@ class SchemeToolFragment : Fragment() {
                         null
                     }
                 }
-                val sourceEntries = entries.map { SchemeEntry(it.path, it.size, "") }
+                val sourceEntries = entries.map { SchemeEntry(it.path, it.size, it.sha) }
                 val diff = SchemeDiff.compute(sourceEntries, local?.entries)
                 if (local != null && diff.none { it.status == DiffStatus.ADDED || it.status == DiffStatus.MODIFIED }) {
                     safeToast("与本地一致，无需更新")

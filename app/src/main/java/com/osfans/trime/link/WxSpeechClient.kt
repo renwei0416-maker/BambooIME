@@ -15,7 +15,7 @@
  * 生命周期（全部在 IO 调度器）：
  *   permission -> load（模型 native 侧缓存）-> record loop 连续 push
  *     -> 松手：读净录音缓冲 -> 补 200 ms 静音 -> finish 整段
- *     -> 撤回 composing 里那份预览 -> VoiceAi.handleFinal 提交唯一一份
+ *     -> 定稿 composing 里那份预览 -> VoiceAi.handleFinal 只追加原文尾巴/提交一次
  *
  * 下一轮 `join()` 上一轮的 job，两轮永不重叠；`sessionId` 变更则作废旧轮的提交。
  */
@@ -42,6 +42,7 @@ import com.osfans.trime.infer.SherpaModelPack
 import com.osfans.trime.BuildConfig
 import com.osfans.trime.R
 import com.osfans.trime.actions.bamboo.VoiceAi
+import com.osfans.trime.actions.bamboo.VoiceComposing
 import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.infer.WxAsrInfer
 import com.osfans.trime.infer.WxVoicePack
@@ -66,6 +67,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import timber.log.Timber
 
 object WxSpeechClient {
 
@@ -134,6 +137,13 @@ object WxSpeechClient {
     @Volatile
     private var lastEmittedText = ""
 
+    /** 当前这一轮语音在 VoiceComposing 里的会话令牌。 */
+    @Volatile
+    private var previewToken: Int = 0
+
+    /** 尾部解码/join 的硬超时：旧协程卡死时不能一直占着会话，更不能拖住下一轮。 */
+    private const val JOIN_TIMEOUT_MS = 15_000L
+
     fun isHolding(): Boolean = isHolding.get()
 
     fun isEngineLoaded(): Boolean = handle != 0L
@@ -152,6 +162,10 @@ object WxSpeechClient {
 
         val myId = sessionId.incrementAndGet()
         val previous = audioJob
+        // 新会话开始：建立新的 VoiceComposing 会话（旧预览立即清掉），旧会话的令牌随即失效。
+        val myToken = VoiceComposing.beginSession()
+        previewToken = myToken
+        VoiceOverlayUiBridge.bindSession(myToken)
         isHolding.set(true)
         lastEmittedText = ""
         // 新会话开始：作废上一轮可能还在排队的预览。
@@ -159,9 +173,12 @@ object WxSpeechClient {
 
         audioJob = service.lifecycleScope.launch(Dispatchers.IO) {
             // Never overlap two utterances: the previous one may still be decoding its tail.
-            runCatching { previous?.join() }
+            // 上一轮必须在硬超时内退出，否则新会话会被旧 native 调用卡死。
+            if (withTimeoutOrNull(JOIN_TIMEOUT_MS) { previous?.join() } == null) {
+                previous?.cancel()
+            }
             if (myId != sessionId.get()) return@launch
-            runSession(service, myId)
+            runSession(service, myId, myToken)
         }
     }
 
@@ -178,10 +195,22 @@ object WxSpeechClient {
     fun forceStop() {
         isHolding.set(false)
         sessionId.incrementAndGet() // invalidates an in-flight finish
+        val token = previewToken
+        previewToken = 0
+        previewGen.incrementAndGet()
+        serviceRef?.get()?.let { svc ->
+            runCatching {
+                if (token != 0) {
+                    VoiceComposing.endSession(token, svc.currentInputConnection)
+                } else {
+                    VoiceComposing.cancelActive(svc.currentInputConnection)
+                }
+            }
+        }
+        VoiceOverlayUiBridge.done(token)
         audioRecord?.let { rec -> runCatching { rec.stop() } }
         runCatching { audioJob?.cancel() }
         releaseEngine()
-        voiceBridgeDone()
     }
 
     fun releaseEngineForMemoryPressure() {
@@ -203,11 +232,11 @@ object WxSpeechClient {
     // ---------------------------------------------------------------- session
 
     @SuppressLint("MissingPermission")
-    private suspend fun runSession(service: TrimeInputMethodService, myId: Int) {
+    private suspend fun runSession(service: TrimeInputMethodService, myId: Int, token: Int) {
         val chunkSamples = SAMPLE_RATE * CAPTURE_CHUNK_MS / 1000
         val chunkBytes = chunkSamples * BYTES_PER_SAMPLE
 
-        if (!ensurePermission(service)) return
+        if (!ensurePermission(service, token)) return
 
         val h = ensureEngine(service)
         if (h == 0L) {
@@ -222,7 +251,8 @@ object WxSpeechClient {
             }
             withContext(Dispatchers.Main) {
                 service.applicationContext.toast(tip)
-                VoiceOverlayUiBridge.onDone?.invoke()
+                VoiceOverlayUiBridge.done(token)
+                VoiceComposing.endSession(token, service.currentInputConnection)
             }
             return
         }
@@ -233,7 +263,10 @@ object WxSpeechClient {
 
         val record = openRecord(chunkBytes)
         if (record == null) {
-            withContext(Dispatchers.Main) { VoiceOverlayUiBridge.onDone?.invoke() }
+            withContext(Dispatchers.Main) {
+                VoiceOverlayUiBridge.done(token)
+                VoiceComposing.endSession(token, service.currentInputConnection)
+            }
             return
         }
         audioRecord = record
@@ -276,9 +309,15 @@ object WxSpeechClient {
                     accepted = true
                     segCount += 1
                     val shown = synchronized(parts) { joinParts(parts) }
-                    lastEmittedText = shown
                     withContext(Dispatchers.Main) {
-                        runCatching { service.currentInputConnection?.setComposingText("$shown  ···", 1) }
+                        if (myId == sessionId.get()) {
+                            lastEmittedText = shown
+                            VoiceComposing.writePreview(
+                                token,
+                                service.currentInputConnection,
+                                shown,
+                            )
+                        }
                     }
                 }
             } else null
@@ -301,7 +340,7 @@ object WxSpeechClient {
                         val now = System.currentTimeMillis()
                         if (now - lastPreviewAt >= 1_000L) {
                             lastPreviewAt = now
-                            previewWx(service, h, myId)
+                            previewWx(service, h, myId, token)
                         }
                     }
                 }
@@ -326,16 +365,16 @@ object WxSpeechClient {
 
                     if (!startedOverlay && amp > 0) {
                         startedOverlay = true
-                        withContext(Dispatchers.Main) { VoiceOverlayUiBridge.onRecordingStarted?.invoke() }
+                        withContext(Dispatchers.Main) { VoiceOverlayUiBridge.recordingStarted(token) }
                     }
                     // 波形刷新异步发（不阻塞采集）；丢一帧无所谓。
                     service.lifecycleScope.launch(Dispatchers.Main) {
-                        VoiceOverlayUiBridge.onAmplitude?.invoke((amp / 32767f).coerceIn(0f, 1f))
+                        VoiceOverlayUiBridge.amplitude(token, (amp / 32767f).coerceIn(0f, 1f))
                     }
 
                     if (multi) {
                         segmenter!!.feed(pcm, n)
-                        maybePreview(service, myId, segmenter, parts)
+                        maybePreview(service, myId, segmenter, parts, token)
                     } else {
                         // 微信：只入队，不在这里碰 native（push/partial 交给 wxWorker 串行）。
                         wxQueue!!.trySend(pcm.copyOf(n))
@@ -346,7 +385,7 @@ object WxSpeechClient {
                 if (!multi) {
                     previewStopped.set(true) // 松手后只 push、不再预览
                     wxQueue!!.close()
-                    wxWorker!!.join()
+                    joinWxWorker(wxWorker!!)
                 }
                 // 读净录音缓冲：这些是用户真的说出来的音，丢掉就是「结尾缺字」。
                 drainSamples = if (multi) {
@@ -378,7 +417,7 @@ object WxSpeechClient {
                     // 先停解码协程，避免 finish 和它并发访问无锁 Handle。
                     previewStopped.set(true)
                     runCatching { wxQueue!!.close() }
-                    wxWorker!!.join()
+                    joinWxWorker(wxWorker!!)
                     runCatching {
                         WxAsrInfer.push(h, ShortArray(SAMPLE_RATE * TAIL_SILENCE_MS / 1000))
                         // 同样不设超时：让 native 解完再返回。
@@ -392,7 +431,7 @@ object WxSpeechClient {
                 if (!multi) {
                     previewStopped.set(true)
                     runCatching { wxQueue!!.close() }
-                    wxWorker!!.join()
+                    runCatching { joinWxWorker(wxWorker!!) }
                 }
             }
 
@@ -400,20 +439,23 @@ object WxSpeechClient {
             worker?.join()
         }
 
-        val current = myId == sessionId.get()
+        val current = myId == sessionId.get() && VoiceComposing.isActive(token)
         val raw = if (multi) joinParts(parts) else wholeText
         val text = if (multi) punctuateIfNeeded(service, raw) else applyPunctuationPolicy(raw)
         val discard = voicedMs < MIN_SPEECH_MS && text.isEmpty()
 
         withContext(Dispatchers.Main) {
             val ic = service.currentInputConnection
-            // 预览那份文字留在 composing 区（有的编辑器会自动提交成正文），
-            // 提交前先撤掉，保证 [VoiceAi.handleFinal] 写进去的是唯一一份。
-            retractComposing(ic, lastEmittedText)
+            // 只撤回本会话自己的预览；旧会话的令牌已被新会话作废，不会误删当前正文。
             if (current && !discard && text.isNotEmpty()) {
-                VoiceAi.handleFinal(service, text)
+                VoiceAi.handleFinal(service, text, token)
+            } else {
+                VoiceComposing.endSession(token, ic)
             }
-            VoiceOverlayUiBridge.onDone?.invoke()
+            VoiceOverlayUiBridge.done(token)
+        }
+        if (myId == sessionId.get() && previewToken == token) {
+            previewToken = 0
         }
 
         logRecognition(
@@ -600,30 +642,9 @@ object WxSpeechClient {
     }
 
     /**
-     * Removes the sentence that is already sitting on screen from the preview, so that the
-     * later [VoiceAi.handleFinal] commit is the only copy. Two cases:
-     *  - the composing region is still alive: clearing it is enough;
-     *  - the editor auto-committed it (Huawei Notepad does on blur/long-press): the text is now
-     *    ordinary document text, so delete it by matching the tail we remember.
-     */
-    private fun retractComposing(ic: InputConnection?, lastPartial: String) {
-        if (ic == null) return
-        runCatching {
-            if (lastPartial.isNotEmpty()) {
-                val before = ic.getTextBeforeCursor(lastPartial.length + 8, 0)?.toString().orEmpty()
-                if (before.endsWith(lastPartial)) {
-                    ic.deleteSurroundingText(lastPartial.length, 0)
-                }
-            }
-            ic.setComposingText("", 1)
-            ic.finishComposingText()
-        }
-    }
-
-    /**
      * MULTI 模式「边说边出字」：每采集一块（含前置静音）就把当前段已累计的音频整段重解一次，
-     * 把「已定稿段 + 本段推测结果」写进 composing 区。推测解只猜不记账，松手时仍由
-     * [VoiceAi.handleFinal] 做唯一一次提交，所以回退账本不受影响。
+     * 把「已定稿段 + 本段推测结果」写进 composing 区。推测解只猜不记账，松手时由
+     * [VoiceAi.handleFinal] 定稿（只追加 final 尾巴），所以回退账本不受影响。
      *
      * 和 CyIME 一致：不设定时器、不设最小窗口，靠 [previewBusy] 保证「同一时刻最多一个推测解」。
      */
@@ -632,12 +653,14 @@ object WxSpeechClient {
         myId: Int,
         segmenter: Segmenter,
         parts: ArrayList<String>,
+        token: Int,
     ) {
         if (!multiMode()) return
         val snap = segmenter.snapshot() ?: return
         if (snap.size < SAMPLE_RATE * 2 / 5) return
         if (!previewBusy.compareAndSet(false, true)) return
         val prefix = synchronized(parts) { parts.joinToString("") }
+        val gen = previewGen.get()
         previewScope.launch {
             try {
                 val guessed = runCatching { MultiModelRecognizer.decode(snap) }.getOrNull().orEmpty()
@@ -645,9 +668,15 @@ object WxSpeechClient {
                 if (myId != sessionId.get()) return@launch
                 val shown = (prefix + applyPunctuationPolicy(guessed)).trim()
                 if (shown.isEmpty()) return@launch
-                lastEmittedText = shown
                 withContext(Dispatchers.Main) {
-                    runCatching { service.currentInputConnection?.setComposingText("$shown  ···", 1) }
+                    if (myId == sessionId.get() && gen == previewGen.get() && isHolding.get()) {
+                        lastEmittedText = shown
+                        VoiceComposing.writePreview(
+                            token,
+                            service.currentInputConnection,
+                            shown,
+                        )
+                    }
                 }
             } finally {
                 previewBusy.set(false)
@@ -659,7 +688,7 @@ object WxSpeechClient {
      * 微信路径「边说边出字」：每攒够 300ms 新音频读一次引擎的整段草稿 [WxAsrInfer.partial]，
      * 写进 composing 区做预览。不进回退账本、不改 finish 逻辑；松手仍由 finish() 整段做唯一提交。
      */
-    private fun previewWx(service: TrimeInputMethodService, h: Long, myId: Int) {
+    private fun previewWx(service: TrimeInputMethodService, h: Long, myId: Int, token: Int) {
         if (myId != sessionId.get() || !isHolding.get()) return
         // fresh() 是距上次 partial() 的新增特征帧数（10ms/帧）：攒够 300ms 再取一次草稿，避免频繁刷新。
         val fresh = runCatching { WxAsrInfer.fresh(h) }.getOrDefault(0)
@@ -670,9 +699,22 @@ object WxSpeechClient {
         val gen = previewGen.get()
         service.lifecycleScope.launch(Dispatchers.Main) {
             // 排队期间可能已经松手/开始新一轮：代次变了就不再写草稿，也不记 lastEmittedText。
-            if (myId != sessionId.get() || gen != previewGen.get()) return@launch
+            if (myId != sessionId.get() || gen != previewGen.get() || !isHolding.get()) return@launch
             lastEmittedText = shown
-            runCatching { service.currentInputConnection?.setComposingText("$shown  ···", 1) }
+            VoiceComposing.writePreview(
+                token,
+                service.currentInputConnection,
+                shown,
+            )
+        }
+    }
+
+    /** 等待 wx 解码协程把队列收尾；超时则取消，避免旧会话永久占住新一轮。 */
+    private suspend fun joinWxWorker(worker: Job) {
+        val joined = withTimeoutOrNull(JOIN_TIMEOUT_MS) { worker.join() }
+        if (joined == null) {
+            Timber.w("wx: decode worker join timeout after %dms, cancelling", JOIN_TIMEOUT_MS)
+            worker.cancel()
         }
     }
 
@@ -804,7 +846,7 @@ object WxSpeechClient {
 
     // ------------------------------------------------------------------ infra
 
-    private suspend fun ensurePermission(service: TrimeInputMethodService): Boolean {
+    private suspend fun ensurePermission(service: TrimeInputMethodService, token: Int): Boolean {
         val granted = ContextCompat.checkSelfPermission(
             service,
             Manifest.permission.RECORD_AUDIO,
@@ -817,7 +859,8 @@ object WxSpeechClient {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
-            VoiceOverlayUiBridge.onDone?.invoke()
+            VoiceComposing.endSession(token, service.currentInputConnection)
+            VoiceOverlayUiBridge.done(token)
         }
         return false
     }
@@ -843,10 +886,6 @@ object WxSpeechClient {
         val h = handle
         handle = 0L
         if (h != 0L) WxAsrInfer.release(h)
-    }
-
-    private fun voiceBridgeDone() {
-        runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
     }
 
     @SuppressLint("MissingPermission")

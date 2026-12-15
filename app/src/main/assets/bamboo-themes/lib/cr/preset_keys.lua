@@ -99,6 +99,9 @@ BambooOcr          = { label = "拍", popup_label = "'ic@camera'", text = "Bambo
 -- 注意：新版 App 才有这个 token；旧版 App 装新主题会把这串字当普通文字上屏。
 AiPanel            = { label = "AI", popup_label = "'ic@robot'", text = "BambooAiPanel" },
 
+-- 退出 AI 模式：T 键长按弹窗里显示电源图标（动作仍是 BambooAiOff）。
+BambooAiOff        = { label = "退出", popup_label = "'ic@power'", text = "BambooAiOff" },
+
   -- 数字和符号面板（BambooIME 2.0.0 起）：从键盘直接唤起，进去停在「符号」页。
   -- label 用 ic@ 图标（不带引号 = 整串当图标），text 必须是 "BambooSymbol"
   BambooSymbol       = { label = "ic@symbol", popup_label = "ic@symbol", text = "BambooSymbol" },

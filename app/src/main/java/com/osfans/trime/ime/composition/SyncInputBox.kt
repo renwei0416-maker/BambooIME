@@ -16,9 +16,11 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.osfans.trime.data.theme.ColorManager
@@ -28,6 +30,7 @@ import com.osfans.trime.data.theme.model.ToolBar
 import com.osfans.trime.ime.bar.ui.ToolButton
 import splitties.dimensions.dp
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -38,8 +41,10 @@ import kotlin.math.min
  * target input path, so undo, cut/copy/paste and input-type restrictions keep
  * working as usual.
  *
- * The box is always one line tall. Overflowing text scrolls horizontally, and
- * the trailing [ToolButton] is configured by `sync_input.button` in the theme.
+ * In the default top position the box is one line tall and overflowing text
+ * scrolls horizontally. In the left position it wraps at about two characters
+ * per line and scrolls vertically. The [ToolButton] configured by
+ * `sync_input.button` in the theme stays at the end (or bottom in left mode).
  */
 class SyncInputBox(
     context: Context,
@@ -48,10 +53,15 @@ class SyncInputBox(
     private var displayData: SyncInputDisplay? = null
 
     private val mirrorTextView = MirrorTextView(context)
-    private val textScroll = HorizontalScrollView(context)
+    private val horizontalScroll = HorizontalScrollView(context)
+    private val verticalScroll = ScrollView(context)
     private val textColor = ColorManager.getColor("text_color")
     private val syncInput = theme.syncInput
     private val verticalPaddingPx: Int
+    private val horizontalPaddingPx =
+        dp((syncInput.horizontalPadding ?: theme.preedit.horizontalPadding).coerceAtLeast(0))
+    private var fontSizeSp = (syncInput.fontSize ?: 16f).coerceAtLeast(1f)
+    private var isVerticalLayout = false
 
     private val buttonConfig: ToolBar.Button = syncInput.button ?: DEFAULT_BUTTON
     private val toolButton = ToolButton(context, buttonConfig)
@@ -97,15 +107,13 @@ class SyncInputBox(
                 setColor(ColorUtils.setAlphaComponent(backgroundColor, alpha))
             }
 
-        val horizontalPadding = dp((syncInput.horizontalPadding ?: theme.preedit.horizontalPadding).coerceAtLeast(0))
         verticalPaddingPx = dp((syncInput.verticalPadding ?: 6).coerceAtLeast(0))
-        val verticalPadding = verticalPaddingPx
         mirrorTextView.apply {
             setTextColor(textColor)
-            textSize = (syncInput.fontSize ?: theme.preedit.foreground.fontSize).coerceAtLeast(1f)
+            textSize = fontSizeSp
             typeface = FontManager.getTypeface()
             gravity = Gravity.TOP or Gravity.START
-            setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+            setPadding(horizontalPaddingPx, verticalPaddingPx, horizontalPaddingPx, verticalPaddingPx)
             maxLines = 1
             setTextIsSelectable(false)
             isFocusable = false
@@ -132,7 +140,7 @@ class SyncInputBox(
             }
         }
 
-        textScroll.apply {
+        horizontalScroll.apply {
             isFillViewport = false
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -145,6 +153,14 @@ class SyncInputBox(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                 ),
             )
+        }
+        verticalScroll.apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            isFocusable = false
+            isFocusableInTouchMode = false
+            visibility = View.GONE
         }
 
         toolButton.apply {
@@ -159,13 +175,18 @@ class SyncInputBox(
         }
 
         addView(
-            textScroll,
+            horizontalScroll,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
-            ).apply {
-                marginEnd = buttonWidthPx
-            },
+            ),
+        )
+        addView(
+            verticalScroll,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
         )
         addView(
             toolButton,
@@ -175,6 +196,76 @@ class SyncInputBox(
                 Gravity.END,
             ),
         )
+        updateChrome()
+    }
+
+    /** 字号由设置页传入（10-30sp，默认 16sp），与主题里的初始值隔离。 */
+    fun setFontSize(sizeSp: Float) {
+        val size = sizeSp.coerceAtLeast(1f)
+        if (size == fontSizeSp) return
+        fontSizeSp = size
+        mirrorTextView.textSize = size
+        updateChrome()
+        requestLayout()
+        post { scrollToCaret() }
+    }
+
+    /** 键盘左侧竖排布局：内容按两字宽自动换行、纵向滚动，回车按钮移到底部。 */
+    fun setVerticalLayout(vertical: Boolean) {
+        if (isVerticalLayout == vertical) return
+        isVerticalLayout = vertical
+        (mirrorTextView.parent as? ViewGroup)?.removeView(mirrorTextView)
+        val target = if (vertical) verticalScroll else horizontalScroll
+        target.addView(
+            mirrorTextView,
+            FrameLayout.LayoutParams(
+                if (vertical) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT,
+                if (vertical) FrameLayout.LayoutParams.WRAP_CONTENT else FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        mirrorTextView.maxLines = if (vertical) Int.MAX_VALUE else 1
+        if (vertical) mirrorTextView.minWidth = 0
+        horizontalScroll.visibility = if (vertical) View.GONE else View.VISIBLE
+        verticalScroll.visibility = if (vertical) View.VISIBLE else View.GONE
+        updateChrome()
+        requestLayout()
+        post { scrollToCaret() }
+    }
+
+    /** 竖排放置时宽度约为两个汉字加左右内边距。 */
+    fun verticalWidthPx(): Int {
+        val paint = mirrorTextView.paint
+        val glyphWidth = max(paint.measureText("国国"), paint.measureText("00"))
+        return ceil(glyphWidth).toInt() + horizontalPaddingPx * 2 + dp(2)
+    }
+
+    private fun updateChrome() {
+        (toolButton.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+            if (isVerticalLayout) {
+                params.width = FrameLayout.LayoutParams.MATCH_PARENT
+                params.height = buttonWidthPx
+                params.gravity = Gravity.BOTTOM
+            } else {
+                params.width = buttonWidthPx
+                params.height = FrameLayout.LayoutParams.MATCH_PARENT
+                params.gravity = Gravity.END
+            }
+            toolButton.layoutParams = params
+        }
+        (horizontalScroll.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+            params.width = FrameLayout.LayoutParams.MATCH_PARENT
+            params.height = FrameLayout.LayoutParams.MATCH_PARENT
+            params.marginEnd = buttonWidthPx
+            params.bottomMargin = 0
+            horizontalScroll.layoutParams = params
+        }
+        (verticalScroll.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+            params.width = FrameLayout.LayoutParams.MATCH_PARENT
+            params.height = FrameLayout.LayoutParams.MATCH_PARENT
+            params.bottomMargin = buttonWidthPx
+            params.marginEnd = 0
+            verticalScroll.layoutParams = params
+        }
     }
 
     fun update(display: SyncInputDisplay) {
@@ -205,7 +296,8 @@ class SyncInputBox(
         mirrorTextView.caretOffset = -1
         mirrorTextView.selectionFrom = -1
         mirrorTextView.selectionTo = -1
-        textScroll.scrollTo(0, 0)
+        horizontalScroll.scrollTo(0, 0)
+        verticalScroll.scrollTo(0, 0)
     }
 
     private fun setMirrorCaret(offset: Int) {
@@ -221,18 +313,34 @@ class SyncInputBox(
         if (caret < 0) return
         val layout = mirrorTextView.layout ?: return
         val offset = caret.coerceIn(0, mirrorTextView.length())
-        val x = layout.getPrimaryHorizontal(offset) + mirrorTextView.totalPaddingLeft
-        val viewportWidth = textScroll.width - textScroll.paddingLeft - textScroll.paddingRight
-        if (viewportWidth <= 0) return
         val margin = dp(8)
-        val current = textScroll.scrollX
-        val target =
-            when {
-                x < current + margin -> (x - margin).toInt()
-                x > current + viewportWidth - margin -> (x - viewportWidth + margin).toInt()
-                else -> return
-            }
-        textScroll.smoothScrollTo(target.coerceAtLeast(0), 0)
+        if (isVerticalLayout) {
+            val line = layout.getLineForOffset(offset)
+            val y = layout.getLineTop(line) + mirrorTextView.totalPaddingTop
+            val lineBottom = layout.getLineBottom(line) + mirrorTextView.totalPaddingTop
+            val viewportHeight = verticalScroll.height - verticalScroll.paddingTop - verticalScroll.paddingBottom
+            if (viewportHeight <= 0) return
+            val current = verticalScroll.scrollY
+            val target =
+                when {
+                    y < current + margin -> y - margin
+                    lineBottom > current + viewportHeight - margin -> lineBottom - viewportHeight + margin
+                    else -> return
+                }
+            verticalScroll.smoothScrollTo(0, target.coerceAtLeast(0))
+        } else {
+            val x = layout.getPrimaryHorizontal(offset) + mirrorTextView.totalPaddingLeft
+            val viewportWidth = horizontalScroll.width - horizontalScroll.paddingLeft - horizontalScroll.paddingRight
+            if (viewportWidth <= 0) return
+            val current = horizontalScroll.scrollX
+            val target =
+                when {
+                    x < current + margin -> (x - margin).toInt()
+                    x > current + viewportWidth - margin -> (x - viewportWidth + margin).toInt()
+                    else -> return
+                }
+            horizontalScroll.smoothScrollTo(target.coerceAtLeast(0), 0)
+        }
     }
 
     override fun onLayout(
@@ -243,7 +351,8 @@ class SyncInputBox(
         bottom: Int,
     ) {
         super.onLayout(changed, left, top, right, bottom)
-        val minWidth = textScroll.width
+        if (isVerticalLayout) return
+        val minWidth = horizontalScroll.width
         if (minWidth > 0 && mirrorTextView.minWidth != minWidth) {
             mirrorTextView.minWidth = minWidth
             mirrorTextView.requestLayout()
@@ -254,6 +363,10 @@ class SyncInputBox(
         widthMeasureSpec: Int,
         heightMeasureSpec: Int,
     ) {
+        if (isVerticalLayout) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
         val desiredHeight = oneLineHeightPx
         val parentHeight = MeasureSpec.getSize(heightMeasureSpec)
         val limitedHeight = if (parentHeight > 0) min(desiredHeight, parentHeight) else desiredHeight
@@ -298,13 +411,13 @@ private class MirrorTextView(
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
-    private val parentScrollView: HorizontalScrollView? get() = parent as? HorizontalScrollView
 
     private var downX = 0f
     private var downY = 0f
     private var lastX = 0f
     private var lastY = 0f
     private var previousX = 0f
+    private var previousY = 0f
     private var isDown = false
     private var isMoved = false
     private var selectionAnchor = 0
@@ -336,12 +449,13 @@ private class MirrorTextView(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                parentScrollView?.requestDisallowInterceptTouchEvent(true)
+                (parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(true)
                 downX = event.x
                 downY = event.y
                 lastX = event.x
                 lastY = event.y
                 previousX = event.x
+                previousY = event.y
                 isDown = true
                 isMoved = false
                 isSelecting = false
@@ -352,13 +466,15 @@ private class MirrorTextView(
             MotionEvent.ACTION_MOVE -> {
                 if (!isDown) return false
                 val previousXPos = previousX
+                val previousYPos = previousY
                 lastX = event.x
                 lastY = event.y
                 previousX = event.x
+                previousY = event.y
                 if (isSelecting) {
                     selectionFocus = offsetAt(event.x, event.y)
                     updateLocalSelection()
-                    autoScrollWhileSelecting(event.x)
+                    autoScrollWhileSelecting(event.x, event.y)
                     return true
                 }
                 if (!isMoved && (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop)) {
@@ -366,7 +482,10 @@ private class MirrorTextView(
                     removeCallbacks(longPressRunnable)
                 }
                 if (isMoved) {
-                    parentScrollView?.scrollBy((previousXPos - event.x).toInt(), 0)
+                    when (val scrollParent = parent) {
+                        is HorizontalScrollView -> scrollParent.scrollBy((previousXPos - event.x).toInt(), 0)
+                        is ScrollView -> scrollParent.scrollBy(0, (previousYPos - event.y).toInt())
+                    }
                 }
                 return true
             }
@@ -380,7 +499,7 @@ private class MirrorTextView(
                     onTap?.invoke(offsetAt(event.x, event.y))
                     performClick()
                 }
-                parentScrollView?.requestDisallowInterceptTouchEvent(false)
+                (parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(false)
                 isDown = false
                 return true
             }
@@ -478,22 +597,40 @@ private class MirrorTextView(
         invalidate()
     }
 
-    private fun autoScrollWhileSelecting(x: Float) {
-        val scrollView = parentScrollView ?: return
+    private fun autoScrollWhileSelecting(x: Float, y: Float) {
         val threshold = dp(16)
         val step = dp(12)
-        val viewportLeft = scrollView.scrollX
-        val viewportRight = viewportLeft + scrollView.width
-        val delta =
-            when {
-                x < viewportLeft + threshold -> -step
-                x > viewportRight - threshold -> step
-                else -> 0
+        when (val scrollView = parent) {
+            is HorizontalScrollView -> {
+                val viewportLeft = scrollView.scrollX
+                val viewportRight = viewportLeft + scrollView.width
+                val delta =
+                    when {
+                        x < viewportLeft + threshold -> -step
+                        x > viewportRight - threshold -> step
+                        else -> 0
+                    }
+                if (delta != 0) {
+                    val before = scrollView.scrollX
+                    scrollView.scrollBy(delta, 0)
+                    lastX += scrollView.scrollX - before
+                }
             }
-        if (delta != 0) {
-            val before = scrollView.scrollX
-            scrollView.scrollBy(delta, 0)
-            lastX += scrollView.scrollX - before
+            is ScrollView -> {
+                val viewportTop = scrollView.scrollY
+                val viewportBottom = viewportTop + scrollView.height
+                val delta =
+                    when {
+                        y < viewportTop + threshold -> -step
+                        y > viewportBottom - threshold -> step
+                        else -> 0
+                    }
+                if (delta != 0) {
+                    val before = scrollView.scrollY
+                    scrollView.scrollBy(0, delta)
+                    lastY += scrollView.scrollY - before
+                }
+            }
         }
         selectionFocus = offsetAt(lastX, lastY)
         updateLocalSelection()
@@ -509,7 +646,7 @@ private class MirrorTextView(
         isDown = false
         isMoved = false
         isSelecting = false
-        parentScrollView?.requestDisallowInterceptTouchEvent(false)
+        (parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(false)
     }
 
     override fun onDetachedFromWindow() {

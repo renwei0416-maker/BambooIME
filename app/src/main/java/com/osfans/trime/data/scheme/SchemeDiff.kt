@@ -30,8 +30,8 @@ data class SchemeDiffItem(
 /**
  * 逐路径比较远端（仓库 tree / Release zip）与本地快照。
  *
- * Release zip 没有内容校验值，[SchemeEntry.sha] 为空串时只按大小判断，
- * 避免把所有文件都误判成「有更新」。
+ * Release zip 条目由 [SchemeZip.listEntries] 流式计算 SHA-256；[SchemeEntry.sha] 为空串时
+ * 才退化为只按大小判断，兼容尚未提供摘要的旧数据。
  */
 object SchemeDiff {
 

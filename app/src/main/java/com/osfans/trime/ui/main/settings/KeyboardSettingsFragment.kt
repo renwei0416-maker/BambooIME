@@ -36,6 +36,8 @@ class KeyboardSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInst
                         "keyboard_landscape_mode",
                         "auto_float_landscape",
                         "floating_sync_input",
+                        "floating_sync_input_font_size",
+                        "floating_sync_input_position",
                         "keyboard_split_space",
                     ),
                 ),
@@ -92,6 +94,7 @@ class KeyboardSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInst
             ),
         )
         bindHandleAlphaVisibility(screen)
+        bindSyncInputVisibility(screen)
         screen.addDelegateRestoreAll()
     }
 
@@ -116,10 +119,40 @@ class KeyboardSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInst
         sp.registerOnSharedPreferenceChangeListener(hideBarListener)
     }
 
+    /**
+     * 「悬浮同步输入框」的字号和位置两行只在开关打开时显示。
+     */
+    private var syncInputPrefs: android.content.SharedPreferences? = null
+    private var syncInputFontSizePref: Preference? = null
+    private var syncInputPositionPref: Preference? = null
+    private val syncInputListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == AppPrefs.Keyboard.FLOATING_SYNC_INPUT) {
+                val visible = AppPrefs.defaultInstance().keyboard.floatingSyncInput.getValue()
+                syncInputFontSizePref?.isVisible = visible
+                syncInputPositionPref?.isVisible = visible
+            }
+        }
+
+    private fun bindSyncInputVisibility(screen: PreferenceScreen) {
+        val visible = AppPrefs.defaultInstance().keyboard.floatingSyncInput.getValue()
+        syncInputFontSizePref = screen.findPreference("floating_sync_input_font_size")
+        syncInputPositionPref = screen.findPreference("floating_sync_input_position")
+        syncInputFontSizePref?.isVisible = visible
+        syncInputPositionPref?.isVisible = visible
+        val sp = screen.sharedPreferences ?: return
+        syncInputPrefs = sp
+        sp.registerOnSharedPreferenceChangeListener(syncInputListener)
+    }
+
     override fun onDestroyView() {
         hideBarPrefs?.unregisterOnSharedPreferenceChangeListener(hideBarListener)
         hideBarPrefs = null
         handleAlphaPref = null
+        syncInputPrefs?.unregisterOnSharedPreferenceChangeListener(syncInputListener)
+        syncInputPrefs = null
+        syncInputFontSizePref = null
+        syncInputPositionPref = null
         super.onDestroyView()
     }
 }
