@@ -41,9 +41,9 @@ class Rime {
     return instance;
   }
 
-  void startup(bool fullCheck,
+  bool startup(bool fullCheck,
                const RimeNotificationHandler& notificationHandler) {
-    if (!rime) return;
+    if (!rime) return false;
     const char* userDir = getenv("RIME_USER_DATA_DIR");
     const char* sharedDir = getenv("RIME_SHARED_DATA_DIR");
     const char* versionName = getenv("RIME_DISTRIBUTION_VERSION");
@@ -67,7 +67,9 @@ class Rime {
     rime->setup(&trime_traits);
     rime->initialize(&trime_traits);
     rime->set_notification_handler(notificationHandler, GlobalRef->jvm);
-    rime->start_maintenance(fullCheck);
+    // true 表示本次启动确实排队了维护任务（full_check 或有改动），
+    // false 表示 installation_update 失败或 detect_modifications 判定没有改动。
+    return rime->start_maintenance(fullCheck) != 0;
   }
 
   bool deploySchema(std::string_view schemaFile) {
@@ -259,7 +261,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* jvm, void* reserved) {
   return JNI_VERSION_1_6;
 }
 
-extern "C" JNIEXPORT void JNICALL Java_com_osfans_trime_core_Rime_startupRime(
+extern "C" JNIEXPORT jboolean JNICALL Java_com_osfans_trime_core_Rime_startupRime(
     JNIEnv* env, jclass clazz, jstring shared_dir, jstring user_dir,
     jstring version_name, jboolean full_check, jboolean log_to_file) {
   // for rime shared data dir
@@ -299,7 +301,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_osfans_trime_core_Rime_startupRime(
                               type, *vararg);
   };
 
-  Rime::Instance().startup(full_check, notificationHandler);
+  return Rime::Instance().startup(full_check, notificationHandler) ? JNI_TRUE
+                                                                   : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -118,7 +118,7 @@ class KeyAction(
 
     fun getLabelSegments(keyboard: Keyboard): List<TextKeyboard.LabelSegment> {
         if (states.isNotEmpty() && toggle.isNotEmpty()) {
-            return listOf(TextKeyboard.LabelSegment(text = states[if (rime.run { getRuntimeOption(toggle) }) 1 else 0]))
+            return listOf(TextKeyboard.LabelSegment(text = states[if (RimeDaemon.runtimeOption(toggle)) 1 else 0]))
         }
         if (asciiLabel.any { it.text.isNotEmpty() } && rime.run { statusCached }.isAsciiMode) {
             return asciiLabel

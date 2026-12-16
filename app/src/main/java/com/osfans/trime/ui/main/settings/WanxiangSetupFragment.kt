@@ -22,6 +22,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import com.osfans.trime.actions.wanxiang.WanxiangCustom
+import com.osfans.trime.actions.wanxiang.WanxiangKeyboard
 import com.osfans.trime.actions.wanxiang.WanxiangPrefs
 import com.osfans.trime.data.base.DataManager
 import com.osfans.trime.data.packaging.SchemaPackageManager
@@ -40,7 +41,7 @@ import timber.log.Timber
  * 五页：
  *  0. 分流 —— 我是新用户 / 我是老用户（方案包自己放）
  *  1. 键盘形态（26 / 18 / 14 / 9）—— 选完立刻在后台解包，后面几页不用等
- *  2. 编码（全拼 / 双拼）—— 九键固定全拼
+ *  2. 编码（全拼 / 双拼），26/18/14/9 键都按同一套编码生成转写
  *  3. 顺手设置（候选个数 / 用户词典 / 模糊音说明）
  *  4. 确认并应用 —— 把要写的 YAML 原样列出来，点「完成并应用」才写盘 + 部署
  *
@@ -148,32 +149,15 @@ class WanxiangSetupFragment : Fragment() {
         super.onDestroyView()
     }
 
-    /** 九宫格只能用全拼；这个组合一旦成立就不允许继续。 */
-    private val PAGE_LAYOUT = 2
-
-    private fun t9Conflict(): Boolean =
-        WanxiangPrefs.layout == WanxiangPrefs.LAYOUT_9 &&
-            WanxiangPrefs.encode == WanxiangPrefs.ENCODE_SHUANGPIN
-
     private fun onNext() {
         if (busy) return
-        if (page == PAGE_LAYOUT && t9Conflict()) {
-            toast("九宫格只能用全拼：先把编码改成全拼，或换个键盘")
-            return
-        }
         if (page < pages - 1) {
             // 「上一步」要退回用户真正来的那一页：跳过双拼/辅助码时，栈里记的是跳转前的页
             history.addLast(page)
             page ++
-            // 九键只能是全拼、也不带辅助码 → 直接进收尾；全拼跳过双拼页
-            if (page == 3 && (WanxiangPrefs.layout == WanxiangPrefs.LAYOUT_9 ||
-                    WanxiangPrefs.encode == WanxiangPrefs.ENCODE_QUANPIN)
-            ) {
+            // 全拼跳过双拼页
+            if (page == 3 && WanxiangPrefs.encode == WanxiangPrefs.ENCODE_QUANPIN) {
                 page = 4
-            }
-            if (page == 4 && WanxiangPrefs.layout == WanxiangPrefs.LAYOUT_9) {
-                WanxiangPrefs.aux = WanxiangPrefs.AUX_NONE
-                page = 5
             }
             render()
             return
@@ -189,15 +173,7 @@ class WanxiangSetupFragment : Fragment() {
         prev.isEnabled = page > 0
         prev.visibility = if (page == 0) View.INVISIBLE else View.VISIBLE
         next.text = if (page == pages - 1) "完成并应用" else "下一步"
-        // 「九宫格 + 双拼」只在「用哪种键盘」这一页拦（组合是这一页造成的）；
-        // 在别的页不拦，否则用户退回上一步想继续选，会被这里卡死出不去。
-        val blocked = page == PAGE_LAYOUT && t9Conflict()
-        if (blocked) {
-            content.addView(
-                hint("九宫格只能用全拼：请把编码改成「全拼」，或者把键盘换成 26 / 18 / 14 键。"),
-            )
-        }
-        next.isEnabled = !blocked
+        next.isEnabled = true
 
         when (page) {
             0 -> renderGate()
@@ -213,7 +189,7 @@ class WanxiangSetupFragment : Fragment() {
     private fun renderGate() {
         title.text = "先确认一下"
         content.addView(
-            hint("给新用户一分钟配好万象拼音（全拼/双拼 + 九键，67 MB 已内置）。自己放好了方案包的走老用户。"),
+            hint("给新用户一分钟配好万象拼音（全拼/双拼 + 26/18/14/9 键，67 MB 已内置）。自己放好了方案包的走老用户。"),
         )
         content.addView(
             bigButton("我是新用户，帮我一分钟配好") {
@@ -266,7 +242,7 @@ class WanxiangSetupFragment : Fragment() {
         title.text = "用哪种键盘"
         content.addView(
             hint(
-                "九宫格（9 键）用的是官方「万象九键」方案，固定全拼。",
+                "26 / 18 / 14 / 9 键共用同一套编码设置：切到哪个布局，编码和辅助码都照旧。",
             ),
         )
         content.addView(
@@ -275,12 +251,12 @@ class WanxiangSetupFragment : Fragment() {
                     26 to "全键盘（26 键）",
                     18 to "18 键",
                     14 to "14 键",
-                    9 to "九宫格（9 键）— 固定全拼",
+                    9 to "九宫格（9 键）",
                 ),
                 WanxiangPrefs.layout,
             ) {
-                // 九键只能全拼：冲突在「选键盘」这一刻处理，而不是在第 2 步拦人。
                 WanxiangPrefs.layout = it
+                WanxiangKeyboard.rememberLayoutChoice(it)
                 render()
             },
         )
@@ -288,10 +264,6 @@ class WanxiangSetupFragment : Fragment() {
 
     private fun renderEncode() {
         title.text = "全拼还是双拼"
-        // 选项永远显示：九键只是「选了也不生效」，不该把整页变成一句话。
-        if (WanxiangPrefs.layout == WanxiangPrefs.LAYOUT_9) {
-            content.addView(hint("九键固定用全拼。想用双拼，在第 3 步把键盘换成 26 / 18 / 14 键。"))
-        }
         content.addView(
             radio(
                 listOf(
@@ -355,16 +327,23 @@ class WanxiangSetupFragment : Fragment() {
     }
 
     private fun renderConfirm() {
-        val usePro = WanxiangPrefs.aux != WanxiangPrefs.AUX_NONE &&
-            WanxiangPrefs.layout != WanxiangPrefs.LAYOUT_9
+        val usePro = WanxiangPrefs.aux != WanxiangPrefs.AUX_NONE
         val pkgId = if (usePro) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
         val schemaId = WanxiangCustom.activeSchema(pkgId, WanxiangPrefs.layout)
         val settings = WanxiangPrefs.settingsFor(schemaId)
         val nodes = WanxiangCustom.algebraNodes(pkgId, schemaId)
-        val nodesText = if (nodes.isEmpty()) {
-            "  （九键方案保持官方编码）"
+        val t9 = WanxiangCustom.needsT9Initials(schemaId, WanxiangPrefs.layout)
+        val nodesText = if (nodes.isEmpty() && !t9) {
+            "  （无）"
         } else {
-            nodes.joinToString("\n") { "  - $it" }
+            buildString {
+                nodes.forEach { append("  - ").append(it).append('\n') }
+                if (t9) {
+                    append("  speller/algebra/+:\n")
+                    WanxiangCustom.t9AlgebraRules().forEach { append("    - ").append(it).append('\n') }
+                    append("  speller/initials: ").append(WanxiangCustom.T9_INITIALS).append('\n')
+                }
+            }.trimEnd()
         }
         title.text = "确认并应用"
         content.addView(hint(if (usePro) "将使用 Pro（带辅助码词库）" else "将使用 Base（内置）"))
@@ -386,14 +365,12 @@ class WanxiangSetupFragment : Fragment() {
     // ------------------------------------------------------------ 应用
 
     private fun applyAndDeploy() {
-        // 九键/全拼的互斥项在写盘前统一收干净
-        WanxiangPrefs.sanitize()
         if (busy) return
         busy = true
         next.isEnabled = false
         next.text = "正在应用…"
 
-        // 辅助码是选包的唯一开关（Pro 没有「不用辅助码」这一档；九键只能 Base）
+        // 辅助码是选包的唯一开关（Pro 没有「不用辅助码」这一档）
         val pkgId = WanxiangCustom.targetPackage()
 
         viewLifecycleOwner.lifecycleScope.launch {

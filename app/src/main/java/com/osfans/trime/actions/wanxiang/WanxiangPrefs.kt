@@ -58,6 +58,7 @@ object WanxiangPrefs {
     )
 
     private const val KEY_LAYOUT = "layout"
+    private const val KEY_AUTO_LAYOUT_SYNC = "auto_layout_sync"
     private const val KEY_RESTORE_KEYBOARD = "restore_keyboard"
     private const val KEY_LAST_KEYBOARD = "last_keyboard"
     private const val KEY_REMEMBER_KEYBOARD = "remember_keyboard_per_schema"
@@ -123,7 +124,13 @@ object WanxiangPrefs {
 
     var layout: Int
         get() = ready().getInt(KEY_LAYOUT, LAYOUT_26)
-        set(v) = ready().edit { putInt(KEY_LAYOUT, v) }
+        // commit 同步落盘：切换键盘后马上会触发部署/重启，崩溃或进程被杀时 apply 的异步写入会丢
+        set(v) = ready().edit(commit = true) { putInt(KEY_LAYOUT, v) }
+
+    /** 切到不同键位布局时自动改写 Base/Pro 主方案的转写并部署（默认关）。 */
+    var autoLayoutSync: Boolean
+        get() = ready().getBoolean(KEY_AUTO_LAYOUT_SYNC, false)
+        set(v) = ready().edit { putBoolean(KEY_AUTO_LAYOUT_SYNC, v) }
 
     /**
      * 进输入框时是否按 [layout] 把键盘形态恢复回来（默认开）。
@@ -142,7 +149,8 @@ object WanxiangPrefs {
      */
     var lastKeyboard: String
         get() = ready().getString(KEY_LAST_KEYBOARD, "").orEmpty()
-        set(v) = ready().edit { putString(KEY_LAST_KEYBOARD, v) }
+        // 同 layout：用户切完键盘可能立刻部署/崩溃，必须同步落盘
+        set(v) = ready().edit(commit = true) { putString(KEY_LAST_KEYBOARD, v) }
 
     /**
      * 是否按方案分别记住用户手动切的键盘（默认开）。
@@ -166,7 +174,7 @@ object WanxiangPrefs {
         keyboardId: String,
     ) {
         if (schemaId.isEmpty() || keyboardId.isEmpty()) return
-        ready().edit { putString(KEY_KEYBOARD_BY_SCHEMA + schemaId, keyboardId) }
+        ready().edit(commit = true) { putString(KEY_KEYBOARD_BY_SCHEMA + schemaId, keyboardId) }
     }
 
     /** 长按切换键是否打开我们的「键盘与方案」面板（默认开）。 */
@@ -401,19 +409,6 @@ object WanxiangPrefs {
     fun hasPendingChanges(): Boolean = signature() != appliedSignature
 
     /**
-     * 把互斥项收干净（改任何设置后都调一次）：
-     * - 九键没有字母键：编码固定全拼、辅助码用不上；
-     * - 候选个数、调频、联想、模糊音等现在按方案各自独立，不再互相强制关闭，
-     *   也不会因为向导切到九键就清掉 Base 26 / Pro 的模糊音。
-     */
-    fun sanitize() {
-        if (layout == LAYOUT_9) {
-            encode = ENCODE_QUANPIN
-            aux = AUX_NONE
-        }
-    }
-
-    /**
      * debug 包用「本次安装时间」当戳，release 用版本号。
      * 这样同一个版本号下反复出新包，装一次就能重测一次提示。
      */
@@ -468,6 +463,7 @@ object WanxiangPrefs {
         val perSchemaKeys = ready().all.keys.filter { it.startsWith(KEY_KEYBOARD_BY_SCHEMA) }
         ready().edit {
             putInt(KEY_LAYOUT, LAYOUT_26)
+            putBoolean(KEY_AUTO_LAYOUT_SYNC, false)
             putBoolean(KEY_RESTORE_KEYBOARD, true)
             putString(KEY_LAST_KEYBOARD, "")
             putBoolean(KEY_REMEMBER_KEYBOARD, true)

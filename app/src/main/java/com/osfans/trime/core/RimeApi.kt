@@ -26,6 +26,15 @@ interface RimeApi {
 
     suspend fun deploy()
 
+    /**
+     * 只编译并重载一个方案（定向部署）。前提：当前方案已经是 [schemaId]；
+     * 在 rime-main 线程内串行执行，失败返回 false（调用方回退整机重启）。
+     */
+    suspend fun deploySchemaAndReload(
+        schemaFile: String,
+        schemaId: String,
+    ): Boolean
+
     suspend fun switchPackage(packageId: String): Boolean
 
     suspend fun updateConfig()

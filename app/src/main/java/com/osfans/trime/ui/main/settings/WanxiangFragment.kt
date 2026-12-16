@@ -49,7 +49,8 @@ import java.io.File
 /**
  * 「万象拼音」设置页。
  *
- * 设置按当前生效的方案分三套：Base 26 键 `wanxiang`、Base 九键 `wanxiang_t9`、Pro `wanxiang_pro`。
+ * 设置按当前生效的方案分三套：Base 主方案 `wanxiang`（26/18/14/9 键）、
+ * 官方 Base 九键 `wanxiang_t9`、Pro `wanxiang_pro`（26/18/14/9 键）。
  * 写入位置由「包目录 + 方案 id」共同决定：
  *  - `wanxiang-base/wanxiang.custom.yaml`
  *  - `wanxiang-base/wanxiang_t9.custom.yaml`
@@ -170,6 +171,24 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                                 com.osfans.trime.ui.main.NavigationRoute.WanxiangDownload,
                             )
                         }.onFailure { toast("打不开下载页：${it.message}") }
+                    }
+
+                    addRow(
+                        title = "自动布局切换",
+                        summary = if (WanxiangPrefs.autoLayoutSync) {
+                            "开启：切到 26/18/14/9 键时自动改写转写并部署；同布局互切不部署"
+                        } else {
+                            "关闭（默认）：不自动改写转写，也不自动部署"
+                        },
+                        restore = {
+                            WanxiangPrefs.autoLayoutSync = false
+                            refresh()
+                        },
+                    ) {
+                        pickBool("自动布局切换", WanxiangPrefs.autoLayoutSync) { value ->
+                            WanxiangPrefs.autoLayoutSync = value
+                            refresh()
+                        }
                     }
 
                     settingRow(
@@ -555,13 +574,13 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                     addRow(
                         title = "都带了什么",
                         summary = "官方 Base：26 键（全拼或任意双拼）、九键、英文、混输、反查、自定义短语；" +
-                            "九键用官方方案，不额外改动。要辅助码请装 Pro 变体（后续版本提供下载）。",
+                            "26/18/14/9 键都按你选的编码生成转写。要辅助码请装 Pro 变体。",
                     )
 
                     addRow(
                         title = "许可与署名",
                         summary = "词库与配置来自 amzxyz/rime-wanxiang（CC-BY-4.0）。" +
-                            "九键用的是官方 `wanxiang_t9` 方案，未改动词库。",
+                            "九键按当前编码生成转写，未改动词库；官方 `wanxiang_t9` 方案仍保留。",
                     ) {
                         runCatching {
                             startActivity(
@@ -731,8 +750,8 @@ class WanxiangFragment : PaddingPreferenceFragment() {
     ): String = "当前「$value」（官方默认「$default」）"
 
     private fun scopeLabel(scope: WanxiangCustom.Scope): String = when (scope) {
-        WanxiangCustom.Scope.BASE_26 -> "万象 Base（全键盘）"
-        WanxiangCustom.Scope.BASE_9 -> "万象 Base（九键）"
+        WanxiangCustom.Scope.BASE_26 -> "万象 Base（主方案）"
+        WanxiangCustom.Scope.BASE_9 -> "万象 Base（官方九键）"
         WanxiangCustom.Scope.PRO_26 -> "万象 Pro"
         else -> "—"
     }
@@ -774,8 +793,6 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         // 页面已经销毁/正在销毁时（比如部署的协程刚回来、或对话框回调晚于 onDestroyView），
         // 重建页面会撞上 requireContext() 抛 "not attached to a context"，直接放弃。
         if (!isAdded || view == null) return
-        // 每次改动后顺手把互斥项收干净（九键 → 全拼/无辅码）
-        WanxiangPrefs.sanitize()
         rebuildPreferencesKeepingScroll { buildScreen() }
     }
 

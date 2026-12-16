@@ -12,6 +12,8 @@ import com.osfans.trime.R
 import com.osfans.trime.TrimeApplication
 import com.osfans.trime.core.Rime
 import com.osfans.trime.core.RimeApi
+import com.osfans.trime.core.RuntimeOptionCache
+import com.osfans.trime.core.resolveRuntimeOption
 import com.osfans.trime.data.base.DataManager
 import com.osfans.trime.core.RimeLifecycle
 import com.osfans.trime.core.RimeMessage
@@ -26,10 +28,13 @@ import com.osfans.trime.util.readText
 import com.osfans.trime.util.subprocess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import splitties.systemservices.notificationManager
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -55,6 +60,9 @@ object RimeDaemon {
     private val sessions = mutableMapOf<String, RimeSession>()
 
     private val lock = ReentrantLock()
+
+    /** restartRime 正在执行（含 rime-main 内的 finalize + startup 等待期间）。 */
+    private val restartInProgress = AtomicBoolean(false)
 
     private fun establish(name: String) = object : RimeSession {
         private inline fun <T> ensureEstablished(block: () -> T) = if (name in sessions) {
@@ -119,12 +127,55 @@ object RimeDaemon {
     val currentSchemaId: String
         get() = if (realRime.isReady) realRime.statusCached.schemaId.orEmpty() else ""
 
+    /**
+     * 引擎正在部署/重启，或刚启动还没有可用方案。
+     *
+     * 覆盖全量部署、静默重启、restartRime 执行中、startup 维护任务以及 schema 未就绪期间；
+     * 键盘切换只在!isDeploying 时记录记忆、回写布局并触发布局 patch/部署。
+     */
+    val isDeploying: Boolean
+        get() =
+            restartInProgress.get() ||
+                Rime.isDeploying ||
+                !realRime.isReady ||
+                currentSchemaId.isBlank()
+
+    /**
+     * 主线程读运行时选项：优先读 [RuntimeOptionCache]；缓存未命中且引擎空闲时才同步读一次，
+     * 部署/重启期间不做同步读、直接返回 [default]，避免主线程卡在 rime-main 队列上。
+     */
+    fun runtimeOption(
+        option: String,
+        default: Boolean = false,
+    ): Boolean =
+        resolveRuntimeOption(
+            cached = RuntimeOptionCache.get(option),
+            deploying = isDeploying,
+            default = default,
+        ) {
+            getFirstSessionOrNull()?.run { getRuntimeOption(option) } ?: default
+        }
+
+    private val deployStateListeners = CopyOnWriteArrayList<(RimeMessage.DeployMessage.State) -> Unit>()
+
+    /** 监听部署状态（静默部署也会回调）；返回取消注册的函数。 */
+    fun addDeployStateListener(listener: (RimeMessage.DeployMessage.State) -> Unit): () -> Unit {
+        deployStateListeners.add(listener)
+        return { deployStateListeners.remove(listener) }
+    }
+
     val hasMenu: Boolean get() = realRime.hasMenu
     val isPaging: Boolean get() = realRime.paging
 
     private const val CHANNEL_ID = "rime-daemon"
     private const val MESSAGE_ID = 2331
     private var restartId = 0
+
+    /** 静默部署（自动布局同步等）期间不弹「部署中」通知；部署结束或超时后恢复。 */
+    @Volatile
+    private var suppressDeployNotification = false
+
+    private const val SUPPRESS_DEPLOY_TIMEOUT = 30_000L
 
     init {
         createNotificationChannel(
@@ -152,25 +203,68 @@ object RimeDaemon {
 
     /**
      * Restart Rime instance to deploy while keep the session
+     *
+     * 重启在 rime-main 线程内原地完成（[Rime.restartEngine]），dispatcher 全程不停：
+     * 期间键盘绘制/输入等 rime 调用排队等待，不会抛 "Dispatcher is not in running state!"。
+     *
+     * @param silent 不弹「正在重新启动 Rime / 部署中」通知（自动布局同步用）
      */
-    fun restartRime(fullCheck: Boolean = false) = lock.withLock {
-        val id = restartId++
-        if (!fullCheck) {
-            sendNotification(id) {
-                setSmallIcon(R.drawable.ic_baseline_sync_24)
-                setContentTitle(appContext.getString(R.string.rime_daemon))
-                setContentText(appContext.getString(R.string.restarting_rime))
-                setOngoing(true)
-                setProgress(100, 0, true)
-                setPriority(NotificationCompat.PRIORITY_HIGH)
+    fun restartRime(fullCheck: Boolean = false, silent: Boolean = false) = lock.withLock {
+        restartInProgress.set(true)
+        try {
+            val id = restartId++
+            if (!fullCheck && !silent) {
+                sendNotification(id) {
+                    setSmallIcon(R.drawable.ic_baseline_sync_24)
+                    setContentTitle(appContext.getString(R.string.rime_daemon))
+                    setContentText(appContext.getString(R.string.restarting_rime))
+                    setOngoing(true)
+                    setProgress(100, 0, true)
+                    setPriority(NotificationCompat.PRIORITY_HIGH)
+                }
             }
-        }
-        realRime.finalize()
-        realRime.startup()
-        TrimeApplication.getInstance().coroutineScope.launch {
-            realRime.lifecycle.whenReady {
+            if (silent) {
+                suppressDeployNotification = true
+                TrimeApplication.getInstance().coroutineScope.launch {
+                    delay(SUPPRESS_DEPLOY_TIMEOUT)
+                    suppressDeployNotification = false
+                }
+            }
+            val ok = if (realRime.isReady) {
+                runBlocking { realRime.restartEngine() }
+            } else {
+                // 引擎没在运行（例如没有任何会话）或正在启动：沿用启动路径，别往已停止的
+                // dispatcher 派发任务。
+                realRime.startup()
+                false
+            }
+            if (!fullCheck && !silent) {
                 notificationManager.cancel(id)
             }
+            if (!ok) {
+                // 兜底：退回原来的整机重启，保证一定能恢复。
+                realRime.finalize()
+                realRime.startup()
+            }
+            ok
+        } finally {
+            restartInProgress.set(false)
+        }
+    }
+
+    /**
+     * 定向部署单个方案并原地重载（面板布局切换用）。
+     *
+     * 在 rime-main 线程内串行执行、与 [restartRime] 共用 [lock]，不发通知也不发 DeployMessage；
+     * 前提不满足或失败返回 false，调用方回退 [restartRime]。
+     */
+    fun deploySchemaAndReload(schemaFile: String, schemaId: String): Boolean = lock.withLock {
+        if (!realRime.isReady) return false
+        restartInProgress.set(true)
+        try {
+            runBlocking { realRime.deploySchemaAndReload(schemaFile, schemaId) }
+        } finally {
+            restartInProgress.set(false)
         }
     }
 
@@ -192,6 +286,15 @@ object RimeDaemon {
             return
         }
         if (it is RimeMessage.DeployMessage) {
+            deployStateListeners.forEach { listener ->
+                runCatching { listener(it.data) }
+            }
+            if (suppressDeployNotification) {
+                if (it.data != RimeMessage.DeployMessage.State.Start) {
+                    suppressDeployNotification = false
+                }
+                return
+            }
             val buildNotification: NotificationCompat.Builder.() -> Unit
             when (it.data) {
                 RimeMessage.DeployMessage.State.Start -> {

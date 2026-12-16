@@ -69,7 +69,12 @@ object AutoPunct {
                 enders = AutoPunctPrefs.enders,
                 minHanzi = AutoPunctPrefs.minHanzi,
                 maxHanzi = AutoPunctPrefs.maxHanzi,
-                fallbackHanzi = AutoPunctPrefs.fallbackHanzi,
+                fallbackHanzi =
+                    if (AutoPunctPrefs.fallbackEnabled) {
+                        AutoPunctPrefs.fallbackHanzi
+                    } else {
+                        0
+                    },
             ) ?: return
 
         if (segment.fallback) {

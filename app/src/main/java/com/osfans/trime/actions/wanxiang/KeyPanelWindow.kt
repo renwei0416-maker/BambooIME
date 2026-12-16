@@ -318,7 +318,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                     Kind.KEYBOARD,
                     "wanxiang_26nodigit",
                 ),
-                Cell("kt9", "九宫格", "固定全拼", "cmd_dialpad", Kind.KEYBOARD, "wanxiang_t9"),
+                Cell("kt9", "九宫格", "T9", "cmd_dialpad", Kind.KEYBOARD, "wanxiang_t9"),
                 Cell("k18", "18 键", "/18jian", "cmd_keyboard", Kind.KEYBOARD, "wanxiang_18key"),
                 Cell("k14", "14 键", "/14jian", "cmd_keyboard", Kind.KEYBOARD, "wanxiang_14key"),
             )
@@ -483,13 +483,24 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
         when (item.kind) {
             Kind.KEYBOARD -> {
                 val target = item.arg
+                if (isPanelSwitchBlocked(RimeDaemon.isDeploying, WanxiangLayoutSync.isSwitching)) {
+                    toast(LAYOUT_SWITCH_BUSY_TOAST)
+                    return
+                }
                 if (keyboard()?.presetIds?.contains(target) != true) {
                     toast("当前主题里没有这个键盘")
                     return
                 }
                 // 点键盘格：先切 id，再把键盘挂上去。
                 // 以前只 switchKeyboard 不 attach —— 面板还在屏幕上时代码「切了」，屏幕却没变。
-                runCatching { KeyboardWindow.instance?.switchKeyboard(target, fromUser = true) }
+                // 只有面板里点布局键盘才触发转写 patch 与部署。
+                runCatching {
+                    KeyboardWindow.instance?.switchKeyboard(
+                        target,
+                        fromUser = true,
+                        syncWanxiangLayout = true,
+                    )
+                }
                     .onFailure { Timber.w(it, "key panel: switchKeyboard failed") }
                 active = false
                 runCatching { windowManager.attachWindow(KeyboardWindow) }
@@ -562,6 +573,10 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
      * 编码方式/键盘形态/辅助码一律不写：那些归「输入方案配置向导」，这里只切当前用哪个方案。
      */
     private fun switchSchema(schema: String) {
+        if (isPanelSwitchBlocked(RimeDaemon.isDeploying, WanxiangLayoutSync.isSwitching)) {
+            toast(LAYOUT_SWITCH_BUSY_TOAST)
+            return
+        }
         if (RimeDaemon.currentSchemaId == schema) {
             toast("当前就是这个方案")
             return

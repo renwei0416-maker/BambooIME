@@ -106,7 +106,7 @@ class WanxiangDownloadFragment : PaddingPreferenceFragment() {
                         summary =
                             when {
                                 proOutdated -> "${SchemaPackStore.sizeText(SchemaPackStore.PRO_ID)} · 点击重新下载当前变体"
-                                else -> "${SchemaPackStore.sizeText(SchemaPackStore.PRO_ID)} · 带辅助码词库，没有九键"
+                                else -> "${SchemaPackStore.sizeText(SchemaPackStore.PRO_ID)} · 带辅助码词库，26/18/14/9 键通用"
                             },
                     ) {
                         when {

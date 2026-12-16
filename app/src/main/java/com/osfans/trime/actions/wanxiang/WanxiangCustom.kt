@@ -35,7 +35,7 @@ object WanxiangCustom {
     /** Base 包（内置）的 26 键方案 id。 */
     const val SCHEMA_BASE_26 = WANXIANG_SCHEMA_BASE_26
 
-    /** Base 包（内置）的九键方案 id（官方自带，Pro 没有九键）。 */
+    /** 官方 Base 九键方案 id（胶囊可切进官方 T9；键盘 9 键的自建转写走 Base/Pro 主方案）。 */
     const val SCHEMA_BASE_T9 = WANXIANG_SCHEMA_BASE_T9
 
     /** Pro 包（下载）的 26 键方案 id。 */
@@ -67,20 +67,22 @@ object WanxiangCustom {
      * 这次配置该落到哪个包 —— 唯一判据。
      *
      * 辅助码是「选包」的开关：要辅助码就是 Pro（Pro 没有「不用辅助码」这一档），
-     * 不要辅助码就是 Base（Base 词库本来就没有辅码列）。九键只能用 Base。
+     * 不要辅助码就是 Base（Base 词库本来就没有辅码列）。
      */
     fun targetPackage(): String {
         val wantsAux = WanxiangPrefs.aux != WanxiangPrefs.AUX_NONE
-        val slotFitsPro = WanxiangPrefs.layout != WanxiangPrefs.LAYOUT_9
-        return if (wantsAux && slotFitsPro) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
+        return if (wantsAux) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
     }
 
-    /** 包 + 键盘形态 → 该包的方案 id。Pro 没有九键，永远是 26 键那个。 */
-    fun schemaOf(pkgId: String, layout: Int): String = when {
-        pkgId == SchemaPackStore.PRO_ID -> SCHEMA_PRO_26
-        layout == WanxiangPrefs.LAYOUT_9 -> SCHEMA_BASE_T9
-        else -> SCHEMA_BASE_26
-    }
+    /**
+     * 包 + 键盘形态 → 该包的主方案 id。
+     *
+     * 26/18/14/9 键都由同一主方案的 `speller/algebra` 派生（Base `wanxiang`、Pro `wanxiang_pro`），
+     * 所以布局不再决定方案 id；官方 `wanxiang_t9` 只在胶囊切到它时作为 live schema 单独处理。
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun schemaOf(pkgId: String, layout: Int): String =
+        if (pkgId == SchemaPackStore.PRO_ID) SCHEMA_PRO_26 else SCHEMA_BASE_26
 
     /** 方案 id → 它自己的 custom 文件名；目录仍由 pkgId 决定。 */
     fun customFileName(schemaId: String): String = WanxiangPatch.customFileName(schemaId)
@@ -130,6 +132,9 @@ object WanxiangCustom {
     private val MANAGED_KEYS =
         setOf(
             "speller/algebra",
+            "speller/algebra/+",
+            "speller/algebra/0+",
+            "speller/initials",
             "menu/page_size",
             "translator/enable_user_dict",
             "translator/contextual_suggestions",
@@ -173,17 +178,60 @@ object WanxiangCustom {
         // 九键方案有自己的编码，绝不能把 26 键 algebra 写进 wanxiang_t9.custom.yaml。
         if (schemaId == SCHEMA_BASE_T9) return emptyList()
         val fuzzy = WanxiangPrefs.settingsFor(schemaId).fuzzy
+        val aux = if (isPro(pkgId)) {
+            val existing = runCatching {
+                val file = customFileFor(pkgId, schemaId)
+                if (file.isFile) file.readText() else null
+            }.getOrNull()
+            effectiveProAux(WanxiangPrefs.aux, existing)
+        } else {
+            WanxiangPrefs.aux
+        }
         return algebraNodes(
             pkgId = pkgId,
             fuzzy = fuzzy,
             encode = WanxiangPrefs.encode,
             scheme = WanxiangPrefs.scheme,
-            aux = WanxiangPrefs.aux,
+            aux = aux,
             layout = WanxiangPrefs.layout,
         )
     }
 
-    private fun algebraNodes(
+    /**
+     * Pro 的全局辅助码偏好是「不用」时，优先沿用现有 custom 里已经写进去的辅助码，
+     * 没有可沿用的才回退到 Pro 官方默认的「直接辅助」。
+     *
+     * 单靠全局偏好会在「Pro 在用、向导里选了不用/被重置过」时把辅助码节点丢掉；
+     * Pro 词库每个音节都带 `;辅码`，缺了节点会完全打不出字。
+     */
+    internal fun effectiveProAux(preferredAux: Int, existingCustomText: String?): Int {
+        if (preferredAux == WanxiangPrefs.AUX_DIRECT || preferredAux == WanxiangPrefs.AUX_INDIRECT) {
+            return preferredAux
+        }
+        return auxOfCustomText(existingCustomText) ?: WanxiangPrefs.AUX_DIRECT
+    }
+
+    /** 从 custom 文本读出已经写入的 Pro 辅助码节点；只看托管块，忽略注释行。 */
+    internal fun auxOfCustomText(text: String?): Int? {
+        val source = text?.takeIf { hasMarkers(it) }?.let { blockOf(it) } ?: text ?: return null
+        return source.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapNotNull { line ->
+                when {
+                    line.contains("wanxiang_algebra:/pro/直接辅助") -> WanxiangPrefs.AUX_DIRECT
+                    line.contains("wanxiang_algebra:/pro/间接辅助") -> WanxiangPrefs.AUX_INDIRECT
+                    else -> null
+                }
+            }
+            .lastOrNull()
+    }
+
+    /** 旧版同步写出的 Pro 托管块缺少辅助码节点时返回 true，用于同布局场景下也能触发重写修复。 */
+    internal fun proAuxMissingInCustomText(text: String?): Boolean =
+        text != null && hasMarkers(text) && auxOfCustomText(text) == null
+
+    internal fun algebraNodes(
         pkgId: String,
         fuzzy: Set<String>,
         encode: String,
@@ -208,24 +256,117 @@ object WanxiangCustom {
                 WanxiangPrefs.AUX_DIRECT -> nodes += "wanxiang_algebra:/pro/直接辅助"
                 WanxiangPrefs.AUX_INDIRECT -> nodes += "wanxiang_algebra:/pro/间接辅助"
                 // Pro 词库每个音节都带 `;辅码`（如 `ā;ek`），只有挂「直接辅助」/「间接辅助」
-                // 时才会被剥掉。所以 Pro 不存在「不用辅助码」这一档 —— 不用辅助码就配 Base。
-                else -> Unit
+                // 时才会被剥掉。所以 Pro 不存在「不用辅助码」这一档；兜底永远落直接辅助。
+                else -> nodes += "wanxiang_algebra:/pro/直接辅助"
             }
         }
-        nodes += when (layout) {
-            WanxiangPrefs.LAYOUT_18 -> "wanxiang_algebra:/18jian"
-            WanxiangPrefs.LAYOUT_14 -> "wanxiang_algebra:/14jian"
-            else -> "wanxiang_algebra:/26jian"
-        }
+        nodes += layoutAlgebraNodes(layout)
         return nodes
+    }
+
+    /** 九键源规则末尾的无操作标记，用来识别已生成的九键转写；旧版只有 `9jian` 的配置不算。 */
+    internal const val T9_ALGEBRA_MARKER = "xform/⓽//"
+
+    /**
+     * 万象 Lua 识别九键输入法的标记（官方 `wanxiang_t9` 同样用 `xform/ⅱ//`）。
+     *
+     * 主方案原本是 26 键 algebra（小鹤双拼带 `xform/Ⅲ//` 等标记），必须把 `ⅱ` 插到列表下标 0，
+     * 否则 Lua 会先识别出双拼类型，super_processor 会把数字当成选词键（按 8 再按 3 直接选候选）。
+     */
+    internal const val T9_INPUT_METHOD_MARKER = "xform/ⅱ//"
+
+    /**
+     * 九键键位映射。
+     *
+     * 不能直接挂官方 `9jian`：它只把字母折叠成数字，Base/Pro 的双拼方案会产出 `;`（ing）、
+     * Pro 辅助码会带 `/`，且主方案 `initials` 不含数字，结果九键打不出来。
+     * 这里先在无调拼写上做一次性 9 键归一，再把字母（含 Pro 辅助码的大写字母）映射到数字。
+     *
+     * 这些是**字面公式**，必须写进 `speller/algebra/+`。不能塞进 `speller/algebra.__patch`：
+     * librime 的 `__patch` 会把列表里的字符串一律当作引用路径（也不支持列表项直接写公式）。
+     */
+    private val T9_ALGEBRA_RULES = listOf(
+        "erase/.*\\d.*/",
+        "xform/◯/;/",
+        "xlit/;/4/",
+        "xform|/||",
+        "xlit/abcdefghijklmnopqrstuvwxyz/22233344455566677778889999/",
+        "xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/22233344455566677778889999/",
+        T9_ALGEBRA_MARKER,
+    )
+
+    internal fun t9AlgebraRules(): List<String> = T9_ALGEBRA_RULES
+
+    /** 26/18/14/9 键共用的布局转写节点。 */
+    internal fun layoutAlgebraNodes(layout: Int): List<String> = when (layout) {
+        WanxiangPrefs.LAYOUT_18 -> listOf("wanxiang_algebra:/18jian")
+        WanxiangPrefs.LAYOUT_14 -> listOf("wanxiang_algebra:/14jian")
+        // 九键字面公式由 [t9AlgebraRules] 写进 speller/algebra/+，这里没有引用节点。
+        WanxiangPrefs.LAYOUT_9 -> emptyList()
+        else -> listOf("wanxiang_algebra:/26jian")
+    }
+
+    /** 主方案九键额外需要的 initials（官方完整 T9 同样带数字）。 */
+    internal const val T9_INITIALS =
+        "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210/"
+
+    /** 只有 Base/Pro 主方案的九键才补数字 initials；官方 `wanxiang_t9` 本身已有。 */
+    internal fun needsT9Initials(schemaId: String, layout: Int): Boolean =
+        layout == WanxiangPrefs.LAYOUT_9 && schemaId != SCHEMA_BASE_T9
+
+    /** 九键字面公式是否已经以新版形式（`speller/algebra/+`）写入。 */
+    internal fun hasT9AlgebraSection(text: String?): Boolean {
+        val source = text?.takeIf { hasMarkers(it) }?.let { blockOf(it) } ?: text ?: return false
+        return source.lineSequence().any { line ->
+            val t = line.trim()
+            t.startsWith("speller/algebra/+:") || t.startsWith("\"speller/algebra/+\":")
+        }
+    }
+
+    /** 该文件里的九键转写是否已是可生效的新格式（`speller/algebra/+`）。 */
+    fun isT9FormatCurrent(pkgId: String, schemaId: String): Boolean {
+        val file = customFileFor(pkgId, schemaId)
+        if (!file.isFile) return false
+        val text = runCatching { file.readText() }.getOrNull()
+        return hasT9AlgebraSection(text) && hasT9InputMethodMarker(text)
+    }
+
+    /** Lua 是否能在 algebra 开头识别出九键输入法（必须有前置的 `speller/algebra/0+` 标记）。 */
+    internal fun hasT9InputMethodMarker(text: String?): Boolean {
+        val source = text?.takeIf { hasMarkers(it) }?.let { blockOf(it) } ?: text ?: return false
+        var expectMarker = false
+        for (raw in source.lineSequence()) {
+            val t = raw.trim()
+            if (t.isEmpty() || t.startsWith("#")) continue
+            if (expectMarker) return t == "- $T9_INPUT_METHOD_MARKER"
+            if (t == "speller/algebra/0+:" || t == "\"speller/algebra/0+\":") {
+                expectMarker = true
+            }
+        }
+        return false
+    }
+
+    /** 生成托管块里的 algebra 行（纯函数，便于单测校验 `__patch` 与 `/+` 的边界）。 */
+    internal fun algebraSectionLines(nodes: List<String>, t9: Boolean): List<String> = buildList {
+        if (nodes.isNotEmpty()) {
+            add("  speller/algebra:")
+            add("    __patch:")
+            nodes.forEach { add("      - $it") }
+        }
+        if (t9) {
+            add("  speller/algebra/+:")
+            t9AlgebraRules().forEach { add("    - $it") }
+            add("  speller/algebra/0+:")
+            add("    - $T9_INPUT_METHOD_MARKER")
+        }
     }
 
     // ------------------------------------------------------------ 渲染
 
     /**
-     * 重写托管块：algebra（仅 Base 26 / Pro）+ 只与官方默认不同的设置行 + IDS/NNLM。
+     * 重写托管块：algebra（Base / Pro 主方案）+ 只与官方默认不同的设置行 + IDS/NNLM。
      *
-     * 九键没有 algebra；当它所有设置都是默认且没有 IDS/NNLM 时块里只有空 `patch:`，
+     * 官方 T9 不写 algebra；当它所有设置都是默认且没有 IDS/NNLM 时块里只有空 `patch:`，
      * 由调用方删除文件而不是留下无效 YAML。
      */
     private fun renderCustomBlock(
@@ -234,15 +375,18 @@ object WanxiangCustom {
         nodes: List<String>,
         settings: WanxiangSchemaSettings,
         ids: IdsConfig? = idsConfigOrNull(),
+        t9Initials: Boolean = false,
     ): String = buildString {
         val v = WanxiangSchemaDefaults.normalize(schemaId, settings)
         appendLine(BEGIN)
         appendLine("patch:")
-        if (nodes.isNotEmpty()) {
+        val algebraLines = algebraSectionLines(nodes, t9Initials)
+        if (algebraLines.isNotEmpty()) {
             appendLine(SEC_ALGEBRA)
-            appendLine("  speller/algebra:")
-            appendLine("    __patch:")
-            nodes.forEach { appendLine("      - $it") }
+            algebraLines.forEach { appendLine(it) }
+        }
+        if (t9Initials) {
+            appendLine("  speller/initials: $T9_INITIALS")
         }
         val settingLines = WanxiangPatch.settingsLines(schemaId, v)
         var candidateCommented = false
@@ -295,8 +439,7 @@ object WanxiangCustom {
         val live = com.osfans.trime.daemon.RimeDaemon.currentSchemaId
         if (live.isNotBlank() && live != ".default") return live
         return when (SchemaPackageManager.activePackageId) {
-            SchemaPackStore.BASE_ID ->
-                if (WanxiangPrefs.layout == WanxiangPrefs.LAYOUT_9) SCHEMA_BASE_T9 else SCHEMA_BASE_26
+            SchemaPackStore.BASE_ID -> SCHEMA_BASE_26
             SchemaPackStore.PRO_ID -> SCHEMA_PRO_26
             else -> null
         }
@@ -517,6 +660,41 @@ object WanxiangCustom {
         return if (b >= 0 && e > b) text.substring(b, e + END.length) else ""
     }
 
+    private val LAYOUT_ALGEBRA = Regex("""wanxiang_algebra:/(26|18|14)jian\b""")
+
+    /**
+     * 从 custom 全文里读出**实际已经写进去**的键位布局。
+     *
+     * 只看托管块（有标记时；块外用户的注释/旧内容不算）；没有托管块就看全文。
+     * 忽略 `#` 注释行；没有布局节点返回 null（调用方按方案默认 26 处理）。
+     */
+    fun layoutOfCustomText(text: String?): Int? {
+        val source = text?.takeIf { hasMarkers(it) }?.let { blockOf(it) } ?: text ?: return null
+        return source.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapNotNull { line ->
+                LAYOUT_ALGEBRA.find(line)?.groupValues?.get(1)?.toIntOrNull()
+                    ?: if (line.contains(T9_ALGEBRA_MARKER)) WanxiangPrefs.LAYOUT_9 else null
+            }
+            .lastOrNull()
+    }
+
+    /** 读该包该主方案的 custom，返回实际写入的键位布局；没有文件/没有节点返回 null。 */
+    fun appliedLayout(pkgId: String, schemaId: String): Int? {
+        val file = customFileFor(pkgId, schemaId)
+        if (!file.isFile) return null
+        return layoutOfCustomText(runCatching { file.readText() }.getOrNull())
+    }
+
+    /** 当前 Pro custom 的托管块缺辅助码节点（旧版同步写坏过）。 */
+    fun isProAuxMissing(pkgId: String, schemaId: String): Boolean {
+        if (!isPro(pkgId)) return false
+        val file = customFileFor(pkgId, schemaId)
+        if (!file.isFile) return false
+        return proAuxMissingInCustomText(runCatching { file.readText() }.getOrNull())
+    }
+
     /**
      * 只改托管块里由设置页管的行；路径按 `pkgId`（目录）+ [schemaId]（文件名）一起确定。
      *
@@ -527,12 +705,19 @@ object WanxiangCustom {
         schemaId: String,
         settings: WanxiangSchemaSettings,
         ids: IdsConfig? = idsConfigOrNull(),
+        t9Initials: Boolean = false,
     ): String {
         val v = WanxiangSchemaDefaults.normalize(schemaId, settings)
         val lines = block.lines().toMutableList()
 
         lines.removeAll { it.trimStart().startsWith("- wanxiang_algebra:/模糊音_") }
-        if (schemaId == SCHEMA_BASE_T9) removeSection(lines, "speller/algebra")
+        lines.removeAll { it.trimStart().startsWith("speller/initials:") }
+        // `speller/algebra/+` 里的九键公式是生成物，每次合并都按当前布局重建，避免 9→26 后残留。
+        removeSection(lines, "speller/algebra/+")
+        removeSection(lines, "speller/algebra/0+")
+        if (schemaId == SCHEMA_BASE_T9) {
+            removeSection(lines, "speller/algebra")
+        }
         // 部件反查：先整段清掉再按开关插回，避免反复「应用」堆叠出重复行。
         lines.removeAll { line -> IDS_ENGINE_PREFIXES.any { line.trimStart().startsWith(it) } }
         removeSection(lines, "ids_reverse")
@@ -543,6 +728,18 @@ object WanxiangCustom {
         if (wanted.isNotEmpty()) {
             val at = lines.indexOfFirst { it.trim() == "__patch:" }
             if (at >= 0) lines.addAll(at + 1, wanted)
+        }
+        if (t9Initials) {
+            val at = lines.indexOfFirst { it.trim() == END }.let { if (it >= 0) it else lines.size }
+            val t9Lines = buildList {
+                add("  speller/algebra/+:")
+                t9AlgebraRules().forEach { add("    - $it") }
+                add("  speller/algebra/0+:")
+                add("    - $T9_INPUT_METHOD_MARKER")
+            }
+            lines.addAll(at, t9Lines)
+            val afterT9 = lines.indexOfFirst { it.trim() == END }.let { if (it >= 0) it else lines.size }
+            lines.add(afterT9, "  speller/initials: $T9_INITIALS")
         }
 
         val managedPrefixes = listOf(
@@ -637,7 +834,10 @@ object WanxiangCustom {
         val file = customFileFor(pkgId, schemaId)
         val old = if (file.isFile) file.readText() else ""
         val v = WanxiangSchemaDefaults.normalize(schemaId, settings)
-        val base = if (hasMarkers(old)) {
+        val t9 = needsT9Initials(schemaId, WanxiangPrefs.layout)
+        // 旧版把九键字面公式误放进 __patch（会被 librime 当引用，转写整体不生效）；设置页应用时顺手升级。
+        val legacyT9 = t9 && !hasT9AlgebraSection(old)
+        val base = if (hasMarkers(old) && !legacyT9) {
             blockOf(old)
         } else {
             renderCustomBlock(
@@ -646,9 +846,10 @@ object WanxiangCustom {
                 nodes = if (schemaId == SCHEMA_BASE_T9) emptyList() else algebraNodes(pkgId, schemaId),
                 settings = v,
                 ids = ids,
+                t9Initials = t9,
             )
         }
-        val merged = mergeBlock(base, schemaId, v, ids)
+        val merged = mergeBlock(base, schemaId, v, ids, t9)
         if (isEffectivelyEmptyBlock(merged)) {
             if (file.isFile) {
                 backup(file, "reset")
@@ -696,10 +897,6 @@ object WanxiangCustom {
         block: String,
     ) {
         val old = if (file.isFile) runCatching { file.readText() }.getOrNull() else null
-        if (old != null && old.isNotBlank()) {
-            backup(file, if (hasMarkers(old)) "bak" else "bak-legacy")
-        }
-
         val text = when {
             old.isNullOrBlank() -> HEADER + "\n" + block + "\n"
             else -> normalize(old, block)
@@ -709,10 +906,34 @@ object WanxiangCustom {
         check(patches == 1) {
             "wanxiang: ${file.name} 归一化后仍有 $patches 个 patch:，拒绝写入"
         }
+        // 内容没变就不落盘：既不刷新 modified_time，也不产生无意义的备份。
+        // 尤其是 default.custom.yaml —— librime 按文件改动时间判断源文件是否变化，
+        // 只因为签名里的 modified_time 变了就写盘，会触发整个 workspace 重建。
+        if (isUnchangedManagedWrite(file.name, old, text)) return
+        if (old != null && old.isNotBlank()) {
+            backup(file, if (hasMarkers(old)) "bak" else "bak-legacy")
+        }
         // 只有 default.custom.yaml 需要 rime 的 customization 签名块
         val signed = if (file.name == DEFAULT_CUSTOM) CustomSignature.apply(text) else text
         file.writeText(signed)
         Timber.d("wanxiang: wrote ${file.name} (${signed.length} chars, patch=$patches)")
+    }
+
+    /**
+     * 这次写入是否和磁盘内容一样。
+     *
+     * default.custom.yaml 里的 `customization:` 签名带 `modified_time`，每次 apply 都会变，
+     * 所以只比较去掉签名后的正文；其他 custom 文件直接整文比较。
+     * 没有签名块的老文件返回 false，会按新格式补写一次签名。
+     */
+    internal fun isUnchangedManagedWrite(fileName: String, old: String?, next: String): Boolean {
+        if (old == null) return false
+        return if (fileName == DEFAULT_CUSTOM) {
+            CustomSignature.hasSignature(old) &&
+                CustomSignature.strip(old) == CustomSignature.strip(next)
+        } else {
+            old == next
+        }
     }
 
     private fun hasMarkers(text: String): Boolean {
@@ -897,6 +1118,7 @@ object WanxiangCustom {
         if (!SchemaPackStore.isInstalled(pkgId)) return false
         val schemaId = schemaOf(pkgId, WanxiangPrefs.layout)
         val settings = WanxiangPrefs.settingsFor(schemaId)
+        val t9 = needsT9Initials(schemaId, WanxiangPrefs.layout)
         val ok = runCatching {
             val file = customFileFor(pkgId, schemaId)
             val block = renderCustomBlock(
@@ -904,6 +1126,7 @@ object WanxiangCustom {
                 pkgId = pkgId,
                 nodes = algebraNodes(pkgId, schemaId),
                 settings = settings,
+                t9Initials = t9,
             )
             if (isEffectivelyEmptyBlock(block)) {
                 if (file.isFile) {
@@ -1003,13 +1226,9 @@ object WanxiangCustom {
                 else -> "全键盘（26 键）"
             },
         ).append('\n')
-        if (WanxiangPrefs.layout == WanxiangPrefs.LAYOUT_9) {
-            append("编码方案：全拼（九键固定全拼）\n")
-        } else {
-            append("编码方案：").append(
-                if (WanxiangPrefs.encode == WanxiangPrefs.ENCODE_QUANPIN) "全拼" else WanxiangPrefs.scheme,
-            ).append('\n')
-        }
+        append("编码方案：").append(
+            if (WanxiangPrefs.encode == WanxiangPrefs.ENCODE_QUANPIN) "全拼" else WanxiangPrefs.scheme,
+        ).append('\n')
         append("辅助码：").append(
             when (WanxiangPrefs.aux) {
                 WanxiangPrefs.AUX_DIRECT -> "直接辅助"

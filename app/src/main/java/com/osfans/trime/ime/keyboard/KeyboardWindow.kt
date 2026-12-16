@@ -10,12 +10,17 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import androidx.annotation.Keep
 import androidx.core.content.ContextCompat
+import com.osfans.trime.actions.wanxiang.WanxiangCustom
 import com.osfans.trime.actions.wanxiang.WanxiangKeyboard
+import com.osfans.trime.actions.wanxiang.WanxiangLayoutSync
 import com.osfans.trime.actions.wanxiang.WanxiangPrefs
 import com.osfans.trime.R
 import com.osfans.trime.core.RimeMessage
 import com.osfans.trime.core.SchemaItem
+import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.daemon.RimeSession
+import com.osfans.trime.data.packaging.SchemaPackageManager
+import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.data.prefs.PreferenceDelegate
 import com.osfans.trime.data.soundeffect.SoundEffectManager
@@ -162,6 +167,7 @@ class KeyboardWindow :
         //      （主题里 wanxiang / wanxiang_t9 / wanxiang_pro 都有同名键盘），再退到主题默认布局
         // 注意：不再在 onAttached 里按 WanxiangPrefs.layout 强切，避免三套记忆互相覆盖。
         val targetKeyboardId = themeSelectedKeyboardId()
+            ?: wanxiangKeyboardIdOrNull()
             ?: rememberedKeyboardForSchema()
             ?: initializeKeyboardId.takeIf {
                 it.isNotEmpty() && !WanxiangKeyboard.isTransient(it) && presetKeyboardIds.contains(it)
@@ -289,10 +295,9 @@ class KeyboardWindow :
         // 切换键盘会重建 KeyboardView，而 showKeySymbols/showKeyHints 这两个实例字段
         // 只在 Rime 选项「变化」时才会被改写；新建的 view 必须在这里按当前选项
         // 重新初始化一次，否则下滑/左滑隐藏的符号、助记会在切键盘或进出面板后重现。
-        view.showKeySymbols =
-            !runCatching { rime.run { getRuntimeOption("_hide_key_symbol") } }.getOrDefault(false)
-        view.showKeyHints =
-            !runCatching { rime.run { getRuntimeOption("_hide_key_hint") } }.getOrDefault(false)
+        // 选项读取走缓存：部署/重启期间主线程不能同步等 rime-main。
+        view.showKeySymbols = !RimeDaemon.runtimeOption("_hide_key_symbol")
+        view.showKeyHints = !RimeDaemon.runtimeOption("_hide_key_hint")
 
         if (currentKeyboard == null) {
             cachedKeyboards[target] = keyboard to view
@@ -344,8 +349,11 @@ class KeyboardWindow :
      * 其它方案（rime-ice / 自建）没有这层对应关系，改走「按方案记忆」的通用表。
      */
     private fun rememberKeyboardChoice(keyboardId: String) {
-        val schemaId = runCatching { rime.run { statusCached }.schemaId }.getOrNull()
-        if (schemaId.isNullOrEmpty()) return
+        // 部署/重启期间只切键面：不记录 last_keyboard / 按方案记忆 / 布局偏好，
+        // 部署结束后由恢复逻辑按部署前最后一次有效选择恢复。
+        if (RimeDaemon.isDeploying) return
+        val schemaId = runCatching { rime.run { statusCached }.schemaId }.getOrNull().orEmpty()
+        if (schemaId.isEmpty()) return
         // 万象三套方案沿用 layout + last_keyboard；其它方案（rime-ice / 自建）走按方案的通用表
         if (!WanxiangKeyboard.owns(schemaId)) {
             if (WanxiangKeyboard.isRememberable(keyboardId) && presetKeyboardIds.contains(keyboardId)) {
@@ -354,7 +362,6 @@ class KeyboardWindow :
             WanxiangKeyboard.rememberKeyboardFor(schemaId, keyboardId)
             return
         }
-        WanxiangKeyboard.rememberLayout(keyboardId)
         WanxiangKeyboard.rememberKeyboard(keyboardId)
     }
 
@@ -366,13 +373,19 @@ class KeyboardWindow :
      */
     private fun wanxiangKeyboardIdOrNull(): String? {
         if (!WanxiangPrefs.isReady() || !WanxiangPrefs.restoreKeyboard) return null
-        val schemaId = runCatching { rime.run { statusCached }.schemaId }.getOrNull() ?: return null
+        val live = runCatching { rime.run { statusCached }.schemaId }.getOrNull().orEmpty()
+        // 启动 / 部署期间 rime 还没报告当前方案：激活包是万象包时按它的主方案恢复，
+        // 否则键盘会停在旧记忆（例如上次的 18 键）里，直到方案加载完才跳回来。
+        val schemaId = live.ifEmpty { wanxiangFallbackSchemaId() }
         // 只在我们自己的方案上生效。last_keyboard 是万象的全局记录，非万象方案（rime-ice / 自建）
         // 如果也读它，就会被拽回万象上次用的键盘 —— 表现就是「怎么切都回到默认 26 键」。
-        if (!WanxiangKeyboard.owns(schemaId)) return null
-        WanxiangKeyboard.rememberedKeyboard(presetKeyboardIds)?.let { return it }
-        val layout = WanxiangPrefs.layout
-        val target = WanxiangKeyboard.keyboardIdOf(schemaId, layout) ?: return null
+        if (schemaId.isEmpty() || !WanxiangKeyboard.owns(schemaId)) return null
+        val target = WanxiangKeyboard.preferredKeyboardId(
+            schemaId = schemaId,
+            layout = WanxiangPrefs.layout,
+            lastKeyboard = WanxiangPrefs.lastKeyboard,
+            available = presetKeyboardIds,
+        ) ?: return null
         if (target !in presetKeyboardIds) {
             // 主题里没有这个 id 时，既不能「什么都不做」（调用方会退回 .default），
             // 也不能让调用方去猜 —— 直接保持当前键盘，避免 26/T9 之间来回跳。
@@ -383,6 +396,19 @@ class KeyboardWindow :
             return currentKeyboardId.takeIf { it in presetKeyboardIds }
         }
         return target
+    }
+
+    /**
+     * 当前激活包是万象包时，用它默认的主方案 id；
+     * 只在 rime 尚未报告当前方案（启动 / 部署中）时给恢复逻辑兜底。
+     */
+    private fun wanxiangFallbackSchemaId(): String {
+        val pkg = runCatching { SchemaPackageManager.activePackageId }.getOrNull().orEmpty()
+        return when (pkg) {
+            SchemaPackStore.BASE_ID -> WanxiangCustom.SCHEMA_BASE_26
+            SchemaPackStore.PRO_ID -> WanxiangCustom.SCHEMA_PRO_26
+            else -> ""
+        }
     }
 
     /**
@@ -412,7 +438,7 @@ class KeyboardWindow :
         for (id in presetKeyboardIds) {
             if (id == "default" || id.startsWith(".")) continue
             val option = "_keyboard_$id"
-            val enabled = runCatching { rime.run { getRuntimeOption(option) } }.getOrDefault(false)
+            val enabled = RimeDaemon.runtimeOption(option)
             if (enabled) return id
         }
         return null
@@ -514,7 +540,7 @@ class KeyboardWindow :
         }
 
         // 记忆最终键盘ID（排除横屏键盘）
-        if (final != currentKeyboardId) {
+        if (!RimeDaemon.isDeploying && final != currentKeyboardId) {
             internalPrefs.initializeKeyboardId.setValue(final)
         }
 
@@ -535,15 +561,33 @@ class KeyboardWindow :
         currentKeyboardView?.updateSidebarController(newController)
     }
 
-    fun switchKeyboard(to: String, fromUser: Boolean = false) {
+    /**
+     * 切键盘。
+     *
+     * @param fromUser 用户主动选择时记录键盘记忆
+     * @param syncWanxiangLayout 仅「键盘与方案」面板里点布局键盘时为 true：
+     *   写回布局偏好，并在 Base/Pro 主方案下重写转写并部署（自动恢复/主题选项/方案更新都不触发）
+     */
+    fun switchKeyboard(
+        to: String,
+        fromUser: Boolean = false,
+        syncWanxiangLayout: Boolean = false,
+    ) {
         val target = evalKeyboard(to)
         // 计算器键盘：打开临时选项 _bamboo_calc，让 native 引擎把面板送来的
         // 算式字符写进输入缓冲并直算；切到任何别的键盘立即关掉。
         // 选项以 "_" 开头，不会写进用户配置，切换方案时由 librime 自动清理。
-        runCatching {
-            rime.run { setRuntimeOption("_bamboo_calc", target == "calculator") }
-        }.onFailure { Timber.w(it, "切换计算器模式失败: $target") }
+        // 异步投递到 rime-main：rime-main 正在重启/部署时，主线程不能同步等它（切键盘卡顿的根因）。
+        service.postRimeJob {
+            runCatching { setRuntimeOption("_bamboo_calc", target == "calculator") }
+                .onFailure { Timber.w(it, "切换计算器模式失败: $target") }
+        }
         ContextCompat.getMainExecutor(service).execute {
+            // 用户主动切换时先写回键盘记忆；只有面板入口才继续触发布局转写同步。
+            if (fromUser) rememberKeyboardChoice(target)
+            if (syncWanxiangLayout && !RimeDaemon.isDeploying) {
+                WanxiangLayoutSync.onPanelLayoutSelected(RimeDaemon.currentSchemaId, target)
+            }
             if (cachedKeyboards.containsKey(target)) {
                 if (target == currentKeyboardId) {
                     if (currentKeyboard?.isSidebarMode == true) {
@@ -560,7 +604,7 @@ class KeyboardWindow :
                 }
             }
             // 保存上一个键盘ID，用于来源键盘回退（如果不是返回类操作且不是重新弹出则记录）
-            if (to.isNotEmpty() && to !in setOf(".previous", ".last_lock") && !WanxiangKeyboard.isTransient(currentKeyboardId)) {
+            if (!RimeDaemon.isDeploying && to.isNotEmpty() && to !in setOf(".previous", ".last_lock") && !WanxiangKeyboard.isTransient(currentKeyboardId)) {
                 keyboardSourceMap[target] = currentKeyboardId
                 persistKeyboardSourceMap()
             }
@@ -576,11 +620,9 @@ class KeyboardWindow :
                 lastKeyboardId = target
                 currentKeyboard?.refreshKeyBehaviors(targetConfig)
                 currentKeyboardView?.invalidateAllKeys()
-                if (fromUser) rememberKeyboardChoice(target)
                 SoundEffectManager.applyLayoutSoundTheme(targetConfig.soundTheme)
                 return@execute
             }
-            if (fromUser) rememberKeyboardChoice(target)
             cachedKeyboards.remove(target)
             currentKeyboardView?.onDetach()
             currentKeyboard?.lastAsciiMode = rime.run { statusCached }.isAsciiMode
@@ -717,6 +759,7 @@ class KeyboardWindow :
     }
 
     override fun onRimeSchemaUpdated(schema: SchemaItem) {
+        // 方案变化只根据记忆/输入类型恢复键盘，不主动改转写、不部署（转写只在面板切布局时同步）。
         // 算不出目标键盘时保持原样。以前这里硬切 ".default"，它会和 onAttached 里的
         // restoreWanxiangKeyboard() 互相覆盖，表现为「切不到 / 两个键盘来回跳」。
         // 非万象方案换到一个记过键盘的方案时，这里补一次（只限普通文本框，

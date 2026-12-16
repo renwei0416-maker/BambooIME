@@ -83,7 +83,18 @@ class AutoPunctSettingsFragment : PaddingPreferenceFragment() {
                         if (it && !PunctModelActions.isInstalled(requireContext())) promptDownloadModel()
                     }
                     addEnders()
-                    addFallbackSlider(resetters)
+                    addSwitch(
+                        "按字数自动补标点",
+                        "开＝没打标点时，累计到下方字数也补一次标点；" +
+                            "关＝只在手打断句符号时补标点",
+                        default = false,
+                        current = AutoPunctPrefs.fallbackEnabled,
+                        resetters = resetters,
+                    ) {
+                        AutoPunctPrefs.fallbackEnabled = it
+                        rebuildScreen()
+                    }
+                    if (AutoPunctPrefs.fallbackEnabled) addFallbackSlider(resetters)
                     addModelRows()
                 }
 
@@ -321,7 +332,7 @@ class AutoPunctSettingsFragment : PaddingPreferenceFragment() {
     // ═══════════════════════════════════════════════════════════
 
     /** 「没打标点时，攒够多少字也补一次」——滑块 20–120 字，默认 [AutoPunctPrefs.DEFAULT_FALLBACK_HANZI]。 */
-    private fun PreferenceCategory.addFallbackSlider(resetters: MutableList<() -> Unit>) {
+    private fun PreferenceScreen.addFallbackSlider(resetters: MutableList<() -> Unit>) {
         val def = AutoPunctPrefs.DEFAULT_FALLBACK_HANZI
         val pref =
             ValueSliderPreference(requireContext()).apply {

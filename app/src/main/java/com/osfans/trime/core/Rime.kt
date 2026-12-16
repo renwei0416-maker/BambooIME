@@ -107,6 +107,69 @@ class Rime :
         }
     }
 
+    /**
+     * 定向部署单个方案并原地重载，全部在 rime-main 线程内串行完成。
+     *
+     * 不能放到其它线程：librime 的 build 目录缓存文件会被 rime-main 的查表/构图并发使用，
+     * 曾经在 Dispatchers.IO 上 deploy_schema 导致 rime-main SIGSEGV。
+     * 期间屏蔽 SchemaMessage，避免切换中的 `.default` 把键盘带到别的方案。
+     */
+    override suspend fun deploySchemaAndReload(
+        schemaFile: String,
+        schemaId: String,
+    ): Boolean = withRimeContext {
+        try {
+            // 全量部署/重启维护进行中时不能碰 build 目录，交给调用方回退整机重启。
+            if (deploying) return@withRimeContext false
+            if (getCurrentRimeSchema() != schemaId) return@withRimeContext false
+            if (!deployRimeSchemaFile(schemaFile)) {
+                Timber.w("deploySchemaAndReload: deploy failed: %s", schemaFile)
+                return@withRimeContext false
+            }
+            if (getCurrentRimeSchema() != schemaId) return@withRimeContext false
+            val previousSuppress = suppressSchemaMessage
+            suppressSchemaMessage = true
+            val reloaded =
+                try {
+                    selectRimeSchema(".default") &&
+                        (getCurrentRimeSchema() == schemaId || selectRimeSchema(schemaId))
+                } finally {
+                    suppressSchemaMessage = previousSuppress
+                }
+            if (!reloaded) {
+                Timber.w("deploySchemaAndReload: reload failed: %s", schemaId)
+                return@withRimeContext false
+            }
+            val status = getRimeStatus()
+            statusCached = status
+            schemaCached = RimeSchema(status.schemaId.orEmpty().ifEmpty { schemaId })
+            emitResponse()
+            getCurrentRimeSchema() == schemaId
+        } catch (e: Exception) {
+            Timber.w(e, "deploySchemaAndReload failed")
+            false
+        }
+    }
+
+    /**
+     * 在当前 rime-main 线程内做 finalize + startup，**不停止 dispatcher**。
+     *
+     * 原先 restartRime 走 finalize()/startup()：dispatcher 在 STOPPED 窗口里直接向
+     * rime-main 派发任务会抛 "Dispatcher is not in running state!"，键盘绘制/输入一碰就崩。
+     * 这里把重启本身排进 rime-main 队列，期间所有 rime 调用排队等待，不会抛异常；
+     * 启动后 librime 的 maintenance 线程照常按改动项增量部署。
+     */
+    suspend fun restartEngine(): Boolean = withRimeContext {
+        try {
+            exitRime()
+            startRime(false)
+            true
+        } catch (e: Exception) {
+            Timber.w(e, "restartEngine failed")
+            false
+        }
+    }
+
     override suspend fun switchPackage(packageId: String): Boolean = withRimeContext {
         try {
             val oldId = SchemaPackageManager.activePackageId
@@ -333,10 +396,11 @@ class Rime :
         value: Boolean,
     ): Unit = withRimeContext {
         setRimeOption(option, value)
+        RuntimeOptionCache.put(option, value)
     }
 
     override suspend fun getRuntimeOption(option: String): Boolean = withRimeContext {
-        getRimeOption(option)
+        getRimeOption(option).also { RuntimeOptionCache.put(option, it) }
     }
 
     override suspend fun setNullInputType(value: Boolean) = withRimeContext {
@@ -389,14 +453,28 @@ class Rime :
         // 而调试包的版本号跟着 buildVersionName 走的话，每次升版本都白部署一次。
         // 数据文件（schema/词典/主题）真的变了仍会由 DataManager.sync() 触发部署。
         val distroVersion = if (BuildConfig.DEBUG) "dev (shot5: ball-anchored round menu, drag ball)" else BuildConfig.BUILD_VERSION_NAME
-        startupRime(
-            sharedDataDir,
-            userDataDir,
-            distroVersion,
-            needsDeploy,
-            // glog 文件日志只在调试包里开；正式包只写 logcat，避免用户目录被日志撑爆。
-            BuildConfig.DEBUG,
-        )
+        // 先置位：从这一刻起直到 librime 发出 deploy success/failure，键盘切换只切键面，
+        // 不记录键盘记忆，也不做布局 patch/部署。若 startup 没真正排队维护任务（无改动），立即清除。
+        // 引擎（重新）启动会按新配置重设选项，旧缓存不能再给键盘用。
+        RuntimeOptionCache.clear()
+        deploying = true
+        try {
+            val maintenanceStarted =
+                startupRime(
+                    sharedDataDir,
+                    userDataDir,
+                    distroVersion,
+                    needsDeploy,
+                    // glog 文件日志只在调试包里开；正式包只写 logcat，避免用户目录被日志撑爆。
+                    BuildConfig.DEBUG,
+                )
+            if (!maintenanceStarted) {
+                deploying = false
+            }
+        } catch (e: Exception) {
+            deploying = false
+            throw e
+        }
     }
 
     /**
@@ -652,9 +730,20 @@ class Rime :
         }
         lifecycleRegistry.emitState(RimeLifecycle.State.STOPPED)
         unregisterRimeMessageHandler(::handleRimeMessage)
+        deploying = false
     }
 
     companion object {
+        /** librime 维护线程正在部署（deploy start 之后、success/failure 之前）或引擎刚启动。 */
+        @Volatile
+        private var deploying = false
+
+        val isDeploying: Boolean get() = deploying
+
+        /** 定向部署重载时屏蔽 SchemaMessage，避免把键盘切到中转方案。 */
+        @Volatile
+        private var suppressSchemaMessage = false
+
         private val messageFlow_ =
             MutableSharedFlow<RimeMessage<*>>(
                 extraBufferCapacity = 15,
@@ -675,7 +764,7 @@ class Rime :
             versionName: String,
             fullCheck: Boolean,
             logToFile: Boolean,
-        )
+        ): Boolean
 
         @JvmStatic
         external fun exitRime()
@@ -789,6 +878,13 @@ class Rime :
             params: Array<Any>,
         ) {
             val message = RimeMessage.nativeCreate(type, params)
+            if (suppressSchemaMessage && message is RimeMessage.SchemaMessage) return
+            if (message is RimeMessage.OptionMessage) {
+                RuntimeOptionCache.put(message.data.option, message.data.value)
+            }
+            if (message is RimeMessage.DeployMessage) {
+                deploying = message.data == RimeMessage.DeployMessage.State.Start
+            }
             // 候选英文：在消息进 UI 之前把释义填进 comment（没有命中时原样返回同一对象）。
             // 外面再兜一层：词库模块就算类初始化失败，也不能让整条消息通道炸掉。
             val decorated =

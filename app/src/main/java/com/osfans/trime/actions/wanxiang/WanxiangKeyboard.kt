@@ -31,23 +31,73 @@ object WanxiangKeyboard {
     /** 键盘 id -> 形态（用户手动切换时用来回写 prefs）。 */
     private val LAYOUT_OF_KEYBOARD = mapOf(
         "default" to WanxiangPrefs.LAYOUT_26,
+        "wanxiang_26nodigit" to WanxiangPrefs.LAYOUT_26,
+        "qijian" to WanxiangPrefs.LAYOUT_26,
+        "xiaohe" to WanxiangPrefs.LAYOUT_26,
+        "wanxiang_pro" to WanxiangPrefs.LAYOUT_26,
         "wanxiang_18key" to WanxiangPrefs.LAYOUT_18,
         "wanxiang_14key" to WanxiangPrefs.LAYOUT_14,
         "wanxiang_t9" to WanxiangPrefs.LAYOUT_9,
     )
 
+    /** 键盘 id → 键位形态；不是我们的键位键盘（英文/符号等）返回 null。 */
+    fun layoutForKeyboard(keyboardId: String): Int? = LAYOUT_OF_KEYBOARD[keyboardId.trim()]
+
+    /** 布局偏好对应的键盘 id；只用于布局推导，不判断方案归属。 */
+    fun keyboardIdForLayout(layout: Int): String =
+        when (layout) {
+            WanxiangPrefs.LAYOUT_18 -> "wanxiang_18key"
+            WanxiangPrefs.LAYOUT_14 -> "wanxiang_14key"
+            WanxiangPrefs.LAYOUT_9 -> "wanxiang_t9"
+            else -> "default"
+        }
+
     /**
-     * 用户主动切到某个键盘后，把形态记进 prefs。
+     * 纯逻辑：万象方案恢复键盘时该用哪个 id。
      *
-     * 不这样的话，prefs 里永远是他上次在设置页选的那个，
-     * 「进输入框恢复键盘」就会把他手动切的键盘拽回去。
+     * * `last_keyboard` 是中文键位键盘，且形态与 [layout] 一致 → 保留用户选的具体皮肤；
+     * * 形态不一致 → 以 [layout] 为准重新推导（布局偏好是权威，旧记忆不能把布局拽回去，
+     *   之前「选了 26 却掉回 18」就是这里无条件信任了 last_keyboard）；
+     * * 是非键位键盘（`wanxiang_english` 等英文键盘）→ 原样保留：18/14/9 键的中英切换
+     *   本来就是切到英文 26 键键盘上，它表示「英文模式」而不是「选了 26 键布局」，
+     *   不能拿 [layout] 覆盖，也不能因此把布局偏好改成 26；
+     * * 没记过、已不在主题里 → 按 [layout] 推导。
      */
-    fun rememberLayout(keyboardId: String) {
+    fun preferredKeyboardId(
+        schemaId: String,
+        layout: Int,
+        lastKeyboard: String,
+        available: Collection<String>,
+    ): String? {
+        if (!owns(schemaId)) return null
+        val remembered = usableKeyboardId(lastKeyboard, available)
+        if (remembered != null) {
+            val rememberedLayout = layoutForKeyboard(remembered)
+            if (rememberedLayout == null || rememberedLayout == layout) return remembered
+        }
+        return keyboardIdOf(schemaId, layout)
+    }
+
+    /**
+     * 向导里新选布局后，`last_keyboard` 记忆应改成什么（返回 null 表示不用改）。
+     *
+     * 记忆为英文等非键位键盘时不动：它表示英文模式，不是布局；同布局的具体皮肤也不改。
+     */
+    fun layoutChoiceMemory(currentLastKeyboard: String, layout: Int): String? {
+        val current = currentLastKeyboard.trim()
+        if (current.isNotEmpty()) {
+            val currentLayout = layoutForKeyboard(current)
+            if (currentLayout == null || currentLayout == layout) return null
+        }
+        return keyboardIdForLayout(layout)
+    }
+
+    /** 向导选择布局时调用：让键盘记忆与布局偏好保持一致（英文键盘记忆保持不动）。 */
+    fun rememberLayoutChoice(layout: Int) {
         if (!WanxiangPrefs.isReady()) return
-        val layout = LAYOUT_OF_KEYBOARD[keyboardId] ?: return
-        if (WanxiangPrefs.layout == layout) return
-        WanxiangPrefs.layout = layout
-        com.osfans.trime.util.BambooLog.wx.d("restore", "remember layout=$layout by $keyboardId")
+        val next = layoutChoiceMemory(WanxiangPrefs.lastKeyboard, layout) ?: return
+        WanxiangPrefs.lastKeyboard = next
+        com.osfans.trime.util.BambooLog.wx.d("restore", "layout choice=$layout -> keyboard=$next")
     }
 
     /** 借用型键盘：切过去只是临时用一下（打数字/符号/计算），不记。 */
@@ -132,11 +182,6 @@ object WanxiangKeyboard {
 
     fun keyboardIdOf(schemaId: String, layout: Int): String? {
         if (!owns(schemaId)) return null
-        return when (layout) {
-            WanxiangPrefs.LAYOUT_18 -> "wanxiang_18key"
-            WanxiangPrefs.LAYOUT_14 -> "wanxiang_14key"
-            WanxiangPrefs.LAYOUT_9 -> "wanxiang_t9"
-            else -> "default"
-        }
+        return keyboardIdForLayout(layout)
     }
 }
