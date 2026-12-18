@@ -73,7 +73,7 @@ object PackageSchemaList {
      * 把 [block]（已经缩进 2 空格的 `schema_list` 段）合并进 [old]。
      * 有 `patch:` 就替换它下面的同名键，没有就补一个 `patch:` 段。
      */
-    private fun withSchemaList(old: String, block: String): String {
+    internal fun withSchemaList(old: String, block: String): String {
         val lines = old.replace("\r\n", "\n").split("\n").toMutableList()
         // 去掉末尾空行，稍后统一补一个换行
         while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.size - 1)
@@ -84,24 +84,27 @@ object PackageSchemaList {
             return "patch:\n" + block + head
         }
 
-        // patch: 下第一个非空、非注释行的缩进，作为子键缩进基准
-        var childIndent = 2
-        for (i in patchIndex + 1 until lines.size) {
-            val raw = lines[i]
-            if (raw.isBlank() || raw.trimStart().startsWith("#")) continue
-            childIndent = indentOf(raw)
-            break
-        }
-
-        // patch 段结束位置：缩进小于 childIndent 的非空行
+        // patch 段结束位置：patch: 之后第一条顶格的「内容行」。
+        // 空行、注释（无论是否顶格）、缩进更深的行都不结束 patch 段。
+        // 旧实现按「缩进 < childIndent」判断结束且不跳过注释：顶格注释会把 patch 段提前截断，
+        // 于是已有的 schema_list 识别不到、又在 patch: 下补了一份，文件里出现两个 schema_list。
         var end = lines.size
         for (i in patchIndex + 1 until lines.size) {
             val raw = lines[i]
-            if (raw.isBlank()) continue
-            if (indentOf(raw) < childIndent) {
+            if (isIgnorable(raw)) continue
+            if (indentOf(raw) == 0) {
                 end = i
                 break
             }
+        }
+
+        // patch: 下第一个非空、非注释子行的缩进，作为子键缩进基准（只在 patch 段内找）；空 patch 用 2 空格
+        var childIndent = 2
+        for (i in patchIndex + 1 until end) {
+            val raw = lines[i]
+            if (isIgnorable(raw)) continue
+            childIndent = indentOf(raw)
+            break
         }
 
         // 段内是否已有 schema_list
@@ -124,7 +127,7 @@ object PackageSchemaList {
             var stop = end
             for (i in listIndex + 1 until end) {
                 val raw = lines[i]
-                if (raw.isBlank()) continue
+                if (isIgnorable(raw)) continue
                 if (indentOf(raw) <= childIndent) {
                     stop = i
                     break
@@ -145,6 +148,10 @@ object PackageSchemaList {
         while (n < line.length && line[n] == ' ') n++
         return n
     }
+
+    /** 空行或注释行：既不决定缩进，也不结束任何块。 */
+    private fun isIgnorable(line: String): Boolean =
+        line.isBlank() || line.trimStart().startsWith("#")
 
     private fun backup(file: File, content: String) {
         try {

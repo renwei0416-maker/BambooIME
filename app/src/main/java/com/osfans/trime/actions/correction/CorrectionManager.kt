@@ -26,8 +26,9 @@ import java.io.File
  * 纠错候选天然带 `is_correction` + 权重惩罚，落在打对的候选之后。
  */
 object CorrectionManager {
-    private const val MARK_BEGIN = "# >>> bamboo-pinyin-correction"
-    private const val MARK_END = "# <<< bamboo-pinyin-correction"
+    /** 纠错块的起止标记；[com.osfans.trime.actions.wanxiang.WanxiangCustom] 重写托管块时要识别并保留它。 */
+    internal const val MARK_BEGIN = "# >>> bamboo-pinyin-correction"
+    internal const val MARK_END = "# <<< bamboo-pinyin-correction"
 
     private val ROWS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 

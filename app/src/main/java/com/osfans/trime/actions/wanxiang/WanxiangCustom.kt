@@ -7,6 +7,7 @@ package com.osfans.trime.actions.wanxiang
 
 import com.osfans.trime.actions.ids.IdsConfig
 import com.osfans.trime.actions.ids.idsConfigOrNull
+import com.osfans.trime.actions.correction.CorrectionManager
 import com.osfans.trime.data.packaging.CustomSignature
 import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.data.packaging.SchemaPackageManager
@@ -29,6 +30,8 @@ import java.util.Locale
  *  * 没有托管块（旧版本留下的、或 librime 自己重写的）→ 先规范化：
  *    备份成 `*.bak-legacy-*`，把块外我们不管的键（用户加的）搬进新托管块，其余丢弃。
  *  * 我们管的键只有四个 + `schema_list`，见 [MANAGED_KEYS]。
+ *  * `patch:` 段里的注释（包括顶格写的注释）只是注释：不结束该段，也不算子键。
+ *  * 拼音纠错模块写在 `patch:` 里的块（[CorrectionManager] 的两个标记之间）在重写托管块时原样保留。
  */
 object WanxiangCustom {
 
@@ -1007,27 +1010,50 @@ object WanxiangCustom {
     /**
      * 没有（或残缺）托管块时的规范化：保留块外非 patch 内容 + 用户自定义的 patch 子键，
      * 丢掉旧 patch 里我们管的键，最后拼成「一个托管块」。
+     *
+     * 另外处理旧解析把**顶格注释**误当成 patch 段结束留下的两类历史遗留：
+     *  - 没有托管块的旧文件：注释后面的子键不会再被截断成"块外内容"，
+     *    而是按普通用户子键收进托管块（见 [stripPatchBlocks]）；
+     *  - 已经写坏的文件（有托管块，但 `patch:` 外面漂着一段缩进的行）：见 [orphanPatchBody]。
      */
-    private fun normalize(
+    internal fun normalize(
         old: String,
         block: String,
     ): String {
-        var outside = old
-        val b = old.indexOf(BEGIN)
-        val e = old.indexOf(END)
-        if (b >= 0 && e > b) {
-            outside = old.substring(0, b) + "\n" + old.substring(e + END.length)
+        // 拼音纠错模块的块就写在 `patch:` 正下方（落在托管标记区间里）；先把它整块抽出来，
+        // 稍后原样插回托管块内。否则一次切换布局/改设置就会把用户的拼音纠错配置悄悄丢掉。
+        val (oldWithoutCorrection, correction) = extractCorrectionBlock(old)
+        var outside = oldWithoutCorrection
+        val b = oldWithoutCorrection.indexOf(BEGIN)
+        val e = oldWithoutCorrection.indexOf(END)
+        val marked = b >= 0 && e > b
+        // 旧托管块里的用户子键（上次规范化搬进去的、或 applySettings 带着的）也要接着保留：
+        // 只替换我们管的键，不能把用户自己的 patch 子键连同旧块一起丢掉。
+        var regionExtras: List<String> = emptyList()
+        if (marked) {
+            val region = oldWithoutCorrection.substring(b + BEGIN.length, e)
+            regionExtras = stripPatchBlocks(region).second
+            outside = oldWithoutCorrection.substring(0, b) + "\n" + oldWithoutCorrection.substring(e + END.length)
         }
         // 从块外剥掉所有顶层 patch 段，同时收集用户自定义子键
         val (rest, extras) = stripPatchBlocks(outside)
-        val merged = if (extras.isEmpty()) block else insertExtras(block, extras)
-        val head = rest.trim()
+        // 块外漂着的缩进孤儿（旧缺陷写坏的文件）→ 重新缩进后按同一套子键分类收回托管块
+        val orphan = if (marked) orphanPatchBody(rest) else null
+        val rescued = orphan?.let { stripPatchBlocks("patch:\n" + reindentOrphan(it)).second }.orEmpty()
+        // applySettings 传进来的 block 本就是旧托管块（已含用户子键）→ 已经在 block 里的不重复注入
+        val allExtras = (listOfNotNull(correction) + regionExtras + extras + rescued).filter { extra ->
+            val trimmed = extra.trimEnd()
+            trimmed.isNotEmpty() && !block.contains(trimmed)
+        }
+        val merged = if (allExtras.isEmpty()) block else insertExtras(block, allExtras)
+        val head = if (orphan != null) "" else rest.trim()
         return buildString {
             if (head.isNotEmpty()) {
                 appendLine(head)
                 appendLine()
             } else {
                 appendLine(HEADER)
+                appendLine()
             }
             appendLine(merged)
         }
@@ -1042,6 +1068,9 @@ object WanxiangCustom {
         var childIndent = -1
         var currentKey: String? = null
         var currentBlock = mutableListOf<String>()
+        // 还没归属到某个键的注释：patch: 与第一个子键之间、或两个子键之间。
+        // 遇到下一个键时挂到它前面；文件尾/段尾仍无主 → 放进 extras（仍然留在 patch 里）。
+        val pending = mutableListOf<String>()
 
         fun flush() {
             val key = currentKey
@@ -1052,19 +1081,35 @@ object WanxiangCustom {
             currentBlock = mutableListOf()
         }
 
+        fun flushPending() {
+            if (pending.isNotEmpty()) {
+                extras += pending.toList()
+                pending.clear()
+            }
+        }
+
         lines.forEach { line ->
             if (line.startsWith("patch:") && line.trim() == "patch:") {
                 flush()
+                flushPending()
                 inPatch = true
                 childIndent = -1
                 return@forEach
             }
             if (inPatch) {
-                val indent = line.length - line.trimStart().length
                 if (line.isBlank()) return@forEach
+                val starts = line.trimStart()
+                // 注释（无论顶不顶格）只是注释：不结束 patch 段，也不参与子键缩进判定。
+                // 旧实现把顶格的注释当成 patch 段结束，后面的子键被写到 patch: 之外全部失效。
+                if (starts.startsWith("#")) {
+                    pending += line
+                    return@forEach
+                }
+                val indent = line.length - starts.length
                 if (indent == 0) {
                     // patch 段结束，交还给 rest
                     flush()
+                    flushPending()
                     inPatch = false
                     rest += line
                     return@forEach
@@ -1073,18 +1118,101 @@ object WanxiangCustom {
                 if (childIndent < 0) childIndent = indent
                 if (indent == childIndent) {
                     flush()
-                    val key = line.trim().substringBefore(':').trim()
+                    val key = starts.substringBefore(':').trim()
                     currentKey = key
-                    currentBlock = mutableListOf(line)
+                    currentBlock = mutableListOf()
+                    if (pending.isNotEmpty()) {
+                        if (key !in MANAGED_KEYS) {
+                            // 用户子键前面的注释跟着用户块走（保留在托管块里）
+                            currentBlock.addAll(pending)
+                        } else {
+                            // 托管键前面的注释（比如旧版自动生成的分组注释）不保留
+                            extras.addAll(pending)
+                        }
+                        pending.clear()
+                    }
+                    currentBlock += line
                     return@forEach
                 }
-                currentBlock += line
+                // 比子键缩进更深：当前键的续行（或当前键下更深层的子项）
+                if (currentKey != null) {
+                    if (pending.isNotEmpty()) {
+                        currentBlock.addAll(pending)
+                        pending.clear()
+                    }
+                    currentBlock += line
+                }
                 return@forEach
             }
             rest += line
         }
         flush()
+        flushPending()
         return rest.joinToString("\n") to extras
+    }
+
+    /**
+     * 取出拼音纠错模块写在 `patch:` 里的那个块（[CorrectionManager.MARK_BEGIN] 到 MARK_END 的行）。
+     * 返回（去掉该块后的全文, 该块原文或 null）。
+     */
+    private fun extractCorrectionBlock(text: String): Pair<String, String?> {
+        val lines = text.lines()
+        val start = lines.indexOfFirst { it.trimStart().startsWith(CorrectionManager.MARK_BEGIN) }
+        if (start < 0) return text to null
+        val end = (start + 1 until lines.size).firstOrNull {
+            lines[it].trimStart().startsWith(CorrectionManager.MARK_END)
+        } ?: return text to null
+        val block = lines.subList(start, end + 1).joinToString("\n")
+        val rest = (lines.subList(0, start) + lines.subList(end + 1, lines.size)).joinToString("\n")
+        return rest to block
+    }
+
+    /**
+     * 托管块之外遗留的「缩进孤儿」：没有任何顶格键领头的缩进内容。
+     *
+     * 旧缺陷把顶格注释当成 patch 段结束，注释后面的子键被原样写到了 `patch:` 之外
+     * （Rime 只认 `patch:` 里的键，这些内容全部失效）。返回从开头到第一条顶格内容行之前的原文
+     * 供 [normalize] 收回托管块；正常的块外内容（顶格键/注释）返回 null。
+     */
+    internal fun orphanPatchBody(outside: String): String? {
+        val lines = outside.lines()
+        val first = lines.indexOfFirst { it.isNotBlank() && !it.trimStart().startsWith("#") }
+        if (first < 0) return null
+        val head = lines[first]
+        if (head.length == head.trimStart().length) return null
+        val stop = (first + 1 until lines.size).firstOrNull { i ->
+            val t = lines[i].trimStart()
+            t.isNotEmpty() && !t.startsWith("#") && lines[i].length == t.length
+        } ?: lines.size
+        return lines.subList(0, stop).joinToString("\n").trimEnd('\n')
+    }
+
+    /** 把孤儿内容整体缩进到托管块的子键层级（2 空格），保留原有嵌套层级与注释。 */
+    private fun reindentOrphan(orphan: String): String {
+        val lines = orphan.lines()
+        val minIndent = lines.mapNotNull { line ->
+            val t = line.trimStart()
+            if (t.isEmpty() || t.startsWith("#")) null else line.length - t.length
+        }.minOrNull() ?: 0
+        return lines.joinToString("\n") { line ->
+            val t = line.trimStart()
+            when {
+                t.isEmpty() -> ""
+                t.startsWith("#") -> "  $line"
+                else -> "  " + line.drop(minOf(minIndent, line.length - t.length))
+            }
+        }
+    }
+
+    /** 有托管块的文件，块外是否漂着孤儿内容（旧缺陷写坏的文件，启动自检用）。 */
+    private fun hasOrphanOutside(text: String): Boolean {
+        if (!hasMarkers(text)) return false
+        val (withoutCorrection, _) = extractCorrectionBlock(text)
+        val b = withoutCorrection.indexOf(BEGIN)
+        val e = withoutCorrection.indexOf(END)
+        if (b < 0 || e <= b) return false
+        val outside = withoutCorrection.substring(0, b) + "\n" + withoutCorrection.substring(e + END.length)
+        return orphanPatchBody(stripPatchBlocks(outside).first) != null
     }
 
     /** 把用户自定义子键插到托管块里 `# <<< BambooIME managed` 之前。 */
@@ -1243,7 +1371,8 @@ object WanxiangCustom {
     }
 
     /**
-     * 启动时自检：每个方案的 custom（以及 default.custom）出现多个 `patch:` 时就地归一化。
+     * 启动时自检：每个方案的 custom（以及 default.custom）出现多个 `patch:`，
+     * 或托管块外漂着旧缺陷留下的缩进孤儿时就地归一化。
      *
      * @return 是否真的修过
      */
@@ -1260,24 +1389,25 @@ object WanxiangCustom {
                 }
                 schemas.forEach { schemaId ->
                     val f = File(dir, customFileName(schemaId))
-                    val broken = runCatching {
-                        f.isFile && countTopLevelPatches(f.readText()) > 1
-                    }.getOrDefault(false)
-                    if (broken) {
-                        Timber.w("wanxiang: %s/%s 发现重复 patch:，开始归一化", pkgId, schemaId)
+                    if (needsRepair(f)) {
+                        Timber.w("wanxiang: %s/%s 发现重复 patch: 或孤儿内容，开始归一化", pkgId, schemaId)
                         if (applySettings(pkgId, schemaId, WanxiangPrefs.settingsFor(schemaId))) {
                             fixed = true
                         }
                     }
                 }
                 val defaultFile = File(dir, DEFAULT_CUSTOM)
-                val defaultBroken = runCatching {
-                    defaultFile.isFile && countTopLevelPatches(defaultFile.readText()) > 1
-                }.getOrDefault(false)
-                if (defaultBroken && writeSchemaList(pkgId)) fixed = true
+                if (needsRepair(defaultFile) && writeSchemaList(pkgId)) fixed = true
             }
         return fixed
     }
+
+    /** 启动自检判据：顶层 `patch:` 多于一个，或块外漂着旧缺陷写出的缩进孤儿（见 [orphanPatchBody]）。 */
+    private fun needsRepair(file: File): Boolean = runCatching {
+        if (!file.isFile) return@runCatching false
+        val text = file.readText()
+        countTopLevelPatches(text) > 1 || hasOrphanOutside(text)
+    }.getOrDefault(false)
 
     /** 当前生效方案的简要摘要（预览页用）。 */
     fun summary(): String = buildString {
