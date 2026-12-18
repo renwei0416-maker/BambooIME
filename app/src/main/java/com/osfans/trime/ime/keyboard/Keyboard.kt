@@ -16,7 +16,7 @@ import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.data.theme.ThemeResolver
 import com.osfans.trime.data.theme.model.TextKeyboard
 import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
-import com.osfans.trime.ime.sidebar.SidebarLayout
+import com.osfans.trime.ime.pinyinselector.PinyinSelectorLayout
 import com.osfans.trime.util.isLandscape
 import splitties.bitflags.hasFlag
 import splitties.dimensions.dp
@@ -172,7 +172,7 @@ class Keyboard(
         }
     val isLock = selfConfig?.lock ?: false // 切換程序時記憶鍵盤
     val isSidebarMode: Boolean = selfConfig?.sidebarMode ?: false
-    val sidebarLayout: SidebarLayout = SidebarLayout.fromKey(selfConfig?.sidebarLayout)
+    val sidebarLayout: PinyinSelectorLayout = PinyinSelectorLayout.fromKey(selfConfig?.sidebarLayout)
     val isDynamicMode: Boolean = selfConfig?.dynamicMode ?: false
     val dynamicOriginal: String = selfConfig?.dynamicOriginal?.takeIf { it.isNotEmpty() } ?: ".default"
     val sidebarWidth: Float = selfConfig?.sidebarWidth ?: 0.15f

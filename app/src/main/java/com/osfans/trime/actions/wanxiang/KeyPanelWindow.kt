@@ -30,6 +30,7 @@ import android.widget.Toast
 import androidx.core.widget.TextViewCompat
 import com.mikepenz.iconics.IconicsDrawable
 import com.mikepenz.iconics.utils.sizePx
+import com.osfans.trime.TrimeApplication
 import com.osfans.trime.actions.bamboo.AiPanelWindow
 import com.osfans.trime.actions.bamboo.SymbolPanelWindow
 import com.osfans.trime.actions.glossary.GlossaryPrefs
@@ -40,6 +41,7 @@ import com.osfans.trime.actions.ocr.ThemeContrast
 import com.osfans.trime.actions.practice.PracticeGate
 import com.osfans.trime.actions.practice.PracticePrefs
 import com.osfans.trime.data.packaging.PackageSchemaList
+import com.osfans.trime.data.packaging.PackageStateManager
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.data.prefs.AppPrefs
@@ -56,6 +58,11 @@ import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.ime.keyboard.KeyboardWindow
 import com.osfans.trime.ime.window.BoardWindow
 import com.osfans.trime.ime.window.BoardWindowManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
@@ -97,6 +104,9 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
     private var colorKeyText = 0xFFF2F0E8.toInt()
     private var colorSub = 0xFF8A8A80.toInt()
     private var colorAccent = 0xFF6FAE8F.toInt()
+
+    /** 串行化面板切换时的 schema_list 读-改-写（见 [switchSchema]）。 */
+    private val schemaSwitchMutex = Mutex()
 
     override fun onCreateView(): View {
         val created =
@@ -569,8 +579,17 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
     /**
      * 切**当前方案**（不是切偏好）。
      *
-     * 只做三件事：激活方案所在的包 → 把该包的 `schema_list` 写成只剩这个方案 → 部署。
+     * 对齐设置页「方案包管理」的 useSchema：目标没启用就把它**追加**进该包的
+     * `schema_list`（保留其它已启用方案），再 `selectSchema`；同包直接切，只有跨包
+     * （Base ↔ Pro）才走 `switchPackage` 重启一次引擎。这里不部署、不覆盖方案列表、
+     * 也不做任何方案快照恢复。
      * 编码方式/键盘形态/辅助码一律不写：那些归「输入方案配置向导」，这里只切当前用哪个方案。
+     * 包没装或包里没有目标 `<schema>.schema.yaml` 时只提示「未部署该方案」，不写盘不重启。
+     *
+     * 「自动切换布局」开启时，切到 Base/Pro 主方案后键盘仍是现在用的布局类别，所以先按全局
+     * 当前布局把目标方案的转写对齐（见 [WanxiangLayoutSync.prepareLayoutForSchemaSwitch]）：
+     * 跨包预写、随 `switchPackage` 重启的增量部署一并生效；同包切完再定向部署/重载一次。
+     * 官方 T9 与非万象方案不同步转写；方案偏好（全拼/双拼/辅助码）在这里一律不改。
      */
     private fun switchSchema(schema: String) {
         if (isPanelSwitchBlocked(RimeDaemon.isDeploying, WanxiangLayoutSync.isSwitching)) {
@@ -581,23 +600,93 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
             toast("当前就是这个方案")
             return
         }
-        val pkg =
-            if (schema == SCHEMA_PRO) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
-        if (!SchemaPackStore.isInstalled(pkg)) {
-            toast("您没有部署当前方案，进「输入方案配置向导」中可部署。")
+        val pkg = panelSchemaPackage(schema)
+        if (
+            pkg == null ||
+            !isPanelSchemaDeployed(SchemaPackStore.isInstalled(pkg), SchemaPackStore.dir(pkg), schema)
+        ) {
+            toast(SCHEMA_NOT_DEPLOYED_TOAST)
             return
         }
-        toast("正在切到 $schema，部署中…")
-        runCatching {
-            SchemaPackageManager.setActivePackageId(pkg)
-            WanxiangCustom.restoreSnapshot(schema)
-            if (!PackageSchemaList.write(pkg, listOf(schema))) {
-                toast("写方案列表失败：检查 Documents 目录是否可写")
-                return
+        // 切方案连同随后的布局同步/部署视为一次「切换中」：期间面板的布局键盘与胶囊都禁用。
+        if (!WanxiangLayoutSync.tryBeginPanelSwitch()) {
+            toast(LAYOUT_SWITCH_BUSY_TOAST)
+            return
+        }
+        // 只有确实要切换（已通过忙碌/当前相同/未部署校验并占住切换状态）才提示。
+        toast(SCHEMA_SWITCHING_TOAST)
+        TrimeApplication.getInstance().coroutineScope.launch {
+            try {
+                // 读-追加-写要在同一把锁里：快速连点两个胶囊时不能各读旧列表再互相覆盖。
+                val enabled = withContext(Dispatchers.IO) {
+                    schemaSwitchMutex.withLock {
+                        val current = PackageSchemaList.read(pkg)
+                        val wanted = schemasAfterEnabling(current, schema)
+                        if (wanted == current) true else PackageSchemaList.write(pkg, wanted)
+                    }
+                }
+                if (!enabled) {
+                    toast(SCHEMA_LIST_WRITE_FAILED_TOAST)
+                    return@launch
+                }
+                val ime = TrimeInputMethodService.current
+                if (ime == null) {
+                    toast(SCHEMA_SWITCH_FAILED_TOAST)
+                    return@launch
+                }
+                val crossPackage = SchemaPackageManager.activePackageId != pkg
+                // 跨包：预写后的文件随 switchPackage 重启触发的增量部署一并编译。
+                // 同包：selectSchema 不重启引擎，返回 DEPLOY_AFTER_SWITCH，切完再部署/重载。
+                val layoutFlow =
+                    WanxiangLayoutSync.prepareLayoutForSchemaSwitch(
+                        packageId = pkg,
+                        targetSchemaId = schema,
+                        samePackage = !crossPackage,
+                    )
+                // postRimeJob 只投递不挂起：join 等它（含切完后的布局部署）结束，再释放占用标记。
+                val job = ime.postRimeJob {
+                    var ok = true
+                    try {
+                        // 同包只切当前方案，不重启引擎；跨包（Base ↔ Pro）才 switchPackage 重启一次。
+                        // Rime.switchPackage 内部吞掉异常并返回 false，不能只看有没有抛异常。
+                        if (SchemaPackageManager.activePackageId != pkg && !switchPackage(pkg)) {
+                            ok = false
+                        }
+                        if (ok) {
+                            selectSchema(schema)
+                            PackageStateManager.updateSchemaAndTheme(
+                                pkg,
+                                lastSchemaId = schema,
+                                lastThemeId = ThemeManager.prefs.selectedTheme.getValue(),
+                            )
+                        }
+                    } catch (e: Exception) {
+                        ok = false
+                        Timber.w(e, "key panel: switch schema failed")
+                    }
+                    if (ok && layoutFlow == SchemaSwitchLayoutFlow.DEPLOY_AFTER_SWITCH) {
+                        val deployed =
+                            runCatching {
+                                WanxiangLayoutSync.deployAfterSchemaSwitch(pkg, schema)
+                            }.onFailure {
+                                Timber.w(it, "key panel: layout deploy after schema switch failed")
+                            }.getOrDefault(false)
+                        if (!deployed) {
+                            Timber.w(
+                                "key panel: layout for schema %s was not deployed after switching",
+                                schema,
+                            )
+                        }
+                    }
+                    mainHandler.post {
+                        if (ok) rebuild() else toast(SCHEMA_SWITCH_FAILED_TOAST)
+                    }
+                }
+                job.join()
+            } finally {
+                WanxiangLayoutSync.endPanelSwitch()
             }
-            RimeDaemon.restartRime(fullCheck = false)
-        }.onFailure { Timber.w(it, "key panel: switch schema failed") }
-        rebuild()
+        }
     }
 
     // ------------------------------------------------------------ 工具栏设置弹窗

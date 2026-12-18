@@ -33,6 +33,13 @@ object WanxiangPrefs {
     const val ENCODE_QUANPIN = "quanpin"
     const val ENCODE_SHUANGPIN = "shuangpin"
 
+    // ---- 编码区显示方式（只影响显示，不改变输入）
+    const val CODE_DISPLAY_ORIGINAL = "original"
+    const val CODE_DISPLAY_QUANPIN = "quanpin"
+    const val CODE_DISPLAY_SHUANGPIN = "shuangpin"
+    val CODE_DISPLAYS = listOf(CODE_DISPLAY_ORIGINAL, CODE_DISPLAY_QUANPIN, CODE_DISPLAY_SHUANGPIN)
+    val CODE_DISPLAY_LABELS = listOf("原编码", "全拼", "双拼码")
+
     // ---- 辅助码
     const val AUX_NONE = 0
     const val AUX_DIRECT = 1
@@ -69,6 +76,7 @@ object WanxiangPrefs {
     private const val KEY_PANEL_ACTIONS = "panel_actions"
     private const val KEY_ENCODE = "encode"
     private const val KEY_SCHEME = "scheme"
+    private const val KEY_CODE_DISPLAY = "code_display"
     private const val KEY_AUX = "aux"
     private const val KEY_PAGE_SIZE = "page_size"
     private const val KEY_USER_DICT = "user_dict"
@@ -194,6 +202,16 @@ object WanxiangPrefs {
     var scheme: String
         get() = ready().getString(KEY_SCHEME, SCHEMES.first()).orEmpty()
         set(v) = ready().edit { putString(KEY_SCHEME, v) }
+
+    /** 编码区显示方式：原编码（默认，保持现有行为）/ 全拼 / 双拼码。 */
+    var codeDisplay: String
+        get() {
+            val saved = ready().getString(KEY_CODE_DISPLAY, CODE_DISPLAY_ORIGINAL).orEmpty()
+            return if (saved in CODE_DISPLAYS) saved else CODE_DISPLAY_ORIGINAL
+        }
+        set(v) = ready().edit {
+            putString(KEY_CODE_DISPLAY, if (v in CODE_DISPLAYS) v else CODE_DISPLAY_ORIGINAL)
+        }
 
     var aux: Int
         get() = ready().getInt(KEY_AUX, AUX_NONE)
@@ -444,6 +462,7 @@ object WanxiangPrefs {
             putInt(KEY_LAYOUT, LAYOUT_26)
             putString(KEY_ENCODE, ENCODE_QUANPIN)
             putString(KEY_SCHEME, SCHEMES.first())
+            putString(KEY_CODE_DISPLAY, CODE_DISPLAY_ORIGINAL)
             putInt(KEY_AUX, AUX_NONE)
         }
     }

@@ -1,25 +1,25 @@
 {
-  "versionName": "4.1.8",
-  "versionCode": 2026121701,
-  "publishedAt": "2026-12-17",
-  "notes": "万象拼音 Base / Pro 切换 26 / 18 / 14 / 9 键布局时自动同步对应转写并部署，万象设置新增「自动布局切换」开关（默认关闭）；Pro 支持 9 键布局及双拼、辅助码，修复九键模式下数字键被当作候选选择键；修复 Pro 切换布局后丢失辅助码，布局恢复以用户选择的布局为准，部署期间切换键盘只切换键面；修复切换键盘卡顿与偶发崩溃（主线程不再同步等待 Rime 引擎，布局切换改为按需重载、失败自动回退）；自动标点设置新增「按字数自动补标点」开关（默认关闭），开启后按累计字数自动补标点；默认配置仅签名时间变化时不再重复触发部署。配套主题包 themes-4.1.8.zip（内容与 4.1.7 相同）。",
+  "versionName": "4.1.9",
+  "versionCode": 2026121801,
+  "publishedAt": "2026-12-18",
+  "notes": "万象拼音 Base / Pro 新增「编码显示」（原编码 / 全拼 / 双拼码，9 / 18 / 14 键），9 键新增按键组合左侧栏（可点选并退格撤销）；键盘与方案面板 T9 / Base / Pro 改为直接切方案，切换时提示「方案正在切换」，未部署提示「未部署该方案」，开启自动布局切换时同步目标方案布局；修复万象双拼编码显示不随退格缩短、切回输入法无故重新部署；万象布局同步按当前方案包与当前方案处理，支持自定义方案包。配套主题包 themes-4.1.9.zip（内容与 4.1.8 相同）。",
   "apk": {
-    "name": "com.bambooime-4.1.8-arm64-v8a-release.apk",
-    "size": 95805628,
-    "sha256": "d3be97f5942b20f80aacb01b57aa105eb2b0e3204556e1df278b2f0d458572f6",
+    "name": "com.bambooime-4.1.9-arm64-v8a-release.apk",
+    "size": 95866520,
+    "sha256": "6dcfc2a2f87db7ec9f540463c52b95bb0d91a1c1b7721d4b87825f18d0fd1535",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.1.8/com.bambooime-4.1.8-arm64-v8a-release.apk",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.1.8/com.bambooime-4.1.8-arm64-v8a-release.apk"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.1.9/com.bambooime-4.1.9-arm64-v8a-release.apk",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.1.9/com.bambooime-4.1.9-arm64-v8a-release.apk"
     ]
   },
   "themes": {
-    "version": "4.1.8",
-    "name": "themes-4.1.8.zip",
+    "version": "4.1.9",
+    "name": "themes-4.1.9.zip",
     "size": 20257199,
-    "sha256": "0b21f9bd6dba2a53f2c440ec30540c877ad8e876c8d9976f490e7e1714a3ba44",
+    "sha256": "b80e3203570bc7b2cd9bfd79d5c7d6abccd51232d47920299ff5a4c8e0c9c57f",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.1.8/themes-4.1.8.zip",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.1.8/themes-4.1.8.zip"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.1.9/themes-4.1.9.zip",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.1.9/themes-4.1.9.zip"
     ]
   },
   "nnlm": {
@@ -31,5 +31,5 @@
       "https://github.com/renwei0416-maker/BambooIME/releases/download/nnlm-model-2026-11/nnlm.bin"
     ]
   },
-  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.1.8"
+  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.1.9"
 }

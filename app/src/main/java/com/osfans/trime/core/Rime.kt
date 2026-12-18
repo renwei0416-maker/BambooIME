@@ -140,6 +140,11 @@ class Rime :
                 Timber.w("deploySchemaAndReload: reload failed: %s", schemaId)
                 return@withRimeContext false
             }
+            // 定向部署只重编当前方案，不会像 librime 的 workspace_update 那样刷新
+            // 工作区构建水位。不补这一步的话，刚写过的 custom yaml 会让下次引擎启动
+            // （如切到别的输入法再切回来）的 DetectModifications 误判有改动，
+            // 触发一次没人改东西的整机部署。必须在 rime-main 线程里做。
+            WorkspaceBuildTime.markBuilt(File(DataManager.userDataDir, WorkspaceBuildTime.FILE_NAME))
             val status = getRimeStatus()
             statusCached = status
             schemaCached = RimeSchema(status.schemaId.orEmpty().ifEmpty { schemaId })
@@ -619,7 +624,14 @@ class Rime :
             composition
         }
         handleRimeMessage(5, arrayOf(inlinePreedit, compositionCursorPos))
-        handleRimeMessage(6, arrayOf(compositionMsg))
+        // 编码显示层需要原始输入：T9 下 Rime 的 preedit 可能仍是完整拼音，按已输入数字数缩短。
+        val rawInput =
+            if (compositionMsg.length > 0) {
+                runCatching { getRimeRawInput() }.getOrDefault("")
+            } else {
+                ""
+            }
+        handleRimeMessage(6, arrayOf(compositionMsg, rawInput))
     }
 
     private fun handleRimeMessage(it: RimeMessage<*>) {
@@ -698,7 +710,13 @@ class Rime :
         asciiSwitchTipsJob = lifecycleScope.launch {
             delay(1000L)
             val ctx = getRimeContext()
-            handleRimeMessage(6, arrayOf(ctx.composition))
+            val rawInput =
+                if (ctx.composition.length > 0) {
+                    runCatching { getRimeRawInput() }.getOrDefault("")
+                } else {
+                    ""
+                }
+            handleRimeMessage(6, arrayOf(ctx.composition, rawInput))
         }
     }
 

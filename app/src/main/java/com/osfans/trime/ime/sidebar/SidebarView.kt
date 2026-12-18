@@ -1,5 +1,7 @@
 package com.osfans.trime.ime.sidebar
 
+import com.osfans.trime.ime.pinyinselector.PinyinSelectorController
+
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -27,7 +29,7 @@ class SidebarView(
     private val keyboard: Keyboard,
 ) : FrameLayout(context) {
 
-    var onItemSelected: ((SidebarInputController.PinYinToken) -> Unit)? = null
+    var onItemSelected: ((PinyinSelectorController.PinYinToken) -> Unit)? = null
     var onSymbolSelected: ((String) -> Unit)? = null
 
     private val scrollView = ScrollView(context).apply {
@@ -64,7 +66,7 @@ class SidebarView(
         orientation = LinearLayout.VERTICAL
     }
 
-    private var tokens: List<SidebarInputController.PinYinToken> = emptyList()
+    private var tokens: List<PinyinSelectorController.PinYinToken> = emptyList()
     private val defaultSymbols: List<String> = keyboard.sidebarSymbols
 
     private val sidebarBg by lazy {
@@ -218,7 +220,7 @@ class SidebarView(
         }
     }
 
-    fun updateItems(items: List<SidebarInputController.PinYinToken>) {
+    fun updateItems(items: List<PinyinSelectorController.PinYinToken>) {
         tokens = items
 
         if (items.isEmpty()) {
@@ -245,7 +247,7 @@ class SidebarView(
     }
 
     private fun buildTokenViews(
-        items: List<SidebarInputController.PinYinToken>,
+        items: List<PinyinSelectorController.PinYinToken>,
         itemHeight: Int,
     ) {
         currentMode = MODE_TOKENS
@@ -258,7 +260,7 @@ class SidebarView(
     }
 
     private fun updateTokenViewsIncremental(
-        items: List<SidebarInputController.PinYinToken>,
+        items: List<PinyinSelectorController.PinYinToken>,
         itemHeight: Int,
     ) {
         val targetChildCount = items.size * 2 - 1
@@ -324,7 +326,7 @@ class SidebarView(
     }
 
     private fun obtainItemView(
-        token: SidebarInputController.PinYinToken,
+        token: PinyinSelectorController.PinYinToken,
         itemHeight: Int,
     ): FrameLayout {
         val view = if (itemViewPool.isNotEmpty()) {
@@ -392,7 +394,7 @@ class SidebarView(
     }
 
     private fun createItemView(
-        token: SidebarInputController.PinYinToken,
+        token: PinyinSelectorController.PinYinToken,
         itemHeight: Int,
     ): FrameLayout {
         val label = SidebarTextLabel(context).apply {

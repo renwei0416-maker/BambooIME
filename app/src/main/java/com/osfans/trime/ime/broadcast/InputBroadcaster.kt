@@ -58,8 +58,8 @@ class InputBroadcaster : InputBroadcastReceiver {
         receivers.forEach { it.onCandidateListUpdate(data) }
     }
 
-    override fun onCompositionUpdate(data: CompositionProto) {
-        receivers.forEach { it.onCompositionUpdate(data) }
+    override fun onCompositionUpdate(data: CompositionProto, rawInput: String) {
+        receivers.forEach { it.onCompositionUpdate(data, rawInput) }
     }
 
     override fun onCandidateMenuUpdate(data: MenuProto) {

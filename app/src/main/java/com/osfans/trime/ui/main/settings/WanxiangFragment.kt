@@ -30,6 +30,7 @@ import com.osfans.trime.actions.wanxiang.WanxiangPrefs
 import com.osfans.trime.actions.wanxiang.WanxiangSchemaDefaults
 import com.osfans.trime.actions.wanxiang.WanxiangSchemaSettings
 import com.osfans.trime.daemon.RimeDaemon
+import com.osfans.trime.ime.pinyinselector.PinyinSelector
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.ui.common.BambooClick
@@ -171,24 +172,6 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                                 com.osfans.trime.ui.main.NavigationRoute.WanxiangDownload,
                             )
                         }.onFailure { toast("打不开下载页：${it.message}") }
-                    }
-
-                    addRow(
-                        title = "自动布局切换",
-                        summary = if (WanxiangPrefs.autoLayoutSync) {
-                            "开启：切到 26/18/14/9 键时自动改写转写并部署；同布局互切不部署"
-                        } else {
-                            "关闭（默认）：不自动改写转写，也不自动部署"
-                        },
-                        restore = {
-                            WanxiangPrefs.autoLayoutSync = false
-                            refresh()
-                        },
-                    ) {
-                        pickBool("自动布局切换", WanxiangPrefs.autoLayoutSync) { value ->
-                            WanxiangPrefs.autoLayoutSync = value
-                            refresh()
-                        }
                     }
 
                     settingRow(
@@ -564,6 +547,47 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                     }
                 }
 
+                addBambooCategory("布局切换/编码显示", "只影响万象 Base/Pro 的布局自动切换与编码区显示") {
+                    addRow(
+                        title = "自动布局切换",
+                        summary = if (WanxiangPrefs.autoLayoutSync) {
+                            "开启：切到 26/18/14/9 键时自动改写转写并部署；同布局互切不部署"
+                        } else {
+                            "关闭（默认）：不自动改写转写，也不自动部署"
+                        },
+                        restore = {
+                            WanxiangPrefs.autoLayoutSync = false
+                            refresh()
+                        },
+                    ) {
+                        pickBool("自动布局切换", WanxiangPrefs.autoLayoutSync) { value ->
+                            WanxiangPrefs.autoLayoutSync = value
+                            refresh()
+                        }
+                    }
+
+                    addRow(
+                        title = "编码显示",
+                        summary = "万象 Base/Pro 双拼下，T9/18键/14键的布局键盘上的编码显示：${codeDisplayLabel()}",
+                        restore = {
+                            WanxiangPrefs.codeDisplay = WanxiangPrefs.CODE_DISPLAY_ORIGINAL
+                            refresh()
+                            syncSidebarRuntimeOption()
+                        },
+                    ) {
+                        pickInt(
+                            "编码显示",
+                            WanxiangPrefs.CODE_DISPLAY_LABELS.mapIndexed { index, label -> index to label },
+                            WanxiangPrefs.CODE_DISPLAYS.indexOf(WanxiangPrefs.codeDisplay).coerceAtLeast(0),
+                        ) { index ->
+                            WanxiangPrefs.codeDisplay =
+                                WanxiangPrefs.CODE_DISPLAYS.getOrElse(index) { WanxiangPrefs.CODE_DISPLAY_ORIGINAL }
+                            refresh()
+                            syncSidebarRuntimeOption()
+                        }
+                    }
+                }
+
                 addBambooCategory("说明", "装之前先知道这几件事") {
                     addRow(
                         title = "体积与耗时",
@@ -782,6 +806,11 @@ class WanxiangFragment : PaddingPreferenceFragment() {
             "双拼 · ${WanxiangPrefs.scheme}"
         }
 
+    private fun codeDisplayLabel(): String =
+        WanxiangPrefs.CODE_DISPLAY_LABELS[
+            WanxiangPrefs.CODE_DISPLAYS.indexOf(WanxiangPrefs.codeDisplay).coerceAtLeast(0)
+        ]
+
     private fun layoutLabel(): String = when (WanxiangPrefs.layout) {
         WanxiangPrefs.LAYOUT_18 -> "18 键"
         WanxiangPrefs.LAYOUT_14 -> "14 键"
@@ -794,6 +823,13 @@ class WanxiangFragment : PaddingPreferenceFragment() {
         // 重建页面会撞上 requireContext() 抛 "not attached to a context"，直接放弃。
         if (!isAdded || view == null) return
         rebuildPreferencesKeepingScroll { buildScreen() }
+    }
+
+    /** 编码显示档位变化后立刻应用 Rime 的 full_pinyin 运行时选项（切换键盘/重开会话时会再次同步）。 */
+    private fun syncSidebarRuntimeOption() {
+        lifecycleScope.launch {
+            runCatching { rime.runOnReady { PinyinSelector.syncRuntimeOption(this) } }
+        }
     }
 
     private fun pickInt(

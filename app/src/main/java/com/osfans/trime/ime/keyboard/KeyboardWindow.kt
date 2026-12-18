@@ -35,7 +35,8 @@ import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.ime.dynamic.DynamicController
 import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
 import com.osfans.trime.ime.popup.PopupDelegate
-import com.osfans.trime.ime.sidebar.SidebarInputController
+import com.osfans.trime.ime.pinyinselector.PinyinSelectorController
+import com.osfans.trime.ime.pinyinselector.PinyinSelector
 import com.osfans.trime.ime.window.BoardWindow
 import com.osfans.trime.ime.window.ResidentWindow
 import com.osfans.trime.util.isLandscape
@@ -96,13 +97,13 @@ class KeyboardWindow :
             private set
 
         lateinit var currentKeyboard: Keyboard
-        var sidebarController: SidebarInputController? = null
+        var sidebarController: PinyinSelectorController? = null
             private set
         var dynamicController: DynamicController? = null
             private set
     }
 
-    private var sidebarController: SidebarInputController? = null
+    private var sidebarController: PinyinSelectorController? = null
     private var dynamicController: DynamicController? = null
 
     override val key: ResidentWindow.Key
@@ -254,7 +255,13 @@ class KeyboardWindow :
             if (keyboard.isSidebarMode) {
                 sidebarController?.destroy()
                 sidebarController?.clear()
-                SidebarInputController(rime, keyboard.sidebarLayout).also { sidebarController = it }
+                PinyinSelectorController(
+                    rime,
+                    keyboard.sidebarLayout,
+                    layoutProvider = { PinyinSelector.resolve(keyboard.sidebarLayout) },
+                    physicalWriteBack = { PinyinSelector.isManaged() },
+                    codeDisplayModeProvider = { PinyinSelector.selectorCodeDisplayMode() },
+                ).also { sidebarController = it }
             } else {
                 sidebarController?.destroy()
                 sidebarController?.clear()
@@ -322,6 +329,10 @@ class KeyboardWindow :
             }
 
             KeyboardWindow.currentKeyboard = it
+            service.postRimeJob {
+                runCatching { PinyinSelector.syncRuntimeOption(this) }
+                    .onFailure { Timber.w(it, "sync full_pinyin runtime option failed") }
+            }
         }
 
         view.let {
@@ -556,7 +567,15 @@ class KeyboardWindow :
     private fun refreshSidebarForReopen() {
         sidebarController?.destroy()
         sidebarController?.clear()
-        val newController = SidebarInputController(rime, currentKeyboard!!.sidebarLayout).also { sidebarController = it }
+        val currentLayout = currentKeyboard!!.sidebarLayout
+        val newController =
+            PinyinSelectorController(
+                rime,
+                currentLayout,
+                layoutProvider = { PinyinSelector.resolve(currentLayout) },
+                physicalWriteBack = { PinyinSelector.isManaged() },
+                codeDisplayModeProvider = { PinyinSelector.selectorCodeDisplayMode() },
+            ).also { sidebarController = it }
         KeyboardWindow.sidebarController = newController
         currentKeyboardView?.updateSidebarController(newController)
     }
@@ -808,7 +827,15 @@ class KeyboardWindow :
         instance = this
         expandKeypressAreaPref.registerOnChangeListener(onExpandKeypressAreaChangeListener)
         if (sidebarController == null && currentKeyboard?.isSidebarMode == true) {
-            val newController = SidebarInputController(rime, currentKeyboard!!.sidebarLayout)
+            val currentLayout = currentKeyboard!!.sidebarLayout
+            val newController =
+                PinyinSelectorController(
+                    rime,
+                    currentLayout,
+                    layoutProvider = { PinyinSelector.resolve(currentLayout) },
+                    physicalWriteBack = { PinyinSelector.isManaged() },
+                    codeDisplayModeProvider = { PinyinSelector.selectorCodeDisplayMode() },
+                )
             sidebarController = newController
             KeyboardWindow.sidebarController = newController
             currentKeyboardView?.updateSidebarController(newController)

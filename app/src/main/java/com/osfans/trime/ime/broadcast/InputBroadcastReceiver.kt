@@ -24,7 +24,7 @@ interface InputBroadcastReceiver {
 
     fun onCandidateListUpdate(data: RimeMessage.CandidateListMessage.Data) {}
 
-    fun onCompositionUpdate(data: CompositionProto) {}
+    fun onCompositionUpdate(data: CompositionProto, rawInput: String = "") {}
 
     fun onCandidateMenuUpdate(data: MenuProto) {}
 

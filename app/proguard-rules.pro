@@ -49,3 +49,5 @@
 # 整包保留，防止 R8 把暂时没被调用的 nativeRelease 之类裁掉。
 -keep class com.osfans.trime.actions.handwriting.** { *; }
 -keepclasseswithmembernames class com.osfans.trime.actions.handwriting.HandwritingNative { native <methods>; }
+# SnakeYAML references java.beans for JavaBean introspection only; these classes do not exist on Android.
+-dontwarn java.beans.**

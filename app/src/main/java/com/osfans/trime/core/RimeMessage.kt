@@ -82,6 +82,8 @@ sealed class RimeMessage<T>(
 
     data class CompositionMessage(
         override val data: CompositionProto,
+        /** Rime 当前会话的原始输入；T9 编码显示按已输入数字数逐位缩短时使用。 */
+        val rawInput: String = "",
     ) : RimeMessage<CompositionProto>(data) {
         override val messageType = MessageType.Composition
     }
@@ -192,7 +194,10 @@ sealed class RimeMessage<T>(
                 InlinePreeditMessage(params[0] as String, params[1] as? Int ?: 0)
 
             MessageType.Composition ->
-                CompositionMessage(params[0] as CompositionProto)
+                CompositionMessage(
+                    params[0] as CompositionProto,
+                    params.getOrNull(1) as? String ?: "",
+                )
 
             MessageType.Menu ->
                 CandidateMenuMessage(params[0] as MenuProto)

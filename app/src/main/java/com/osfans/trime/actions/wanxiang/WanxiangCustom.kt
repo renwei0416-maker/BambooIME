@@ -43,12 +43,6 @@ object WanxiangCustom {
 
     private const val DEFAULT_CUSTOM = "default.custom.yaml"
 
-    // ---- 方案快照：切换 T9/Base/Pro 时各自恢复「最后一次部署该方案」的 custom 全文 ----
-    private fun snapshotDir(): File =
-        File(appContext.filesDir, "wanxiang-snapshots").apply { mkdirs() }
-
-    private fun snapshotFile(schema: String): File = File(snapshotDir(), "$schema.yaml")
-
     /** 当前该往哪个包写：活动包是 Pro 就写 Pro，否则按 Base。 */
     /** 当前活动包**如果**是我们的 Base/Pro 就返回它，否则 null（分项设置只在这种情况可写）。 */
     fun currentPackage(): String? {
@@ -87,9 +81,13 @@ object WanxiangCustom {
     /** 方案 id → 它自己的 custom 文件名；目录仍由 pkgId 决定。 */
     fun customFileName(schemaId: String): String = WanxiangPatch.customFileName(schemaId)
 
+    /** 指定目录里对应 [schemaId] 的那份 custom 文件；目录不一定是内置 Base/Pro 包。 */
+    fun customFileInDir(dir: File, schemaId: String): File =
+        File(dir, customFileName(schemaId))
+
     /** 包里对应 [schemaId] 的那份 custom 文件。 */
     private fun customFileFor(pkgId: String, schemaId: String): File =
-        File(SchemaPackStore.dir(pkgId), customFileName(schemaId))
+        customFileInDir(SchemaPackStore.dir(pkgId), schemaId)
 
     /**
      * 这个包配置过没有：看它的方案 custom 在不在（Base 两份任一、Pro 一份）。
@@ -106,10 +104,6 @@ object WanxiangCustom {
         }
         return schemas.any { File(dir, customFileName(it)).isFile }
     }
-
-    /** algebra 节点前缀：Base 用 `base/`，Pro 用 `pro/`。 */
-    private fun sectionOf(pkgId: String): String =
-        if (pkgId == SchemaPackStore.PRO_ID) "pro" else "base"
 
     /** 包里装的是不是 Pro（决定辅助码能不能写）。 */
     fun isPro(pkgId: String): Boolean = pkgId == SchemaPackStore.PRO_ID
@@ -198,6 +192,35 @@ object WanxiangCustom {
     }
 
     /**
+     * 按目录里的方案 custom 计算 algebra 节点。
+     *
+     * Base / Pro 语义由 [schemaId] 决定，与目录名是不是内置包无关：用户自己文件夹下的
+     * `wanxiang_pro` 仍要用 `pro/` 节点，`wanxiang` 仍要用 `base/` 节点。
+     */
+    internal fun algebraNodesInDir(dir: File, schemaId: String): List<String> {
+        if (schemaId == SCHEMA_BASE_T9) return emptyList()
+        val pro = schemaId == SCHEMA_PRO_26
+        val fuzzy = WanxiangPrefs.settingsFor(schemaId).fuzzy
+        val aux = if (pro) {
+            val existing = runCatching {
+                val file = customFileInDir(dir, schemaId)
+                if (file.isFile) file.readText() else null
+            }.getOrNull()
+            effectiveProAux(WanxiangPrefs.aux, existing)
+        } else {
+            WanxiangPrefs.aux
+        }
+        return algebraNodes(
+            pro = pro,
+            fuzzy = fuzzy,
+            encode = WanxiangPrefs.encode,
+            scheme = WanxiangPrefs.scheme,
+            aux = aux,
+            layout = WanxiangPrefs.layout,
+        )
+    }
+
+    /**
      * Pro 的全局辅助码偏好是「不用」时，优先沿用现有 custom 里已经写进去的辅助码，
      * 没有可沿用的才回退到 Pro 官方默认的「直接辅助」。
      *
@@ -238,13 +261,23 @@ object WanxiangCustom {
         scheme: String,
         aux: Int,
         layout: Int,
+    ): List<String> = algebraNodes(isPro(pkgId), fuzzy, encode, scheme, aux, layout)
+
+    /** 按「是否 Pro」生成 algebra 节点；目录/包名不参与语义判断。 */
+    internal fun algebraNodes(
+        pro: Boolean,
+        fuzzy: Set<String>,
+        encode: String,
+        scheme: String,
+        aux: Int,
+        layout: Int,
     ): List<String> {
         val nodes = mutableListOf<String>()
         WanxiangPrefs.FUZZY_KEYS.forEach { key ->
             if (fuzzy.contains(key)) nodes += "wanxiang_algebra:/模糊音_$key"
         }
-        // 节点前缀跟着包走：Base 的词库没有辅码列，必须用 base/ 那一套
-        val section = sectionOf(pkgId)
+        // 节点前缀跟着方案语义走：Base 的词库没有辅码列，必须用 base/ 那一套
+        val section = if (pro) "pro" else "base"
         nodes += if (encode == WanxiangPrefs.ENCODE_QUANPIN) {
             "wanxiang_algebra:/$section/全拼"
         } else {
@@ -266,6 +299,15 @@ object WanxiangCustom {
 
     /** 九键源规则末尾的无操作标记，用来识别已生成的九键转写；旧版只有 `9jian` 的配置不算。 */
     internal const val T9_ALGEBRA_MARKER = "xform/⓽//"
+
+    /**
+     * 九键转写「保留小写方案码字母，同时派生数字写法」的格式标记。
+     *
+     * 旧版把字母全部 xlit 成数字，字典索引里只剩数字，读不到方案码；新版照官方
+     * `wanxiang_t9.schema.yaml` 的写法：先 derive 一份大写副本，再把大写 xlit 成数字，
+     * 小写方案码原样保留，所以字母与数字都能命中。旧 custom 缺这一行就判定为过期，自动重写部署。
+     */
+    internal const val T9_CODE_MARKER = "derive/^(.*)$/\\U$1/"
 
     /**
      * 万象 Lua 识别九键输入法的标记（官方 `wanxiang_t9` 同样用 `xform/ⅱ//`）。
@@ -290,7 +332,7 @@ object WanxiangCustom {
         "xform/◯/;/",
         "xlit/;/4/",
         "xform|/||",
-        "xlit/abcdefghijklmnopqrstuvwxyz/22233344455566677778889999/",
+        T9_CODE_MARKER,
         "xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/22233344455566677778889999/",
         T9_ALGEBRA_MARKER,
     )
@@ -325,10 +367,21 @@ object WanxiangCustom {
 
     /** 该文件里的九键转写是否已是可生效的新格式（`speller/algebra/+`）。 */
     fun isT9FormatCurrent(pkgId: String, schemaId: String): Boolean {
-        val file = customFileFor(pkgId, schemaId)
+        return isT9FormatCurrentInDir(SchemaPackStore.dir(pkgId), schemaId)
+    }
+
+    /** 指定目录里的九键转写是否已是可生效的新格式（`speller/algebra/+`）。 */
+    fun isT9FormatCurrentInDir(dir: File, schemaId: String): Boolean {
+        val file = customFileInDir(dir, schemaId)
         if (!file.isFile) return false
         val text = runCatching { file.readText() }.getOrNull()
-        return hasT9AlgebraSection(text) && hasT9InputMethodMarker(text)
+        return hasT9AlgebraSection(text) && hasT9InputMethodMarker(text) && hasT9CodeMarker(text)
+    }
+
+    /** 九键 algebra 是否已是保留小写方案码 + 派生数字的新格式（旧版字母全转数字的不算）。 */
+    internal fun hasT9CodeMarker(text: String?): Boolean {
+        val source = text?.takeIf { hasMarkers(it) }?.let { blockOf(it) } ?: text ?: return false
+        return source.lineSequence().any { it.trim() == "- $T9_CODE_MARKER" }
     }
 
     /** Lua 是否能在 algebra 开头识别出九键输入法（必须有前置的 `speller/algebra/0+` 标记）。 */
@@ -682,7 +735,12 @@ object WanxiangCustom {
 
     /** 读该包该主方案的 custom，返回实际写入的键位布局；没有文件/没有节点返回 null。 */
     fun appliedLayout(pkgId: String, schemaId: String): Int? {
-        val file = customFileFor(pkgId, schemaId)
+        return appliedLayoutInDir(SchemaPackStore.dir(pkgId), schemaId)
+    }
+
+    /** 读指定目录里该主方案的 custom，返回实际写入的键位布局；没有文件/没有节点返回 null。 */
+    fun appliedLayoutInDir(dir: File, schemaId: String): Int? {
+        val file = customFileInDir(dir, schemaId)
         if (!file.isFile) return null
         return layoutOfCustomText(runCatching { file.readText() }.getOrNull())
     }
@@ -690,7 +748,12 @@ object WanxiangCustom {
     /** 当前 Pro custom 的托管块缺辅助码节点（旧版同步写坏过）。 */
     fun isProAuxMissing(pkgId: String, schemaId: String): Boolean {
         if (!isPro(pkgId)) return false
-        val file = customFileFor(pkgId, schemaId)
+        return isProAuxMissingInDir(SchemaPackStore.dir(pkgId), schemaId)
+    }
+
+    /** 指定目录里的 Pro custom 托管块缺辅助码节点（旧版同步写坏过）。 */
+    fun isProAuxMissingInDir(dir: File, schemaId: String): Boolean {
+        val file = customFileInDir(dir, schemaId)
         if (!file.isFile) return false
         return proAuxMissingInCustomText(runCatching { file.readText() }.getOrNull())
     }
@@ -858,7 +921,6 @@ object WanxiangCustom {
         } else {
             writeManaged(file, merged)
         }
-        captureSnapshot(pkgId, schemaId)
         WanxiangPrefs.markApplied(schemaId, v)
         true
     }.getOrElse {
@@ -1141,42 +1203,43 @@ object WanxiangCustom {
 
         if (ok) {
             WanxiangPrefs.markApplied(schemaId, settings)
-            captureSnapshot(pkgId, schemaId)
         }
         return ok
     }
 
-    /** 部署写盘成功后，把该方案当前 custom 全文存成快照（切换时恢复用）。 */
-    private fun captureSnapshot(pkgId: String, schemaId: String) {
-        runCatching {
-            val custom = customFileFor(pkgId, schemaId)
-            if (custom.isFile) {
-                custom.copyTo(snapshotFile(schemaId), overwrite = true)
-            } else {
-                snapshotFile(schemaId).delete()
-            }
-        }.onFailure { Timber.w(it, "wanxiang: capture snapshot $schemaId failed") }
-    }
-
     /**
-     * 切到 [schema] 前调用：把该方案「最后一次部署」的 custom 全文原样拷回。
+     * 只重写指定目录里 [schemaId] 方案的 custom 托管块（布局同步用）。返回是否写盘成功。
      *
-     * 三个方案各用各的 custom 文件和快照；没有快照就保持现状，不再拿 Base 的块去生成九键。
+     * 目录可以是内置 Base/Pro 包，也可以是用户自己建的万象方案目录；Base/Pro 语义由
+     * [schemaId] 决定，不按目录名判断。与 [writeAll] 不同，这里不改 `default.custom.yaml`
+     * 的 `schema_list`。
      */
-    fun restoreSnapshot(schema: String) {
-        if (schema != SCHEMA_BASE_26 && schema != SCHEMA_BASE_T9 && schema != SCHEMA_PRO_26) return
-        runCatching {
-            val pkg =
-                if (schema == SCHEMA_PRO_26) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
-            val target = customFileFor(pkg, schema)
-            val snap = snapshotFile(schema)
-            if (snap.isFile) {
-                val content = snap.readText()
-                if (target.isFile && target.readText() == content) return@runCatching
-                backup(target, "switch")
-                target.writeText(content)
+    fun writeLayoutInDir(dir: File, schemaId: String): Boolean {
+        if (!dir.isDirectory) return false
+        val settings = WanxiangPrefs.settingsFor(schemaId)
+        val t9 = needsT9Initials(schemaId, WanxiangPrefs.layout)
+        val ok = runCatching {
+            val file = customFileInDir(dir, schemaId)
+            val block = renderCustomBlock(
+                schemaId = schemaId,
+                pkgId = if (schemaId == SCHEMA_PRO_26) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID,
+                nodes = algebraNodesInDir(dir, schemaId),
+                settings = settings,
+                t9Initials = t9,
+            )
+            if (isEffectivelyEmptyBlock(block)) {
+                if (file.isFile) {
+                    backup(file, "reset")
+                    file.delete()
+                }
+            } else {
+                writeManaged(file, block)
             }
-        }.onFailure { Timber.w(it, "wanxiang: restore snapshot $schema failed") }
+        }.onFailure { Timber.w(it, "wanxiang: write layout custom of %s failed", dir) }
+            .isSuccess
+
+        if (ok) WanxiangPrefs.markApplied(schemaId, settings)
+        return ok
     }
 
     /**

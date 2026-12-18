@@ -21,7 +21,7 @@ import com.osfans.trime.data.theme.Theme
 import com.osfans.trime.ime.broadcast.EnterKeyDisplayDelegate
 import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.ime.popup.PopupDelegate
-import com.osfans.trime.ime.sidebar.SidebarInputController
+import com.osfans.trime.ime.pinyinselector.PinyinSelectorController
 import com.osfans.trime.ime.sidebar.SidebarView
 import com.osfans.trime.ime.voice.WaveformView
 import com.osfans.trime.link.AsrkbSpeechClient
@@ -42,7 +42,7 @@ class KeyboardView(
     val service: TrimeInputMethodService,
     private val keyboardActionListener: KeyboardActionListener,
     private val enterKeyDisplay: EnterKeyDisplayDelegate,
-    private val sidebarController: SidebarInputController? = null,
+    private val sidebarController: PinyinSelectorController? = null,
 ) : FrameLayout(context) {
 
     private val keys get() = keyboard.keys
@@ -78,9 +78,9 @@ class KeyboardView(
         createSidebarWithController(controller)
     }
 
-    fun getSidebarController(): SidebarInputController? = sidebarController
+    fun getSidebarController(): PinyinSelectorController? = sidebarController
 
-    fun updateSidebarController(controller: SidebarInputController?) {
+    fun updateSidebarController(controller: PinyinSelectorController?) {
         sidebar?.let { removeView(it) }
         sidebar = null
         if (controller != null && keyboard.isSidebarMode) {
@@ -100,7 +100,7 @@ class KeyboardView(
         view.translationX = x
     }
 
-    private fun createSidebarWithController(controller: SidebarInputController) {
+    private fun createSidebarWithController(controller: PinyinSelectorController) {
         val sidebarWidth = (keyboard.minWidth * keyboard.sidebarWidth).toInt()
         val sidebarHeight = keyboard.getSidebarHeight()
         val isRight = keyboard.sidebarPosition == "right"

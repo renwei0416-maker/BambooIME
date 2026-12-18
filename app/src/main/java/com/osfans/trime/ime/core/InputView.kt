@@ -67,6 +67,7 @@ import com.osfans.trime.ime.composition.SyncInputTextFormatter
 import com.osfans.trime.ime.composition.TargetTextSnapshot
 import com.osfans.trime.ime.dependency.InputDependencyManager
 import com.osfans.trime.ime.keyboard.CommonKeyboardActionListener
+import com.osfans.trime.ime.pinyinselector.PinyinSelector
 import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
 import com.osfans.trime.ime.keyboard.KeyboardWindow
 import com.osfans.trime.ime.popup.PopupDelegate
@@ -1388,6 +1389,10 @@ class InputView(
                 broadcaster.onRimeSchemaUpdated(it.data)
 
                 windowManager.attachWindow(KeyboardWindow)
+                // 切换方案后 Rime 会重置运行时选项：重新按当前方案/偏好同步 full_pinyin。
+                service.lifecycleScope.launch {
+                    runCatching { rime.runOnReady { PinyinSelector.syncRuntimeOption(this) } }
+                }
             }
 
             is RimeMessage.OptionMessage -> {
@@ -1423,12 +1428,13 @@ class InputView(
             }
 
             is RimeMessage.CompositionMessage -> {
-                val data = if (effectiveWindowMode == PopupCandidatesMode.ALWAYS_SHOW) {
+                val alwaysShow = effectiveWindowMode == PopupCandidatesMode.ALWAYS_SHOW
+                val data = if (alwaysShow) {
                     CompositionProto()
                 } else {
                     it.data
                 }
-                broadcaster.onCompositionUpdate(data)
+                broadcaster.onCompositionUpdate(data, if (alwaysShow) "" else it.rawInput)
             }
 
             is RimeMessage.CandidateMenuMessage -> {

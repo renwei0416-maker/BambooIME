@@ -68,6 +68,7 @@ class CandidatesView(
 
     private var menu = MenuProto()
     private var composition = CompositionProto()
+    private var rawInput = ""
 
     private val anchorPosition = RectF()
     private val parentSize = floatArrayOf(0f, 0f)
@@ -128,7 +129,8 @@ class CandidatesView(
         when (it) {
             is RimeMessage.CompositionMessage -> {
                 composition = it.data
-                preeditUi.update(composition)
+                rawInput = it.rawInput
+                preeditUi.update(composition, rawInput)
                 preeditUi.root.visibility = if (preeditUi.visible) VISIBLE else GONE
             }
 
@@ -142,14 +144,14 @@ class CandidatesView(
     }
 
     fun refreshPreedit() {
-        preeditUi.update(composition)
+        preeditUi.update(composition, rawInput)
         preeditUi.root.visibility = if (preeditUi.visible) VISIBLE else GONE
     }
     private fun evaluateVisibility(): Boolean = !composition.preedit.isNullOrEmpty() ||
         menu.candidates.isNotEmpty()
 
     private fun updateUi() {
-        preeditUi.update(composition)
+        preeditUi.update(composition, rawInput)
         preeditUi.root.visibility = if (preeditUi.visible) VISIBLE else GONE
         // if CandidatesView can be shown, rime engine is ready most of the time,
         // so it should be safety to get option immediately

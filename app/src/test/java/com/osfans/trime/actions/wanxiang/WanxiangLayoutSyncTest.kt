@@ -42,7 +42,7 @@ class WanxiangLayoutSyncTest :
                     "xform/◯/;/",
                     "xlit/;/4/",
                     "xform|/||",
-                    "xlit/abcdefghijklmnopqrstuvwxyz/22233344455566677778889999/",
+                    "derive/^(.*)$/\\U$1/",
                     "xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/22233344455566677778889999/",
                     WanxiangCustom.T9_ALGEBRA_MARKER,
                 )
@@ -96,6 +96,45 @@ class WanxiangLayoutSyncTest :
             ) shouldBe false
             WanxiangCustom.hasT9AlgebraSection(null) shouldBe false
             WanxiangCustom.hasT9AlgebraSection("") shouldBe false
+        }
+
+        "旧版九键把字母全转成数字、没有 derive 标记，不算当前格式（会触发重写）" {
+            val oldT9 = """
+                patch:
+                  speller/algebra/+:
+                    - xlit/abcdefghijklmnopqrstuvwxyz/22233344455566677778889999/
+                    - xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/22233344455566677778889999/
+                    - ${WanxiangCustom.T9_ALGEBRA_MARKER}
+                  speller/algebra/0+:
+                    - ${WanxiangCustom.T9_INPUT_METHOD_MARKER}
+                """.trimIndent()
+            WanxiangCustom.hasT9AlgebraSection(oldT9) shouldBe true
+            WanxiangCustom.hasT9InputMethodMarker(oldT9) shouldBe true
+            WanxiangCustom.hasT9CodeMarker(oldT9) shouldBe false
+            WanxiangCustom.hasT9CodeMarker(null) shouldBe false
+            WanxiangCustom.hasT9CodeMarker("") shouldBe false
+
+            val currentT9 = """
+                patch:
+                  speller/algebra/+:
+                    - erase/.*\d.*/
+                    - ${WanxiangCustom.T9_CODE_MARKER}
+                    - xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/22233344455566677778889999/
+                    - ${WanxiangCustom.T9_ALGEBRA_MARKER}
+                  speller/algebra/0+:
+                    - ${WanxiangCustom.T9_INPUT_METHOD_MARKER}
+                """.trimIndent()
+            WanxiangCustom.hasT9CodeMarker(currentT9) shouldBe true
+            WanxiangCustom.hasT9CodeMarker(
+                """
+                    patch:
+                      speller/algebra/+:
+                        - ${WanxiangCustom.T9_CODE_MARKER}
+                    $begin
+                    - ${WanxiangCustom.T9_ALGEBRA_MARKER}
+                    $end
+                """.trimIndent(),
+            ) shouldBe false
         }
 
         "hasT9InputMethodMarker 要求 speller/algebra/0+ 下的第一个列表项是 xform/ⅱ//" {
@@ -463,5 +502,306 @@ class WanxiangLayoutSyncTest :
             schemaSourceFile(dir, WanxiangCustom.SCHEMA_BASE_26) shouldBe
                 java.io.File(dir, "${WanxiangCustom.SCHEMA_BASE_26}.schema.yaml")
             schemaSourceFile(dir, "wanxiang").name shouldBe "wanxiang.schema.yaml"
+        }
+
+        "面板 T9/Base/Pro 胶囊各落到对应方案包，其它方案不猜包" {
+            // 胶囊绑定的三个常量就是面板要切的三个 schema
+            KeyPanelWindow.SCHEMA_T9 shouldBe WanxiangCustom.SCHEMA_BASE_T9
+            KeyPanelWindow.SCHEMA_BASE shouldBe WanxiangCustom.SCHEMA_BASE_26
+            KeyPanelWindow.SCHEMA_PRO shouldBe WanxiangCustom.SCHEMA_PRO_26
+
+            panelSchemaPackage(KeyPanelWindow.SCHEMA_T9) shouldBe SchemaPackStore.BASE_ID
+            panelSchemaPackage(KeyPanelWindow.SCHEMA_BASE) shouldBe SchemaPackStore.BASE_ID
+            panelSchemaPackage(KeyPanelWindow.SCHEMA_PRO) shouldBe SchemaPackStore.PRO_ID
+
+            listOf(
+                "wanxiang_english",
+                "wanxiang_abbrev",
+                "wanxiang_t9i",
+                "wanxiang_pro_t9",
+                "",
+            ).forEach { schema ->
+                panelSchemaPackage(schema) shouldBe null
+            }
+        }
+
+        "面板只在包已装且包目录里存在同名源文件时放行切换" {
+            val dir = java.nio.file.Files.createTempDirectory("bamboo-panel-schema").toFile()
+            try {
+                val installed = true
+
+                // 包已装但目录里没有同名 schema 源文件：不放行
+                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
+
+                // 名字必须精确：只有 wanxiang.schema.yaml 不会让 wanxiang_t9 可用
+                java.io.File(dir, "wanxiang.schema.yaml").writeText("schema:\n  schema_id: wanxiang\n")
+                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_BASE_26) shouldBe true
+                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
+                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_PRO_26) shouldBe false
+
+                java.io.File(dir, "wanxiang_t9.schema.yaml").writeText("schema:\n  schema_id: wanxiang_t9\n")
+                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe true
+
+                // 包没装（没有 pkg-manifest.json）时即使目录里残留源文件也不放行
+                isPanelSchemaDeployed(false, dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
+
+                // 包目录不存在时也不放行
+                isPanelSchemaDeployed(
+                    installed,
+                    java.io.File(dir, "no-such-package"),
+                    WanxiangCustom.SCHEMA_BASE_26,
+                ) shouldBe false
+
+                // 未部署只提示，不进入追加/写盘/重启路径
+                SCHEMA_NOT_DEPLOYED_TOAST shouldBe "未部署该方案"
+                SCHEMA_LIST_WRITE_FAILED_TOAST shouldBe "写入方案列表失败"
+                SCHEMA_SWITCH_FAILED_TOAST shouldBe "切换失败，稍后再试"
+                // 通过校验、真正开始切换时提示「方案正在切换」
+                SCHEMA_SWITCHING_TOAST shouldBe "方案正在切换"
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+        "面板切换未启用的方案时追加启用，保留其它已启用项且不重复" {
+            // 对齐设置页「方案包管理」：未启用 → 追加到现有列表，而不是覆盖成只剩目标
+            schemasAfterEnabling(emptyList(), WanxiangCustom.SCHEMA_BASE_T9) shouldBe
+                listOf(WanxiangCustom.SCHEMA_BASE_T9)
+            schemasAfterEnabling(
+                listOf(WanxiangCustom.SCHEMA_BASE_26),
+                WanxiangCustom.SCHEMA_BASE_T9,
+            ) shouldBe
+                listOf(WanxiangCustom.SCHEMA_BASE_26, WanxiangCustom.SCHEMA_BASE_T9)
+            schemasAfterEnabling(
+                listOf(
+                    WanxiangCustom.SCHEMA_BASE_26,
+                    WanxiangCustom.SCHEMA_BASE_T9,
+                    WanxiangCustom.SCHEMA_PRO_26,
+                ),
+                WanxiangCustom.SCHEMA_BASE_26,
+            ) shouldBe
+                listOf(
+                    WanxiangCustom.SCHEMA_BASE_26,
+                    WanxiangCustom.SCHEMA_BASE_T9,
+                    WanxiangCustom.SCHEMA_PRO_26,
+                )
+
+            // 已启用：原样返回，不重复追加
+            schemasAfterEnabling(
+                listOf(WanxiangCustom.SCHEMA_BASE_26, WanxiangCustom.SCHEMA_BASE_T9),
+                WanxiangCustom.SCHEMA_BASE_T9,
+            ) shouldBe listOf(WanxiangCustom.SCHEMA_BASE_26, WanxiangCustom.SCHEMA_BASE_T9)
+
+            // 反过来切回 Base 也不丢 T9；重复项收敛但顺序不变
+            schemasAfterEnabling(
+                listOf(WanxiangCustom.SCHEMA_BASE_T9, WanxiangCustom.SCHEMA_BASE_T9),
+                WanxiangCustom.SCHEMA_BASE_26,
+            ) shouldBe
+                listOf(WanxiangCustom.SCHEMA_BASE_T9, WanxiangCustom.SCHEMA_BASE_26)
+            schemasAfterEnabling(
+                listOf(WanxiangCustom.SCHEMA_PRO_26),
+                WanxiangCustom.SCHEMA_BASE_T9,
+            ) shouldBe
+                listOf(WanxiangCustom.SCHEMA_PRO_26, WanxiangCustom.SCHEMA_BASE_T9)
+        }
+
+        "胶囊切方案：只有自动切换布局开启且目标是 Base/Pro 主方案才同步转写" {
+            // 自动同步关闭：只切方案，任何目标都不碰转写
+            shouldSyncLayoutOnSchemaSwitch(false, WanxiangCustom.SCHEMA_BASE_26) shouldBe false
+            shouldSyncLayoutOnSchemaSwitch(false, WanxiangCustom.SCHEMA_PRO_26) shouldBe false
+            shouldSyncLayoutOnSchemaSwitch(false, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
+
+            // 开启：Base/Pro 主方案要同步；官方 T9 与非万象方案一律不碰
+            shouldSyncLayoutOnSchemaSwitch(true, WanxiangCustom.SCHEMA_BASE_26) shouldBe true
+            shouldSyncLayoutOnSchemaSwitch(true, WanxiangCustom.SCHEMA_PRO_26) shouldBe true
+            shouldSyncLayoutOnSchemaSwitch(true, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
+            shouldSyncLayoutOnSchemaSwitch(true, "luna_pinyin") shouldBe false
+            shouldSyncLayoutOnSchemaSwitch(true, "wanxiang_t9_custom") shouldBe false
+        }
+
+        "胶囊切方案后的布局动作：跨包预写随重启部署，同包切完再部署一次" {
+            // 关开关：纯切换，不预写也不补部署
+            schemaSwitchLayoutFlow(false, WanxiangCustom.SCHEMA_BASE_26, samePackage = true) shouldBe
+                SchemaSwitchLayoutFlow.NONE
+            schemaSwitchLayoutFlow(false, WanxiangCustom.SCHEMA_PRO_26, samePackage = false) shouldBe
+                SchemaSwitchLayoutFlow.NONE
+
+            // 官方 T9 不是自动转写目标：即使自动同步开着也纯切换（Pro → T9 的跨包同理）
+            schemaSwitchLayoutFlow(true, WanxiangCustom.SCHEMA_BASE_T9, samePackage = true) shouldBe
+                SchemaSwitchLayoutFlow.NONE
+            schemaSwitchLayoutFlow(true, WanxiangCustom.SCHEMA_BASE_T9, samePackage = false) shouldBe
+                SchemaSwitchLayoutFlow.NONE
+
+            // 同包（T9→Base、切到当前活动包里的 Pro）：selectSchema 不重启引擎，切完要部署/重载
+            schemaSwitchLayoutFlow(true, WanxiangCustom.SCHEMA_BASE_26, samePackage = true) shouldBe
+                SchemaSwitchLayoutFlow.DEPLOY_AFTER_SWITCH
+            schemaSwitchLayoutFlow(true, WanxiangCustom.SCHEMA_PRO_26, samePackage = true) shouldBe
+                SchemaSwitchLayoutFlow.DEPLOY_AFTER_SWITCH
+
+            // 跨包（Base↔Pro）：切之前预写，随 switchPackage 重启的增量部署生效，不再额外部署
+            schemaSwitchLayoutFlow(true, WanxiangCustom.SCHEMA_BASE_26, samePackage = false) shouldBe
+                SchemaSwitchLayoutFlow.PREWRITE_BEFORE_SWITCH
+            schemaSwitchLayoutFlow(true, WanxiangCustom.SCHEMA_PRO_26, samePackage = false) shouldBe
+                SchemaSwitchLayoutFlow.PREWRITE_BEFORE_SWITCH
+        }
+
+        "布局同步目标跟着活动方案文件夹，Base/Pro 语义由 live schema 决定" {
+            val dir = java.nio.file.Files.createTempDirectory("bamboo-layout-sync").toFile()
+            try {
+                java.io.File(dir, "wanxiang_pro.schema.yaml")
+                    .writeText("schema:\n  schema_id: wanxiang_pro\n")
+                val pro =
+                    resolveLayoutSyncTarget(WanxiangCustom.SCHEMA_PRO_26, "my-wanxiang", dir)
+                pro shouldBe
+                    LayoutSyncTarget(
+                        packageId = "my-wanxiang",
+                        dir = dir,
+                        schemaId = WanxiangCustom.SCHEMA_PRO_26,
+                        pro = true,
+                    )
+                WanxiangCustom.customFileInDir(pro!!.dir, pro.schemaId) shouldBe
+                    java.io.File(dir, "wanxiang_pro.custom.yaml")
+
+                // 自定义文件夹里的 wanxiang 是 Base 语义，不会因为目录名不是 wanxiang-base 就变成 Pro
+                java.io.File(dir, "wanxiang.schema.yaml")
+                    .writeText("schema:\n  schema_id: wanxiang\n")
+                resolveLayoutSyncTarget(WanxiangCustom.SCHEMA_BASE_26, "my-wanxiang", dir) shouldBe
+                    LayoutSyncTarget(
+                        packageId = "my-wanxiang",
+                        dir = dir,
+                        schemaId = WanxiangCustom.SCHEMA_BASE_26,
+                        pro = false,
+                    )
+
+                // 不属于万象 Base/Pro 主方案的 live schema：即使目录里有同名文件也跳过
+                java.io.File(dir, "wanxiang_t9.schema.yaml")
+                    .writeText("schema:\n  schema_id: wanxiang_t9\n")
+                resolveLayoutSyncTarget(WanxiangCustom.SCHEMA_BASE_T9, "my-wanxiang", dir) shouldBe null
+                resolveLayoutSyncTarget("wanxiang_english", "my-wanxiang", dir) shouldBe null
+                resolveLayoutSyncTarget("", "my-wanxiang", dir) shouldBe null
+
+                // 活动包为空、目录里没有 live 方案源文件：跳过，不回退写内置包
+                resolveLayoutSyncTarget(WanxiangCustom.SCHEMA_PRO_26, "", dir) shouldBe null
+                resolveLayoutSyncTarget(
+                    WanxiangCustom.SCHEMA_PRO_26,
+                    "my-wanxiang",
+                    java.io.File(dir, "empty"),
+                ) shouldBe null
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+        "自定义活动包同样满足定向部署前提" {
+            canUseTargetedDeploy(
+                currentSchemaId = WanxiangCustom.SCHEMA_PRO_26,
+                targetSchemaId = WanxiangCustom.SCHEMA_PRO_26,
+                activePackageId = "my-wanxiang",
+                targetPackageId = "my-wanxiang",
+            ) shouldBe true
+        }
+
+        "自定义文件夹里按目录 + schemaId 读取实际布局、辅助码缺失和九键格式" {
+            val dir = java.nio.file.Files.createTempDirectory("bamboo-layout-read").toFile()
+            try {
+                WanxiangCustom.appliedLayoutInDir(dir, WanxiangCustom.SCHEMA_PRO_26) shouldBe null
+                val proFile = WanxiangCustom.customFileInDir(dir, WanxiangCustom.SCHEMA_PRO_26)
+                proFile.writeText(
+                    """
+                    $begin
+                    patch:
+                      speller/algebra:
+                        __patch:
+                          - wanxiang_algebra:/pro/全拼
+                          - wanxiang_algebra:/pro/直接辅助
+                          - wanxiang_algebra:/26jian
+                    $end
+                    """.trimIndent(),
+                )
+                WanxiangCustom.appliedLayoutInDir(dir, WanxiangCustom.SCHEMA_PRO_26) shouldBe
+                    WanxiangPrefs.LAYOUT_26
+                WanxiangCustom.isProAuxMissingInDir(dir, WanxiangCustom.SCHEMA_PRO_26) shouldBe false
+
+                proFile.writeText(
+                    """
+                    $begin
+                    patch:
+                      speller/algebra:
+                        __patch:
+                          - wanxiang_algebra:/pro/全拼
+                          - wanxiang_algebra:/18jian
+                    $end
+                    """.trimIndent(),
+                )
+                WanxiangCustom.appliedLayoutInDir(dir, WanxiangCustom.SCHEMA_PRO_26) shouldBe
+                    WanxiangPrefs.LAYOUT_18
+                WanxiangCustom.isProAuxMissingInDir(dir, WanxiangCustom.SCHEMA_PRO_26) shouldBe true
+
+                val baseFile = WanxiangCustom.customFileInDir(dir, WanxiangCustom.SCHEMA_BASE_26)
+                baseFile.writeText(
+                    """
+                    $begin
+                    patch:
+                      speller/algebra/+:
+                        - erase/.*\d.*/
+                        - ${WanxiangCustom.T9_CODE_MARKER}
+                        - ${WanxiangCustom.T9_ALGEBRA_MARKER}
+                      speller/algebra/0+:
+                        - ${WanxiangCustom.T9_INPUT_METHOD_MARKER}
+                    $end
+                    """.trimIndent(),
+                )
+                WanxiangCustom.appliedLayoutInDir(dir, WanxiangCustom.SCHEMA_BASE_26) shouldBe
+                    WanxiangPrefs.LAYOUT_9
+                WanxiangCustom.isT9FormatCurrentInDir(dir, WanxiangCustom.SCHEMA_BASE_26) shouldBe true
+
+                // 旧版九键把字面公式塞进 __patch：布局能读成 9，但不算当前格式，要重写升级
+                baseFile.writeText(
+                    """
+                    $begin
+                    patch:
+                      speller/algebra:
+                        __patch:
+                          - ${WanxiangCustom.T9_ALGEBRA_MARKER}
+                      speller/algebra/+:
+                        - ${WanxiangCustom.T9_ALGEBRA_MARKER}
+                    $end
+                    """.trimIndent(),
+                )
+                WanxiangCustom.appliedLayoutInDir(dir, WanxiangCustom.SCHEMA_BASE_26) shouldBe
+                    WanxiangPrefs.LAYOUT_9
+                WanxiangCustom.isT9FormatCurrentInDir(dir, WanxiangCustom.SCHEMA_BASE_26) shouldBe false
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+        "按是否 Pro 生成 algebra 节点，不再依赖目录或包名" {
+            WanxiangCustom.algebraNodes(
+                pro = true,
+                fuzzy = setOf("nl"),
+                encode = WanxiangPrefs.ENCODE_QUANPIN,
+                scheme = "小鹤双拼",
+                aux = WanxiangPrefs.AUX_INDIRECT,
+                layout = WanxiangPrefs.LAYOUT_18,
+            ) shouldBe
+                listOf(
+                    "wanxiang_algebra:/模糊音_nl",
+                    "wanxiang_algebra:/pro/全拼",
+                    "wanxiang_algebra:/pro/间接辅助",
+                    "wanxiang_algebra:/18jian",
+                )
+            WanxiangCustom.algebraNodes(
+                pro = false,
+                fuzzy = emptySet(),
+                encode = WanxiangPrefs.ENCODE_QUANPIN,
+                scheme = "小鹤双拼",
+                aux = WanxiangPrefs.AUX_NONE,
+                layout = WanxiangPrefs.LAYOUT_26,
+            ) shouldBe
+                listOf(
+                    "wanxiang_algebra:/base/全拼",
+                    "wanxiang_algebra:/26jian",
+                )
         }
     })

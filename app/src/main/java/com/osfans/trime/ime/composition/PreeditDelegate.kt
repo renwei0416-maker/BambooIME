@@ -59,14 +59,16 @@ class PreeditDelegate : InputBroadcastReceiver {
     private val touchEventReceiverWindow = TouchEventReceiverWindow(ui.root)
 
     private var lastComposition = CompositionProto()
+    private var lastRawInput = ""
 
     /** 外部改了提示内容后，让编码区重算一次（提示块自己从模块里取内容）。 */
     fun refresh() {
-        onCompositionUpdate(lastComposition)
+        onCompositionUpdate(lastComposition, lastRawInput)
     }
-    override fun onCompositionUpdate(data: CompositionProto) {
+    override fun onCompositionUpdate(data: CompositionProto, rawInput: String) {
         lastComposition = data
-        ui.update(data)
+        lastRawInput = rawInput
+        ui.update(data, rawInput)
         ui.root.visibility = if (ui.visible) View.VISIBLE else View.INVISIBLE
         if (data.length > 0) {
             touchEventReceiverWindow.show()
