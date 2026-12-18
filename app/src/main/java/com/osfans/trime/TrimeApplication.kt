@@ -45,6 +45,7 @@ import com.osfans.trime.util.memory.IdleReclaimer
 import com.osfans.trime.receiver.RimeIntentReceiver
 import com.osfans.trime.ui.main.LogActivity
 import com.osfans.trime.util.CrashLogExporter
+import com.osfans.trime.util.MainThreadWatchdog
 import com.osfans.trime.util.isNightMode
 import com.osfans.trime.util.toast
 import com.osfans.trime.worker.BackgroundSyncWork
@@ -140,6 +141,8 @@ class TrimeApplication : Application() {
                     },
                 )
             }
+            // 主线程心跳看门狗：主线程卡住超过阈值时把堆栈落到 logs/watchdog-*.txt（只读诊断）。
+            MainThreadWatchdog.start()
             val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(applicationContext)
             val appPrefs = AppPrefs.initDefault(sharedPreferences)
             // 上次数据目录迁移若中途中断，按 journal 收尾（以已写入的 pref 为准）。

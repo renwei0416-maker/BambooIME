@@ -150,6 +150,8 @@ class CommonKeyboardActionListener {
     val listener by lazy {
         object : KeyboardActionListener {
             override fun onPress(keyEventCode: Int) {
+                // 切换方案/布局或引擎部署期间：输入锁住，按键直接丢弃（不进 Rime、不出声）。
+                if (RimeDaemon.isInputLocked) return
                 shouldCancelRepeat = false
                 InputFeedbackManager.run {
                     keyPressSound(keyEventCode)
@@ -160,6 +162,10 @@ class CommonKeyboardActionListener {
             }
 
             override fun onRelease(keyEventCode: Int) {
+                if (RimeDaemon.isInputLocked) {
+                    shouldReleaseKey = false
+                    return
+                }
                 if (shouldReleaseKey) {
                     val name = KeyCode.codeToKeyName(keyEventCode) ?: "VoidSymbol"
                     val value = keycodeCache.getOrPut(name) { RimeKeyEvent.getKeycodeByName(name) }
@@ -172,6 +178,8 @@ class CommonKeyboardActionListener {
             }
 
             override fun onAction(action: KeyAction, key: Key?, behavior: KeyBehavior) {
+                // 切换/部署期间整块键盘不可用：任何按键动作（含面板入口 token）都不响应。
+                if (RimeDaemon.isInputLocked) return
                 // 文曲星：命中诗词时，逗号/句号改成上屏对应的正文
                 // 虚拟键盘的标点键是「提交文本」型（code = 0），所以要按字符再认一次
                 val tipsResult =
@@ -603,6 +611,11 @@ class CommonKeyboardActionListener {
                 keyEventCode: Int,
                 metaState: Int,
             ) {
+                // 切换/部署期间按了也没用：在进 Rime 之前就拦掉。
+                if (RimeDaemon.isInputLocked) {
+                    shouldReleaseKey = false
+                    return
+                }
                 shouldReleaseKey = false
 
                 val sidebarC = KeyboardWindow.sidebarController
@@ -741,6 +754,7 @@ class CommonKeyboardActionListener {
             }
 
             override fun onText(input: String) {
+                if (RimeDaemon.isInputLocked) return
                 if (input.isEmpty()) return
                 Timber.d("onText: $input")
 
@@ -779,7 +793,7 @@ class CommonKeyboardActionListener {
                 shouldReleaseKey = false
             }
 
-            override fun shouldContinueRepeat(): Boolean = !shouldCancelRepeat
+            override fun shouldContinueRepeat(): Boolean = !shouldCancelRepeat && !RimeDaemon.isInputLocked
         }
     }
 

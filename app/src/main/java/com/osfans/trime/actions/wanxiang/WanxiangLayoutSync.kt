@@ -43,25 +43,22 @@ object WanxiangLayoutSync {
     /** 串行化并发的布局同步，避免快速连切时重复写盘/部署。 */
     private val mutex = Mutex()
 
-    /** 面板布局切换从点击到部署结束都在进行中；期间面板里的键盘格与方案标签都要禁用。 */
-    @Volatile
-    private var switching = false
-
-    val isSwitching: Boolean get() = switching
+    /**
+     * 面板布局切换从点击到部署结束都在进行中；期间面板里的键盘格与方案标签都要禁用，
+     * 键盘输入也由 [RimeDaemon.isInputLocked] 一并锁住。标记统一放在 [RimeDaemon]，
+     * 与胶囊切方案共用同一把「切换中」锁。
+     */
+    val isSwitching: Boolean get() = RimeDaemon.isSwitching
 
     /**
-     * 胶囊切方案开始前占用「布局切换中」标记（主线程调用），与面板布局切换互斥。
+     * 胶囊切方案/面板布局切换开始前占用「切换中」标记（主线程调用），两者互斥。
      * 返回 false 表示上一次切换还没结束，调用方应提示并忽略本次点击。
      */
-    fun tryBeginPanelSwitch(): Boolean {
-        if (switching) return false
-        switching = true
-        return true
-    }
+    fun tryBeginPanelSwitch(): Boolean = RimeDaemon.tryBeginSwitch()
 
-    /** 胶囊切方案（含切完后的布局部署）结束，释放占用标记。 */
+    /** 胶囊切方案（含切完后的布局部署）或布局切换结束，释放占用标记。 */
     fun endPanelSwitch() {
-        switching = false
+        RimeDaemon.endSwitch()
     }
 
     /**
@@ -81,12 +78,12 @@ object WanxiangLayoutSync {
         if (!shouldRunLayoutSync(RimeDaemon.isDeploying, WanxiangPrefs.autoLayoutSync, liveSchemaId)) {
             return
         }
-        switching = true
+        if (!tryBeginPanelSwitch()) return
         TrimeApplication.getInstance().coroutineScope.launch(Dispatchers.IO) {
             try {
                 sync(fallbackSchemaId = liveSchemaId)
             } finally {
-                switching = false
+                endPanelSwitch()
             }
         }
     }

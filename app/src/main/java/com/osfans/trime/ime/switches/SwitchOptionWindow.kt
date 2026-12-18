@@ -176,7 +176,7 @@ class SwitchOptionWindow :
         adapter.submitList(
             listOf(
                 *staticEntries,
-                *switches.mapNotNull { SwitchOptionEntry.fromSwitch(rime, it) }.toTypedArray(),
+                *switches.mapNotNull { SwitchOptionEntry.fromSwitch(it) }.toTypedArray(),
             ),
         )
     }
@@ -246,7 +246,7 @@ class SwitchOptionWindow :
                 adapter.submitList(
                     listOf(
                         *staticEntries,
-                        *data.mapNotNull { SwitchOptionEntry.fromSwitch(rime, it) }.toTypedArray(),
+                        *data.mapNotNull { SwitchOptionEntry.fromSwitch(it) }.toTypedArray(),
                     ),
                 )
                 updateToggleIcon()

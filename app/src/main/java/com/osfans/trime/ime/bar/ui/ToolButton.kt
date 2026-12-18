@@ -250,8 +250,8 @@ class ToolButton : GestureFrame {
     private fun getActiveStyle(): String {
         val optionStyles = config.foreground.optionStyles
         if (toggleKey != null && optionStyles.size == 2) {
-            val rime = RimeDaemon.getFirstSessionOrNull()!!
-            val toggleOn = rime.run { getRuntimeOption(toggleKey!!) }
+            // 主线程只读缓存（部署/切换期间不排队等 rime-main）。
+            val toggleOn = RimeDaemon.runtimeOption(toggleKey!!)
             return optionStyles[if (toggleOn) 1 else 0]
         }
         return config.foreground.style

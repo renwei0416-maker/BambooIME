@@ -261,6 +261,7 @@ class KeyboardWindow :
                     layoutProvider = { PinyinSelector.resolve(keyboard.sidebarLayout) },
                     physicalWriteBack = { PinyinSelector.isManaged() },
                     codeDisplayModeProvider = { PinyinSelector.selectorCodeDisplayMode() },
+                    inputLocked = { RimeDaemon.isInputLocked },
                 ).also { sidebarController = it }
             } else {
                 sidebarController?.destroy()
@@ -575,6 +576,7 @@ class KeyboardWindow :
                 layoutProvider = { PinyinSelector.resolve(currentLayout) },
                 physicalWriteBack = { PinyinSelector.isManaged() },
                 codeDisplayModeProvider = { PinyinSelector.selectorCodeDisplayMode() },
+                inputLocked = { RimeDaemon.isInputLocked },
             ).also { sidebarController = it }
         KeyboardWindow.sidebarController = newController
         currentKeyboardView?.updateSidebarController(newController)
@@ -835,6 +837,7 @@ class KeyboardWindow :
                     layoutProvider = { PinyinSelector.resolve(currentLayout) },
                     physicalWriteBack = { PinyinSelector.isManaged() },
                     codeDisplayModeProvider = { PinyinSelector.selectorCodeDisplayMode() },
+                    inputLocked = { RimeDaemon.isInputLocked },
                 )
             sidebarController = newController
             KeyboardWindow.sidebarController = newController

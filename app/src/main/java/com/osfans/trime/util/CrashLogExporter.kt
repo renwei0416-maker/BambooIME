@@ -100,6 +100,22 @@ object CrashLogExporter {
         }
     }
 
+    /**
+     * 主线程看门狗：主线程卡住超过阈值时把当前主线程堆栈写到 logs/watchdog-*.txt，
+     * 便于直接从用户数据目录取到卡点堆栈（不依赖 logcat）。
+     */
+    fun exportWatchdogStack(stack: String) {
+        runCatching {
+            val file =
+                formatFile(getLogDir(), "watchdog") {
+                    append(stack)
+                }
+            Timber.w("Watchdog stack written to $file")
+        }.onFailure {
+            Timber.w(it, "Failed to write watchdog log")
+        }
+    }
+
     suspend fun checkAndExportHistoricalExits(context: Context, previousPid: Int?) {
         if (previousPid == null) return
         withContext(Dispatchers.IO) {

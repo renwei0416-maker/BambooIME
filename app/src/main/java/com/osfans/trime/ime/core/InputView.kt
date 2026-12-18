@@ -49,6 +49,7 @@ import androidx.lifecycle.lifecycleScope
 import com.osfans.trime.R
 import com.osfans.trime.core.CompositionProto
 import com.osfans.trime.core.RimeMessage
+import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.daemon.RimeSession
 import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.data.prefs.PreferenceDelegate
@@ -723,10 +724,10 @@ class InputView(
         // MUST call before any operation
         inputDepMgr.start()
 
-        isOneHanded = rime.run { getRuntimeOption("_one_hand_mode") }
+        isOneHanded = RimeDaemon.runtimeOption("_one_hand_mode")
         oneHandOnRight = getStoredOneHandSide()
 
-        isFloating = rime.run { getRuntimeOption("_floating_keyboard") }
+        isFloating = RimeDaemon.runtimeOption("_floating_keyboard")
 
         windowManager.cacheResidentWindow(keyboardWindow, createView = true)
         windowManager.cacheResidentWindow(liquidWindow)
@@ -1410,7 +1411,7 @@ class InputView(
                 }
 
                 if (it.data.option == "_floating_keyboard") {
-                    val floating = rime.run { getRuntimeOption("_floating_keyboard") }
+                    val floating = RimeDaemon.runtimeOption("_floating_keyboard")
                     if (floating != isFloating) {
                         isFloating = floating
                         if (floating && isOneHanded) {

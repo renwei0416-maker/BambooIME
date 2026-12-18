@@ -64,6 +64,27 @@ object RimeDaemon {
     /** restartRime 正在执行（含 rime-main 内的 finalize + startup 等待期间）。 */
     private val restartInProgress = AtomicBoolean(false)
 
+    /** 面板切换（切方案/切布局）从点击起占住，直到写盘、部署与重载全部结束。 */
+    private val switchInProgress = AtomicBoolean(false)
+
+    /** 是否有一次面板切换正在进行（含随后的部署/重载）。 */
+    val isSwitching: Boolean get() = switchInProgress.get()
+
+    /** 占用「切换中」标记（主线程调用）；返回 false 表示上一次切换还没结束。 */
+    fun tryBeginSwitch(): Boolean = switchInProgress.compareAndSet(false, true)
+
+    /** 释放「切换中」标记（可重复调用）。 */
+    fun endSwitch() {
+        switchInProgress.set(false)
+    }
+
+    /**
+     * 输入锁：切换中，或引擎正在部署/重启。期间虚拟/物理键盘的按键一律不进 Rime，
+     * 主线程读运行时选项只走缓存/默认值，等部署或重载结束后自动恢复输入。
+     */
+    val isInputLocked: Boolean
+        get() = switchInProgress.get() || restartInProgress.get() || Rime.isDeploying
+
     private fun establish(name: String) = object : RimeSession {
         private inline fun <T> ensureEstablished(block: () -> T) = if (name in sessions) {
             block()
@@ -150,7 +171,7 @@ object RimeDaemon {
     ): Boolean =
         resolveRuntimeOption(
             cached = RuntimeOptionCache.get(option),
-            deploying = isDeploying,
+            deploying = isDeploying || switchInProgress.get(),
             default = default,
         ) {
             getFirstSessionOrNull()?.run { getRuntimeOption(option) } ?: default

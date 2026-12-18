@@ -7,7 +7,7 @@ package com.osfans.trime.ime.switches
 
 import androidx.annotation.DrawableRes
 import com.osfans.trime.core.RimeSchema
-import com.osfans.trime.daemon.RimeSession
+import com.osfans.trime.daemon.RimeDaemon
 
 sealed class SwitchOptionEntry(
     val label: String,
@@ -30,19 +30,23 @@ sealed class SwitchOptionEntry(
     ) : SwitchOptionEntry(label, icon)
 
     companion object {
-        fun fromSwitch(rime: RimeSession, it: RimeSchema.Switch): Custom? {
+        /**
+         * 列表在主线程刷新：开关状态读 [RimeDaemon.runtimeOption]（缓存优先，部署/切换期间
+         * 不同步等待 rime-main），随后的 OptionMessage 会再刷新一次标签。
+         */
+        fun fromSwitch(it: RimeSchema.Switch): Custom? {
             val labels = it.states
             if (labels.size <= 1) return null
             return if (it.name.isNotEmpty()) {
                 if (labels.size != 2) return null
                 val (disabledText, enabledText) = labels
-                val value = rime.run { getRuntimeOption(it.name) }
+                val value = RimeDaemon.runtimeOption(it.name)
                 val label = if (value) "$enabledText → $disabledText" else "$disabledText → $enabledText"
                 Custom(it, label, 0)
             } else {
                 val options = it.options
                 if (options.size != labels.size) return null
-                val index = options.indexOfFirst { rime.run { getRuntimeOption(it) } }
+                val index = options.indexOfFirst { RimeDaemon.runtimeOption(it) }
                 val label = labels[if (index >= 0) index else 0]
                 Custom(it, label, 0)
             }

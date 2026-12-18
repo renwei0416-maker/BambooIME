@@ -23,6 +23,7 @@ import com.osfans.trime.actions.tips.TipBlocks
 import com.osfans.trime.core.CompositionProto
 import com.osfans.trime.core.MenuProto
 import com.osfans.trime.core.RimeMessage
+import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.daemon.RimeSession
 import com.osfans.trime.daemon.launchOnReady
 import com.osfans.trime.data.prefs.AppPrefs
@@ -153,11 +154,9 @@ class CandidatesView(
     private fun updateUi() {
         preeditUi.update(composition, rawInput)
         preeditUi.root.visibility = if (preeditUi.visible) VISIBLE else GONE
-        // if CandidatesView can be shown, rime engine is ready most of the time,
-        // so it should be safety to get option immediately
-        val isHorizontalLayout = rime.run {
-            getRuntimeOption("_linear") || getRuntimeOption("_horizontal")
-        }
+        // 主线程只读运行时选项缓存（缓存未命中且引擎忙时返回默认值），不在 UI 线程同步等 rime-main。
+        val isHorizontalLayout =
+            RimeDaemon.runtimeOption("_linear") || RimeDaemon.runtimeOption("_horizontal")
         // 接外接键盘时：候选补序号、按设置截断个数
         val hardware = !service.inputDeviceManager.useVirtualKeyboard
         val candidateScale = if (hardware) HardwareKeyboardPrefs.candidateTextScale / 100f else 1f

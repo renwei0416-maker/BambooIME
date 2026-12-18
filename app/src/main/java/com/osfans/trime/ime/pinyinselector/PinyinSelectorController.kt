@@ -17,6 +17,11 @@ class PinyinSelectorController(
      * 返回 null 时保持原有侧栏模型（原编码 / 官方方案 / 非 T9）。
      */
     private val codeDisplayModeProvider: (() -> CodeDisplayMode?)? = null,
+    /**
+     * 面板切换/引擎部署期间为 true：左侧栏的同步读取（[rime.run] 会阻塞调用线程等 rime-main）
+     * 直接跳过，选择/退格也不接管，避免主线程卡在部署中的引擎上。
+     */
+    private val inputLocked: () -> Boolean = { false },
 ) {
     data class PinYinToken(
         val pos: Int,
@@ -134,6 +139,7 @@ class PinyinSelectorController(
     }
 
     fun onBackspace(): Boolean {
+        if (inputLocked()) return false
         if (accurateMode() != null) {
             // 退格先撤销最近一次按键组合选择：把该组的方案码恢复成原始数字串，
             // 左侧栏随之重新列出这一组的选项。没有可撤销的选择时返回 false，
@@ -209,6 +215,7 @@ class PinyinSelectorController(
         raw: String,
         pinYin: String,
     ) {
+        if (inputLocked()) return
         if (accurateMode() != null) {
             selectCombo(pos, raw, pinYin)
             return
@@ -443,6 +450,7 @@ class PinyinSelectorController(
 
     private fun syncWithRime(): Boolean {
         if (pendingRawSets > 0) return false
+        if (inputLocked()) return false
         val actual = runCatching { rime.run { getRawInput() } }.getOrNull() ?: return false
         if (actual == expectedRaw) return false
         resyncFromRaw(actual)

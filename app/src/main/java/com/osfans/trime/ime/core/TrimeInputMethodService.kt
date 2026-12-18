@@ -1117,6 +1117,10 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun forwardKeyEvent(event: KeyEvent): Boolean {
+        if (RimeDaemon.isInputLocked) {
+            // 切换/部署期间不把按键送进引擎；返回键仍交回系统处理（例如收起键盘）。
+            return event.keyCode != KeyEvent.KEYCODE_BACK
+        }
         val keyVal = KeyValue.fromKeyEvent(event)
         if (keyVal.value != RimeKeyMapping.RimeKey_VoidSymbol) {
             val modifiers = KeyModifiers.fromKeyEvent(event)
@@ -1136,6 +1140,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
+        // 切换/部署期间物理按键一律不响应（返回键除外，仍交给系统）。
+        if (RimeDaemon.isInputLocked && keyCode != KeyEvent.KEYCODE_BACK) return true
         // 长句重排需要「光标前的真实上文」：每次按键前刷新一次（读不到就为空）
         runCatching { refreshNnlmContext() }
         if (onSearchKeyListener?.invoke(event) == true) return true
@@ -1180,7 +1186,10 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     override fun onKeyUp(
         keyCode: Int,
         event: KeyEvent,
-    ): Boolean = forwardKeyEvent(event) || super.onKeyUp(keyCode, event)
+    ): Boolean {
+        if (RimeDaemon.isInputLocked) return keyCode != KeyEvent.KEYCODE_BACK || super.onKeyUp(keyCode, event)
+        return forwardKeyEvent(event) || super.onKeyUp(keyCode, event)
+    }
 
     // Added in API level 14, deprecated in 29
     // it's needed because editors still use it even on API 36
