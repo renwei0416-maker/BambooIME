@@ -656,16 +656,8 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
         syncing = true
         lifecycleScope.launch {
             try {
-                if (target == SchemaPackStore.BASE_ID && !SchemaPackStore.isInstalled(SchemaPackStore.BASE_ID)) {
-                    requireContext().toast("正在释放内置方案包…")
-                    val copied = withContext(Dispatchers.IO) { SchemaPackStore.ensureBaseCopied(requireContext()) }
-                    if (!copied) {
-                        requireContext().toast("释放内置包失败：检查 Documents 目录是否可写")
-                        return@launch
-                    }
-                }
-                if (target == SchemaPackStore.PRO_ID && !SchemaPackStore.isInstalled(SchemaPackStore.PRO_ID)) {
-                    requireContext().toast("还没装 Pro 词库：先去「方案包与下载」装一个")
+                if (!SchemaPackStore.isUsable(target)) {
+                    requireContext().toast("目标目录里没有可用的万象主方案")
                     return@launch
                 }
                 requireContext().toast("正在写入并部署…")
@@ -706,10 +698,11 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
     }
 
     private fun copyPatch() {
-        val text = patchSnippet(idsConfigOrNull() ?: previewConfig())
+        // 用户是把内容贴进已有的 `patch:` 下面，因此复制时不能再带一行顶层 `patch:`。
+        val text = patchSnippet(idsConfigOrNull() ?: previewConfig(), includePatchHeader = false)
         val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("ids-reverse", text))
-        requireContext().toast("已复制：贴到你方案 custom 文件的 patch: 下")
+        requireContext().toast("已复制（不含 patch: 行）：贴到你方案 custom 文件的 patch: 下")
     }
 
     /** 数据没装时也要能看到「装上以后会写成什么样」。 */
@@ -732,12 +725,12 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
             hybridTips = IdsPrefs.hybridTips,
         )
 
-    private fun patchSnippet(ids: IdsConfig): String {
+    private fun patchSnippet(ids: IdsConfig, includePatchHeader: Boolean = true): String {
         val sb = StringBuilder()
-        sb.append("patch:\n")
+        if (includePatchHeader) sb.append("patch:\n")
         sb.append("  engine/processors/@before 0: ids_reverse_processor\n")
         sb.append("  engine/segmentors/@before 0: ids_reverse_segmentor\n")
-        sb.append("  engine/translators/+: ids_reverse_translator\n")
+        sb.append("  engine/translators/@after last: ids_reverse_translator\n")
         sb.append("  engine/filters/@before 0: ids_reverse_filter\n")
         sb.append("  ids_reverse:\n")
         sb.append("    data_file: \"${ids.dataFile}\"\n")
@@ -841,8 +834,9 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
                 —— 拦编码流：看到「前缀 + 部件」就交给反查，不让它进拼音
               engine/segmentors/@before 0: ids_reverse_segmentor
                 —— 把「木口」切成「木」「口」两个部件
-              engine/translators/+: ids_reverse_translator
-                —— 出候选（+ 表示追加到 translator 列表末尾，不抢拼音的顺序）
+              engine/translators/@after last: ids_reverse_translator
+                —— 出候选（@after last 表示追加到 translator 列表末尾，不抢拼音的顺序；
+                   不写 /+：custom 里同时有 __include 时 librime 会把 /+ 当成整表覆盖）
               engine/filters/@before 0: ids_reverse_filter
                 —— 过滤与排序（去重、按字频、限制条数）
 
@@ -864,7 +858,7 @@ class IdsReverseFragment : PaddingPreferenceFragment() {
 
             你如果不是万象 Base / Pro：
               「应用并部署」不会替你写（会提示），但可以点「复制这段配置」，
-              把内容贴到你正在用的方案自己的 <方案>.custom.yaml 的 patch: 下面，
+              把内容（复制按钮不会带 patch: 行）贴到你正在用的方案自己的 <方案>.custom.yaml 的 patch: 下面，
               然后重新部署一次即可。路径 data_file 要改成你手机上真实路径。
             """.trimIndent()
     }

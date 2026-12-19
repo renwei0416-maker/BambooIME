@@ -20,11 +20,9 @@ import android.os.Parcel
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.osfans.trime.R
-import com.osfans.trime.data.stats.InputStatsRepository
-import com.osfans.trime.data.stats.InputStatsVoiceSource
-import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.actions.bamboo.VoiceAi
 import com.osfans.trime.actions.bamboo.VoiceComposing
+import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.util.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -142,9 +140,6 @@ object AsrkbSpeechClient {
                                             val sid = data.readInt()
                                             val text = data.readString() ?: ""
                                             if (sid == sessionId && previewToken == myToken) {
-                                                if (text.isNotBlank()) {
-                                                    InputStatsRepository.recordVoice(text, InputStatsVoiceSource.AIDL)
-                                                }
                                                 ctx.lifecycleScope.launch(Dispatchers.Main) {
                                                     if (sid == sessionId && previewToken == myToken) {
                                                         // 上屏与「要不要发给 AI」都交给 VoiceAi 收口
@@ -298,6 +293,7 @@ object AsrkbSpeechClient {
             } else {
                 cancelAndUnbind()
             }
+
             else -> cancelAndUnbind()
         }
     }

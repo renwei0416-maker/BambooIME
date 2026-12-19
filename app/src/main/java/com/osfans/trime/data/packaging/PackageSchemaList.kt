@@ -33,9 +33,9 @@ object PackageSchemaList {
     private const val MAX_BACKUPS = 3
 
     /** 写入指定包的 `schema_list`；返回是否成功。 */
-    fun write(packageId: String, schemaIds: List<String>): Boolean {
+    fun write(packageId: String, schemaIds: List<String>): Boolean = CustomWriteLock.withLock {
         if (packageId.isEmpty() || schemaIds.isEmpty()) return false
-        return try {
+        try {
             val dir = File(DataManager.userDataBaseDir, packageId)
             if (!dir.isDirectory) {
                 Timber.w("PackageSchemaList: %s is not a package directory", packageId)
@@ -43,10 +43,14 @@ object PackageSchemaList {
             }
             val file = File(dir, FILE_NAME)
             val old = if (file.exists()) file.readText() else ""
-            if (file.exists()) backup(file, old)
             val merged = withSchemaList(old, render(schemaIds))
             // 补 rime 的 customization 签名块（见 CustomSignature 的说明）
             val signed = CustomSignature.apply(merged)
+            // 签名里的 modified_time 每次都会变，正文没变就不落盘，避免无意义的重新部署。
+            if (file.exists() && CustomSignature.hasSignature(old) &&
+                CustomSignature.strip(old) == CustomSignature.strip(signed)
+            ) return true
+            if (file.exists()) backup(file, old)
             file.writeText(signed)
             Timber.i("PackageSchemaList: %s -> %s", packageId, schemaIds.joinToString(","))
             true
@@ -54,6 +58,31 @@ object PackageSchemaList {
             Timber.w(e, "PackageSchemaList: failed to write %s", packageId)
             false
         }
+    }
+
+    /**
+     * 保证启用清单里包含 [schemaId]，同时保留清单里已有的其他方案。
+     * 万象设置页只知道自己当前这一份方案，不能因此把同包里的其他方案覆盖掉。
+     */
+    fun ensure(packageId: String, schemaId: String): Boolean = CustomWriteLock.withLock {
+        if (packageId.isEmpty() || schemaId.isEmpty()) return false
+        val dir = File(DataManager.userDataBaseDir, packageId)
+        if (!dir.isDirectory) return false
+        val file = File(dir, FILE_NAME)
+        val old = if (file.isFile) runCatching { file.readText() }.getOrDefault("") else ""
+        val existing = schemaIdsInText(old)
+        if (schemaId in existing) return true
+        write(packageId, existing + schemaId)
+    }
+
+    /** 只读文本解析启用清单，不依赖 native YAML；用于写入前保留其他方案。 */
+    internal fun schemaIdsInText(text: String): List<String> {
+        val out = linkedSetOf<String>()
+        val item = Regex("""^\s*-\s+schema:\s*["']?([^"'#\s]+)["']?\s*(?:#.*)?$""")
+        text.lineSequence().forEach { line ->
+            item.find(line)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }?.let { out += it }
+        }
+        return out.toList()
     }
 
     /** 读回某个包当前启用的方案 id（解析失败返回空列表）。 */
@@ -78,11 +107,14 @@ object PackageSchemaList {
         // 去掉末尾空行，稍后统一补一个换行
         while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.size - 1)
 
-        val patchIndex = lines.indexOfFirst { it.trimEnd() == "patch:" && indentOf(it) == 0 }
+        val patchLine = Regex("""^patch:\s*(?:\{\s*\})?\s*$""")
+        val patchIndex = lines.indexOfFirst { patchLine.matches(it) }
         if (patchIndex < 0) {
             val head = if (lines.isEmpty()) "" else lines.joinToString("\n") + "\n"
             return "patch:\n" + block + head
         }
+        // `patch: {}` 是空映射；改写成普通 `patch:` 才能安全插入缩进子键。
+        if (lines[patchIndex] != "patch:") lines[patchIndex] = "patch:"
 
         // patch 段结束位置：patch: 之后第一条顶格的「内容行」。
         // 空行、注释（无论是否顶格）、缩进更深的行都不结束 patch 段。

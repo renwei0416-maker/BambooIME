@@ -14,10 +14,10 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceScreen
 import com.osfans.trime.R
+import com.osfans.trime.actions.SchemaRedeploy
 import com.osfans.trime.actions.wanxiang.WanxiangCustom
 import com.osfans.trime.actions.wanxiang.WanxiangPrefs
 import com.osfans.trime.core.NnlmContext
-import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.infer.NnlmModelPack
@@ -32,6 +32,7 @@ import com.osfans.trime.util.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class NnlmSettingsFragment : PaddingPreferenceFragment() {
 
@@ -223,7 +224,7 @@ class NnlmSettingsFragment : PaddingPreferenceFragment() {
                 "应用并部署",
                 "把上面两个参数写进方案并重新部署（几十秒）",
                 key = "nnlm_apply_deploy",
-            ) { applyAndDeploy() }
+            ) { lifecycleScope.launch { applyAndDeploy() } }
         }
 
         // 页尾「恢复本页默认」胶囊
@@ -382,29 +383,44 @@ class NnlmSettingsFragment : PaddingPreferenceFragment() {
         }
     }
 
-    private fun applyAndDeploy() {
+    private suspend fun applyAndDeploy() {
         val target = WanxiangCustom.scopeTarget()
         val schemaId = WanxiangCustom.currentSchemaForWrite()
         if (target == null || schemaId == null) {
             appContext.toast("当前方案不支持改这里（请切到万象拼音方案再试）")
             return
         }
-        if (target == SchemaPackStore.BASE_ID && !SchemaPackStore.isInstalled(SchemaPackStore.BASE_ID)) {
-            appContext.toast("还没装万象 Base 方案包")
+        if (!SchemaPackStore.isUsable(target)) {
+            appContext.toast("目标目录里没有可用的万象主方案")
             return
         }
-        val ok = WanxiangCustom.applySettings(
-            target,
-            schemaId,
-            WanxiangPrefs.settingsFor(schemaId),
+        val outcome = SchemaRedeploy.applyAndRedeploy(
+            targetPackageId = target,
+            schemaId = schemaId,
+            schemaFile = File(SchemaPackStore.dir(target), "$schemaId.schema.yaml"),
+            fallbackSilent = false,
         )
-        if (!ok) {
-            appContext.toast("写入方案失败，请查看日志")
-            return
+        {
+            val ok = WanxiangCustom.applySettings(
+                target,
+                schemaId,
+                WanxiangPrefs.settingsFor(schemaId),
+            )
+            if (ok) {
+                runCatching { SchemaPackageManager.setActivePackageId(target) }
+            }
+            ok
         }
-        runCatching { SchemaPackageManager.setActivePackageId(target) }
-        RimeDaemon.restartRime(fullCheck = false)
-        appContext.toast("已写入方案并重新部署")
+        when (outcome) {
+            SchemaRedeploy.Outcome.WRITE_FAILED -> {
+                appContext.toast("写入方案失败，请查看日志")
+                return
+            }
+            SchemaRedeploy.Outcome.TARGETED, SchemaRedeploy.Outcome.RESTARTED ->
+                appContext.toast("已写入方案并重新部署")
+            SchemaRedeploy.Outcome.FAILED ->
+                appContext.toast("已写入方案，但部署失败或超时")
+        }
         rebuildScreen()
     }
 }

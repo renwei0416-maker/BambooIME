@@ -64,4 +64,25 @@ class PackageSchemaListTest :
             first shouldContain "    - schema: wanxiang\n    - schema: wanxiang_t9"
             second shouldBe first
         }
+
+        "空的 patch: {} 也能写入，已有其他 patch 键保留" {
+            val old = "patch: {}\n"
+            val out = PackageSchemaList.withSchemaList(old, block)
+            out shouldBe "patch:\n$block"
+        }
+
+        "从 default.custom 的文本里读出已启用方案，供向导追加时保留其他方案" {
+            val text =
+                """
+                patch:
+                  schema_list:
+                    - schema: wanxiang
+                    - schema: "wanxiang_t9" # 九键
+                  "schema_list/@next": {}
+                customization:
+                  distribution: bambooime
+                """.trimIndent()
+            PackageSchemaList.schemaIdsInText(text) shouldBe listOf("wanxiang", "wanxiang_t9")
+            PackageSchemaList.schemaIdsInText("patch: {}\n") shouldBe emptyList()
+        }
     })

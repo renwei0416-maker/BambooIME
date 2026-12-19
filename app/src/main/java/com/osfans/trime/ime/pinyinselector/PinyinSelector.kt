@@ -109,6 +109,32 @@ object PinyinSelector {
     ): Boolean = displayCodeDisplayMode(schemaId, encode, codeDisplay, schemeName, baseKey) != null
 
     /**
+     * Pro 的「全拼 / 双拼码」显示改用 Rime 在 Lua 改写前保存的原始键位 preedit，
+     * 这样 T9/14/18 上仍显示真实双拼键与辅助码分组；Base 继续走方案码转换。
+     */
+    fun shouldUseSourcePreedit(
+        schemaId: String?,
+        encode: String?,
+        codeDisplay: String?,
+        schemeName: String?,
+        baseKey: String?,
+    ): Boolean =
+        schemaId == WANXIANG_SCHEMA_PRO_26 &&
+            displayCodeDisplayMode(schemaId, encode, codeDisplay, schemeName, baseKey) ==
+            CodeDisplayMode.SHUANGPIN
+
+    fun useSourcePreedit(schemeName: String? = WanxiangPrefs.scheme): Boolean =
+        runCatching {
+            shouldUseSourcePreedit(
+                RimeDaemon.currentSchemaId,
+                WanxiangPrefs.encode,
+                WanxiangPrefs.codeDisplay,
+                schemeName,
+                currentBaseKey(),
+            )
+        }.getOrDefault(false)
+
+    /**
      * 左侧栏「按键组合」选择器用的显示档位；只在 T9 键位下启用。
      *
      * 14/18 键的左侧选择器暂不做，返回 null 时控制器保持原有侧栏模型（不接管）。

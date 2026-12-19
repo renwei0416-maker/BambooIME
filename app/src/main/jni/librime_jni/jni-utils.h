@@ -174,7 +174,8 @@ class GlobalRefSingleton {
         env->FindClass("com/osfans/trime/core/CompositionProto")));
     CompositionProtoInit =
         env->GetMethodID(CompositionProto, "<init>",
-                         "(IIIILjava/lang/String;Ljava/lang/String;)V");
+                         "(IIIILjava/lang/String;Ljava/lang/String;"
+                         "Ljava/lang/String;III)V");
 
     MenuProto = reinterpret_cast<jclass>(
         env->NewGlobalRef(env->FindClass("com/osfans/trime/core/MenuProto")));

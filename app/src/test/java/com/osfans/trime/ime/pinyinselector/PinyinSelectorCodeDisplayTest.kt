@@ -151,6 +151,36 @@ class PinyinSelectorCodeDisplayTest :
             PinyinSelector.DISPLAY_BASE_KEYS shouldBe setOf("t9", "14", "18")
         }
 
+        "pro double pinyin code display uses metadata while base and full pinyin keep conversion" {
+            for (base in listOf("t9", "14", "18")) {
+                PinyinSelector.shouldUseSourcePreedit(
+                    WANXIANG_SCHEMA_PRO_26, WanxiangPrefs.ENCODE_SHUANGPIN,
+                    WanxiangPrefs.CODE_DISPLAY_SHUANGPIN, "小鹤双拼", base,
+                ) shouldBe true
+                PinyinSelector.shouldUseSourcePreedit(
+                    WANXIANG_SCHEMA_PRO_26, WanxiangPrefs.ENCODE_SHUANGPIN,
+                    WanxiangPrefs.CODE_DISPLAY_QUANPIN, "小鹤双拼", base,
+                ) shouldBe false
+                PinyinSelector.shouldUseSourcePreedit(
+                    WANXIANG_SCHEMA_BASE_26, WanxiangPrefs.ENCODE_SHUANGPIN,
+                    WanxiangPrefs.CODE_DISPLAY_SHUANGPIN, "小鹤双拼", base,
+                ) shouldBe false
+            }
+            // 不进入编码显示转换的场景保持原有链路。
+            PinyinSelector.shouldUseSourcePreedit(
+                WANXIANG_SCHEMA_PRO_26, WanxiangPrefs.ENCODE_SHUANGPIN,
+                WanxiangPrefs.CODE_DISPLAY_ORIGINAL, "小鹤双拼", "t9",
+            ) shouldBe false
+            PinyinSelector.shouldUseSourcePreedit(
+                WANXIANG_SCHEMA_PRO_26, WanxiangPrefs.ENCODE_SHUANGPIN,
+                WanxiangPrefs.CODE_DISPLAY_SHUANGPIN, "小鹤双拼", "26",
+            ) shouldBe false
+            PinyinSelector.shouldUseSourcePreedit(
+                "wanxiang_t9", WanxiangPrefs.ENCODE_SHUANGPIN,
+                WanxiangPrefs.CODE_DISPLAY_SHUANGPIN, "小鹤双拼", "t9",
+            ) shouldBe false
+        }
+
         "original and full pinyin display show the accurate preedit as-is" {
             val layout = PinyinSelectorLayout.forKeys("t9", PinyinSelectorScheme.ZRM)
             for (mode in listOf(CodeDisplayMode.ORIGINAL, CodeDisplayMode.QUANPIN)) {

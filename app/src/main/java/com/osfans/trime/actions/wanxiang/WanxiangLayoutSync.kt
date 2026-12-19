@@ -6,18 +6,14 @@
 package com.osfans.trime.actions.wanxiang
 
 import com.osfans.trime.TrimeApplication
-import com.osfans.trime.core.RimeMessage
+import com.osfans.trime.actions.SchemaRedeploy
 import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.util.toast
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.io.File
 
@@ -39,9 +35,6 @@ import java.io.File
  * 万象 Base/Pro 主方案的 live schema 一律不 patch、不部署。
  */
 object WanxiangLayoutSync {
-
-    /** 串行化并发的布局同步，避免快速连切时重复写盘/部署。 */
-    private val mutex = Mutex()
 
     /**
      * 面板布局切换从点击到部署结束都在进行中；期间面板里的键盘格与方案标签都要禁用，
@@ -89,17 +82,19 @@ object WanxiangLayoutSync {
     }
 
     private suspend fun sync(fallbackSchemaId: String) {
-        mutex.withLock {
-            if (!WanxiangPrefs.isReady()) return
+        // 与其它会写 custom 并部署的模块共用锁：写盘到部署完成期间不能插入别的写入。
+        SchemaRedeploy.serialized {
+            if (!WanxiangPrefs.isReady()) return@serialized
             // 重新读一遍最新状态：后台任务排队期间用户可能又切了一次
             val live = RimeDaemon.currentSchemaId.ifBlank { fallbackSchemaId }
             if (!shouldRunLayoutSync(RimeDaemon.isDeploying, WanxiangPrefs.autoLayoutSync, live)) {
-                return
+                return@serialized
             }
-            val activePkg = SchemaPackageManager.activePackageId.ifBlank { return }
+            val activePkg = SchemaPackageManager.activePackageId.ifBlank { return@serialized }
             val target =
-                resolveLayoutSyncTarget(live, activePkg, SchemaPackStore.dir(activePkg)) ?: return
-            if (!needsLayoutRewriteForTarget(target)) return
+                resolveLayoutSyncTarget(live, activePkg, SchemaPackStore.dir(activePkg))
+                    ?: return@serialized
+            if (!needsLayoutRewriteForTarget(target)) return@serialized
             if (!WanxiangCustom.writeLayoutInDir(target.dir, target.schemaId)) {
                 Timber.w(
                     "wanxiang layout: writeLayoutInDir failed, pkg=%s dir=%s schema=%s layout=%d",
@@ -108,7 +103,7 @@ object WanxiangLayoutSync {
                     target.schemaId,
                     WanxiangPrefs.layout,
                 )
-                return
+                return@serialized
             }
             // 用户主动切到另一布局类别且确实触发了重写/部署：在切完键盘后给出提示。
             deployLayout(target, notify = true)
@@ -140,22 +135,22 @@ object WanxiangLayoutSync {
         ) {
             return SchemaSwitchLayoutFlow.NONE
         }
-        return mutex.withLock {
-            if (RimeDaemon.isDeploying) return@withLock SchemaSwitchLayoutFlow.NONE
+        return SchemaRedeploy.serialized {
+            if (RimeDaemon.isDeploying) return@serialized SchemaSwitchLayoutFlow.NONE
             // 等锁期间开关、布局或活动包可能变了：进锁后再判一次。
             val flow = schemaSwitchLayoutFlow(WanxiangPrefs.autoLayoutSync, targetSchemaId, samePackage)
-            if (flow == SchemaSwitchLayoutFlow.NONE) return@withLock SchemaSwitchLayoutFlow.NONE
+            if (flow == SchemaSwitchLayoutFlow.NONE) return@serialized SchemaSwitchLayoutFlow.NONE
             val target =
                 resolveLayoutSyncTarget(targetSchemaId, packageId, SchemaPackStore.dir(packageId))
-                    ?: return@withLock SchemaSwitchLayoutFlow.NONE
-            if (!needsLayoutRewriteForTarget(target)) return@withLock SchemaSwitchLayoutFlow.NONE
+                    ?: return@serialized SchemaSwitchLayoutFlow.NONE
+            if (!needsLayoutRewriteForTarget(target)) return@serialized SchemaSwitchLayoutFlow.NONE
             if (!WanxiangCustom.writeLayoutInDir(target.dir, target.schemaId)) {
                 Timber.w(
                     "wanxiang layout: writeLayoutInDir failed before schema switch, pkg=%s schema=%s",
                     packageId,
                     targetSchemaId,
                 )
-                return@withLock SchemaSwitchLayoutFlow.NONE
+                return@serialized SchemaSwitchLayoutFlow.NONE
             }
             flow
         }
@@ -168,11 +163,11 @@ object WanxiangLayoutSync {
      * 返回是否确认部署成功。不弹「正在切换布局」之类提示：对用户来说这只是切方案的收尾。
      */
     internal suspend fun deployAfterSchemaSwitch(packageId: String, targetSchemaId: String): Boolean =
-        mutex.withLock {
-            if (!WanxiangPrefs.isReady() || !WanxiangPrefs.autoLayoutSync) return@withLock false
+        SchemaRedeploy.serialized {
+            if (!WanxiangPrefs.isReady() || !WanxiangPrefs.autoLayoutSync) return@serialized false
             val target =
                 resolveLayoutSyncTarget(targetSchemaId, packageId, SchemaPackStore.dir(packageId))
-                    ?: return@withLock false
+                    ?: return@serialized false
             deployLayout(target, notify = false)
         }
 
@@ -193,67 +188,26 @@ object WanxiangLayoutSync {
 
     /**
      * 把刚写好的布局编译进引擎。优先定向部署当前方案并重载；前提不满足或失败时回退整机重启。
+     * 调用方必须已持有 [SchemaRedeploy.serialized] 的锁，写盘到部署完成是同一个临界区。
      * [notify] 只在用户直接点面板布局键盘时为 true（沿用「正在切换布局」/「布局切换部署完成」提示）。
      */
     private suspend fun deployLayout(target: LayoutSyncTarget, notify: Boolean): Boolean {
-        val desired = WanxiangPrefs.layout
         val schema = target.schemaId
         if (notify) {
             withContext(Dispatchers.Main) {
                 TrimeApplication.getInstance().applicationContext.toast(LAYOUT_SWITCH_START_NOTICE)
             }
         }
-        val deployed =
-            runCatching {
-                val schemaFile = schemaSourceFile(target.dir, schema)
-                canUseTargetedDeploy(
-                    currentSchemaId = RimeDaemon.currentSchemaId,
-                    targetSchemaId = schema,
-                    activePackageId = SchemaPackageManager.activePackageId,
-                    targetPackageId = target.packageId,
-                ) && schemaFile.isFile && RimeDaemon.deploySchemaAndReload(schemaFile.absolutePath, schema)
-            }.onFailure {
-                Timber.w(
-                    it,
-                    "wanxiang layout: targeted deploy failed, pkg=%s schema=%s",
-                    target.packageId,
-                    schema,
-                )
-            }.getOrDefault(false)
-        if (deployed) {
-            if (notify) toastLayoutDeployed()
-            return true
-        }
-        // 定向部署不满足前提或失败：回退原来的整机重启路径（librime 自己按改动项增量重建）。
-        val done = CompletableDeferred<Boolean>()
-        val removeListener =
-            RimeDaemon.addDeployStateListener { state ->
-                when (state) {
-                    RimeMessage.DeployMessage.State.Success -> done.complete(true)
-                    RimeMessage.DeployMessage.State.Failure -> done.complete(false)
-                    RimeMessage.DeployMessage.State.Start -> Unit
-                }
-            }
-        try {
-            val restarted =
-                runCatching { RimeDaemon.restartRime(fullCheck = false, silent = true) }
-                    .onFailure {
-                        done.complete(false)
-                        Timber.w(
-                            it,
-                            "wanxiang layout: deploy failed, pkg=%s layout=%d",
-                            target.packageId,
-                            desired,
-                        )
-                    }
-                    .getOrDefault(false)
-            if (!restarted) done.complete(false)
-            val succeeded = withTimeoutOrNull(LAYOUT_SWITCH_NOTICE_TIMEOUT) { done.await() } == true
-            if (succeeded && notify) toastLayoutDeployed()
-            return succeeded
-        } finally {
-            removeListener()
-        }
+        val outcome =
+            SchemaRedeploy.redeployLocked(
+                targetPackageId = target.packageId,
+                schemaId = schema,
+                schemaFile = schemaSourceFile(target.dir, schema),
+                fallbackSilent = true,
+            )
+        if (!outcome.deployed) return false
+        if (notify) toastLayoutDeployed()
+        return true
     }
 
     private suspend fun toastLayoutDeployed() {
@@ -347,16 +301,16 @@ internal fun panelSchemaPackage(schemaId: String): String? = when (schemaId) {
 }
 
 /**
- * 目标方案是否真的可切：包已安装，且包目录里存在同名的 `<schema>.schema.yaml`。
+ * 目标方案是否可由面板切换：包目录里存在同名的 `<schema>.schema.yaml`。
  *
- * 只看 `pkg-manifest.json` 会把装了包但缺方案文件的半残包当成可用；这时已经在
- * 引擎里 select 也会失败，所以切之前先按文件确认。
+ * `pkg-manifest.json` 只表示包由应用安装器管理，不是切换资格：用户自己拷进来的
+ * 万象 Base/Pro 包没有这份文件，也应能正常切换。只看 manifest 又会把缺方案文件的
+ * 半残包当成可用，所以这里直接按方案源文件确认。
  */
 internal fun isPanelSchemaDeployed(
-    installed: Boolean,
     pkgDir: File,
     schemaId: String,
-): Boolean = installed && schemaSourceFile(pkgDir, schemaId).isFile
+): Boolean = schemaSourceFile(pkgDir, schemaId).isFile
 
 /**
  * 对齐设置页「方案包管理」的 useSchema：没启用就追加到启用清单末尾，保留其它已启用项；
@@ -364,14 +318,6 @@ internal fun isPanelSchemaDeployed(
  */
 internal fun schemasAfterEnabling(enabled: List<String>, schemaId: String): List<String> =
     enabled.distinct().let { if (schemaId in it) it else it + schemaId }
-
-/** 快速部署的前提：当前方案就是目标方案，且活动包就是要写转写的包。 */
-internal fun canUseTargetedDeploy(
-    currentSchemaId: String,
-    targetSchemaId: String,
-    activePackageId: String,
-    targetPackageId: String,
-): Boolean = currentSchemaId == targetSchemaId && activePackageId == targetPackageId
 
 /** 包目录下的源方案文件：定向部署直接编译它，不经过 schema_list。 */
 internal fun schemaSourceFile(pkgDir: File, schemaId: String): File =
@@ -392,7 +338,6 @@ internal fun keyboardLayoutForPreference(fromUser: Boolean, layout: Int): Int? =
 internal const val LAYOUT_SWITCH_START_NOTICE = "正在切换布局"
 internal const val LAYOUT_SWITCH_DONE_TOAST = "布局切换部署完成"
 internal const val LAYOUT_SWITCH_BUSY_TOAST = "上一次布局切换正在部署"
-internal const val LAYOUT_SWITCH_NOTICE_TIMEOUT = 30_000L
 internal const val SCHEMA_NOT_DEPLOYED_TOAST = "未部署该方案"
 internal const val SCHEMA_LIST_WRITE_FAILED_TOAST = "写入方案列表失败"
 internal const val SCHEMA_SWITCH_FAILED_TOAST = "切换失败，稍后再试"

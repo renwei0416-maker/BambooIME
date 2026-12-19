@@ -47,6 +47,7 @@ import com.osfans.trime.ime.segments.PieceTokenizer
 import com.osfans.trime.ime.pinyinselector.CodeDisplayMode
 import com.osfans.trime.ime.pinyinselector.PinyinSelectorPreedit
 import com.osfans.trime.ime.pinyinselector.PinyinSelector
+import com.osfans.trime.ime.pinyinselector.PinyinSelectorProCode
 import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.actions.practice.PracticeTipsView
 import splitties.dimensions.dp
@@ -212,12 +213,26 @@ open class PreeditUi(
         private set
 
     fun update(composition: CompositionProto, rawInput: String = "") {
-        val rawPreedit = composition.preedit.orEmpty()
+        // 万象 Pro 的「双拼码」：用翻译层在过滤器之前保存的「原始键位 + 初始注释」
+        // 按当前方案重建真实音节与辅助码。Base、26 键和全拼码档仍走下面的原转换。
+        val layout = runCatching { PinyinSelector.preeditLayout() }.getOrNull()
+        val metadataConversion =
+            runCatching {
+                if (layout != null && PinyinSelector.useSourcePreedit()) {
+                    composition.sourcePreedit?.takeIf { it.isNotEmpty() }?.let {
+                        PinyinSelectorProCode.convert(it, layout)
+                    }
+                } else {
+                    null
+                }
+            }.getOrNull()
+        val useSourcePreedit = metadataConversion != null
+        val rawPreedit =
+            if (useSourcePreedit) composition.sourcePreedit.orEmpty() else composition.preedit.orEmpty()
         // 万象 Base/Pro 双拼：T9/14/18 键下 Rime 的预编辑是物理键位码，
         // 只在显示层转换成全拼或双拼码，不改 Rime 的输入。
         val conversion =
-            runCatching {
-                val layout = PinyinSelector.preeditLayout()
+            metadataConversion ?: runCatching {
                 if (layout == null) {
                     null
                 } else {
@@ -230,9 +245,11 @@ open class PreeditUi(
                 }
             }.getOrNull()
         val preeditText = conversion?.text ?: rawPreedit
-        val hasPreedit = composition.length > 0 && preeditText.isNotEmpty()
-        val rawSelStart = rawPreedit.alignToCodePointBoundary(composition.selStart)
-        val rawSelEnd = rawPreedit.alignToCodePointBoundary(composition.selEnd)
+        val hasPreedit = (composition.length > 0 || useSourcePreedit) && preeditText.isNotEmpty()
+        val sourceSelStart = if (useSourcePreedit) composition.sourceSelStart else composition.selStart
+        val sourceSelEnd = if (useSourcePreedit) composition.sourceSelEnd else composition.selEnd
+        val rawSelStart = rawPreedit.alignToCodePointBoundary(sourceSelStart)
+        val rawSelEnd = rawPreedit.alignToCodePointBoundary(sourceSelEnd)
         val selStart = conversion?.mapOffset(rawSelStart) ?: rawSelStart
         val selEnd = (conversion?.mapOffset(rawSelEnd) ?: rawSelEnd).coerceAtLeast(selStart)
         val string = buildSpannedString {
@@ -246,7 +263,8 @@ open class PreeditUi(
                 )
             }
         }
-        val rawCursorPos = rawPreedit.alignToCodePointBoundary(composition.cursorPos)
+        val sourceCursorPos = if (useSourcePreedit) composition.sourceCursorPos else composition.cursorPos
+        val rawCursorPos = rawPreedit.alignToCodePointBoundary(sourceCursorPos)
         val cursorPos = conversion?.mapOffset(rawCursorPos) ?: rawCursorPos
         val stringWithCursor = if (cursorPos == 0 || cursorPos == string.length) {
             string

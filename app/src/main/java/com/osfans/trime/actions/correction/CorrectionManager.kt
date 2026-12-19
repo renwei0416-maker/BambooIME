@@ -6,9 +6,14 @@
 package com.osfans.trime.actions.correction
 
 import android.content.Context
+import com.osfans.trime.actions.SchemaRedeploy
 import com.osfans.trime.data.base.DataManager
+import com.osfans.trime.data.packaging.CustomWriteLock
+import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.prefs.CorrectionPrefs
 import com.osfans.trime.daemon.RimeDaemon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -36,6 +41,8 @@ object CorrectionManager {
         val ok: Boolean,
         val message: String,
         val schema: String = "",
+        /** 本次是否真的改写了文件；已经关闭且文件里没有纠错块时为 false，不需要部署。 */
+        val changed: Boolean = false,
     )
 
     /** 主流程：读偏好 → 找当前方案 → 写 patch → 返回结果（部署由调用方做）。 */
@@ -46,7 +53,7 @@ object CorrectionManager {
 
         if (!CorrectionPrefs.isEnabled(context)) {
             return if (removeBlock(file)) {
-                ApplyResult(true, "已关闭拼音纠错，重新部署后生效", schema)
+                ApplyResult(true, "已关闭拼音纠错，重新部署后生效", schema, changed = true)
             } else {
                 ApplyResult(true, "拼音纠错已关闭", schema)
             }
@@ -72,9 +79,40 @@ object CorrectionManager {
             writeBlock(file, block)
             CorrectionPrefs.markApplied(context, schema)
             val kind = if (double) "双拼" else "全拼"
-            ApplyResult(true, "已为「$schema」写入${kind}纠错，重新部署后生效", schema)
+             ApplyResult(true, "已为「$schema」写入${kind}纠错，重新部署后生效", schema, changed = true)
         }.getOrElse {
             ApplyResult(false, "写入失败：${it.message}", schema)
+        }
+    }
+
+    /**
+     * 「应用并部署」：和 [apply] 一样先写当前方案的 custom patch，只有真的改动了文件才部署。
+     * 写盘和部署整段持有 [SchemaRedeploy] 的共享锁；当前方案/活动包一致时定向重载，否则或
+     * 失败时回退完整重启。已经关闭且没有块可删时不会无意义地重启引擎。
+     */
+    suspend fun applyAndDeploy(context: Context): ApplyResult {
+        return SchemaRedeploy.serialized {
+            val result = withContext(Dispatchers.IO) { apply(context) }
+            if (!result.ok || !result.changed) return@serialized result
+            val target = SchemaPackageManager.activePackageId
+            val file = File(DataManager.userDataDir, "${result.schema}.schema.yaml")
+            val outcome =
+                SchemaRedeploy.redeployLocked(
+                    targetPackageId = target,
+                    schemaId = result.schema,
+                    schemaFile = file,
+                    fallbackSilent = false,
+                )
+            when (outcome) {
+                SchemaRedeploy.Outcome.TARGETED, SchemaRedeploy.Outcome.RESTARTED ->
+                    result.copy(message = "已写入并部署，回键盘试试")
+                SchemaRedeploy.Outcome.FAILED ->
+                    result.copy(
+                        ok = false,
+                        message = "已写入「${result.schema}」，但部署失败或超时，请稍后重试",
+                    )
+                SchemaRedeploy.Outcome.WRITE_FAILED -> result
+            }
         }
     }
 
@@ -151,7 +189,7 @@ object CorrectionManager {
 
     // ---- 写文件 ----------------------------------------------------------
 
-    private fun writeBlock(file: File, block: String) {
+    private fun writeBlock(file: File, block: String) = CustomWriteLock.withLock {
         val original = if (file.exists()) file.readText() else "patch:\n"
         val eol = if (original.contains("\r\n")) "\r\n" else "\n"
         val normalized = original.replace("\r\n", "\n")
@@ -174,7 +212,7 @@ object CorrectionManager {
         return "$before$eol$block$after"
     }
 
-    private fun removeBlock(file: File): Boolean {
+    private fun removeBlock(file: File): Boolean = CustomWriteLock.withLock {
         if (!file.exists()) return false
         val original = file.readText()
         val cleaned = removeBlockText(original.replace("\r\n", "\n"))

@@ -8,6 +8,7 @@ import android.content.res.AssetManager
 import android.os.Build
 import android.os.Environment
 import com.osfans.trime.BuildConfig
+import com.osfans.trime.data.packaging.CustomWriteLock
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.prefs.AppPrefs
 import com.osfans.trime.util.FileUtils
@@ -157,10 +158,13 @@ object DataManager {
         SchemaPackageManager.discoverPackages().forEach { pkg ->
             val userPkgDir = File(userDataBaseDir, pkg.id)
             val custom = userPkgDir.resolve(DEFAULT_CUSTOM_FILE_NAME)
-            if (!custom.exists()) {
-                userPkgDir.mkdirs()
-                if (custom.createNewFile()) {
-                    custom.writeText(SCHEMA_LIST_CUSTOM_PATCH.trimIndent())
+            // 方案启用、万象设置、拼音纠错共用同一批 custom 文件；首次生成也不能绕开锁。
+            CustomWriteLock.withLock {
+                if (!custom.exists()) {
+                    userPkgDir.mkdirs()
+                    if (custom.createNewFile()) {
+                        custom.writeText(SCHEMA_LIST_CUSTOM_PATCH.trimIndent())
+                    }
                 }
             }
         }

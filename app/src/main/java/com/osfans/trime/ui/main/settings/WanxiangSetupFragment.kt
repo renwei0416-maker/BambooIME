@@ -290,13 +290,13 @@ class WanxiangSetupFragment : Fragment() {
 
     private fun renderAux() {
         title.text = "用辅助码吗"
-        val proReady = SchemaPackStore.isInstalled(SchemaPackStore.PRO_ID)
+        val proReady = WanxiangCustom.packageForRole(pro = true) != null
         content.addView(
             hint(
                 if (proReady) {
-                    "辅助码配 Pro 词库（已装）。选它会切到 Pro，首次部署 2–4 分钟。"
+                    "辅助码配 Pro 词库（目录里已有 Pro 主方案）。选它会切到 Pro，首次部署 2–4 分钟。"
                 } else {
-                    "辅助码配 Pro 词库（约 30 MB，还没装）。要用就先下载，回来再完成。"
+                    "辅助码配 Pro 词库（约 30 MB，还没找到）。要用就先下载，或把含 wanxiang_pro.schema.yaml 的目录拷到 ${SchemaPackStore.dir(SchemaPackStore.PRO_ID).absolutePath}，回来再完成。"
                 },
             ),
         )
@@ -328,7 +328,8 @@ class WanxiangSetupFragment : Fragment() {
 
     private fun renderConfirm() {
         val usePro = WanxiangPrefs.aux != WanxiangPrefs.AUX_NONE
-        val pkgId = if (usePro) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
+        val pkgId = WanxiangCustom.packageForRole(usePro)
+            ?: if (usePro) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
         val schemaId = WanxiangCustom.activeSchema(pkgId, WanxiangPrefs.layout)
         val settings = WanxiangPrefs.settingsFor(schemaId)
         val nodes = WanxiangCustom.algebraNodes(pkgId, schemaId)
@@ -371,10 +372,11 @@ class WanxiangSetupFragment : Fragment() {
         next.text = "正在应用…"
 
         // 辅助码是选包的唯一开关（Pro 没有「不用辅助码」这一档）
-        val pkgId = WanxiangCustom.targetPackage()
+        val wantsPro = WanxiangPrefs.aux != WanxiangPrefs.AUX_NONE
+        var resolvedId = WanxiangCustom.packageForRole(wantsPro)
 
         viewLifecycleOwner.lifecycleScope.launch {
-            if (pkgId == SchemaPackStore.BASE_ID) {
+            if (resolvedId == null && !wantsPro) {
                 val ready = withContext(Dispatchers.IO) {
                     SchemaPackStore.ensureBaseCopied(requireContext())
                 }
@@ -383,14 +385,25 @@ class WanxiangSetupFragment : Fragment() {
                     toast("释放内置包失败：检查 Documents 目录是否可写")
                     return@launch
                 }
-            } else if (!SchemaPackStore.isInstalled(SchemaPackStore.PRO_ID)) {
+                resolvedId = WanxiangCustom.packageForRole(pro = false)
+            }
+            val pkgId = resolvedId
+            if (pkgId == null || !SchemaPackStore.isUsable(pkgId)) {
                 resetApplyButton()
-                toast("还没装 Pro 词库：先去「方案包与下载」装一个带辅助码的")
+                val where = SchemaPackStore.dir(if (wantsPro) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID)
+                toast(
+                    if (wantsPro) {
+                        "还没找到 Pro 主方案：先下载，或把含 wanxiang_pro.schema.yaml 的目录拷到 $where"
+                    } else {
+                        "还没找到 Base 主方案：检查 $where 里是否有 wanxiang.schema.yaml"
+                    },
+                )
                 return@launch
             }
+            val target = pkgId
 
-            val ok = withContext(Dispatchers.IO) { WanxiangCustom.writeAll(pkgId) }
-            Timber.d("wanxiang wizard: pkg=$pkgId writeAll=$ok")
+            val ok = withContext(Dispatchers.IO) { WanxiangCustom.writeAll(target) }
+            Timber.d("wanxiang wizard: pkg=$target writeAll=$ok")
             if (!ok) {
                 resetApplyButton()
                 toast("写入配置失败：检查 Documents 目录是否可写")
@@ -399,7 +412,7 @@ class WanxiangSetupFragment : Fragment() {
 
             // 按包 id 激活：`selectSchemaCrossPackage` 是按方案 id 反查包的，
             // 用户自己的包里也有同名方案时会被切到人家的包（踩过）。
-            SchemaPackageManager.setActivePackageId(pkgId)
+            SchemaPackageManager.setActivePackageId(target)
             withContext(Dispatchers.IO) {
                 runCatching { RimeDaemon.restartRime(fullCheck = true) }
                     .onFailure { Timber.w(it, "wanxiang wizard: deploy failed") }

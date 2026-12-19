@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 class ScreenshotClipboardWatcher(
     private val context: Context,
@@ -81,7 +82,7 @@ class ScreenshotClipboardWatcher(
                 observer,
             )
             registered = true
-            Log.d(TAG, "Screenshot clipboard watcher registered")
+            Timber.d(TAG, "Screenshot clipboard watcher registered")
             schedulePeriodicQuery()
         }.onFailure {
             Log.w(TAG, "Failed to register screenshot watcher", it)
@@ -220,7 +221,7 @@ class ScreenshotClipboardWatcher(
                 ClipData.newUri(context.contentResolver, "Screenshot", uri),
             )
             markHandled(candidate.key)
-            Log.d(TAG, "Copied screenshot URI to clipboard: $uri")
+            Timber.d(TAG, "Copied screenshot URI to clipboard: $uri")
         }.onFailure {
             Log.w(TAG, "Failed to copy screenshot URI to clipboard: $uri", it)
         }

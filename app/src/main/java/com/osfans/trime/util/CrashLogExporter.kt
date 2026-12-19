@@ -9,6 +9,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Process
+import com.osfans.trime.BuildConfig
 import com.osfans.trime.data.base.DataManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,6 +60,7 @@ object CrashLogExporter {
     }
 
     fun exportCrash(context: Context, throwable: Throwable) {
+        if (!BuildConfig.BAMBOO_LOG_TO_FILE) return
         runCatching {
             val pid = Process.myPid()
             val file = formatFile(getLogDir(), "crash") {
@@ -80,6 +82,7 @@ object CrashLogExporter {
     }
 
     suspend fun exportDeployFailure(context: Context, deployTrace: String) {
+        if (!BuildConfig.BAMBOO_LOG_TO_FILE) return
         withContext(Dispatchers.IO) {
             runCatching {
                 val pid = Process.myPid()
@@ -105,6 +108,7 @@ object CrashLogExporter {
      * 便于直接从用户数据目录取到卡点堆栈（不依赖 logcat）。
      */
     fun exportWatchdogStack(stack: String) {
+        if (!BuildConfig.BAMBOO_LOG_TO_FILE) return
         runCatching {
             val file =
                 formatFile(getLogDir(), "watchdog") {
@@ -117,6 +121,7 @@ object CrashLogExporter {
     }
 
     suspend fun checkAndExportHistoricalExits(context: Context, previousPid: Int?) {
+        if (!BuildConfig.BAMBOO_LOG_TO_FILE) return
         if (previousPid == null) return
         withContext(Dispatchers.IO) {
             runCatching {
@@ -168,6 +173,7 @@ object CrashLogExporter {
     }
 
     suspend fun cleanupOldLogs() {
+        if (!BuildConfig.BAMBOO_LOG_TO_FILE) return
         withContext(Dispatchers.IO) {
             runCatching {
                 val dir = getLogDir()

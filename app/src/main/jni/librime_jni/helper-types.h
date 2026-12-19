@@ -60,6 +60,10 @@ class CompositionProto {
   int selEnd = 0;
   std::optional<std::string> preedit;
   std::optional<std::string> commitTextPreview;
+  std::optional<std::string> sourcePreedit;
+  int sourceCursorPos = 0;
+  int sourceSelStart = 0;
+  int sourceSelEnd = 0;
 };
 
 class MenuProto {
@@ -113,6 +117,16 @@ class ContextProto {
       composition.preedit = t;
       if (context->commit_text_preview) {
         composition.commitTextPreview = context->commit_text_preview;
+      }
+      if (context->source_preedit) {
+        auto s = context->source_preedit;
+        composition.sourcePreedit = s;
+        composition.sourceCursorPos =
+            utf16_distance(s, s + context->source_caret_pos);
+        composition.sourceSelStart =
+            utf16_distance(s, s + context->source_sel_start);
+        composition.sourceSelEnd =
+            utf16_distance(s, s + context->source_sel_end);
       }
     }
     if (context->menu.num_candidates > 0) {

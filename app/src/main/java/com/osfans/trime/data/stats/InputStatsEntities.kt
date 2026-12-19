@@ -46,3 +46,40 @@ data class InputStatsSchemaEntity(
     @ColumnInfo(name = "last_used_at")
     val lastUsedAt: Long,
 )
+
+@Entity(
+    tableName = "stats_keys",
+    primaryKeys = ["day", "key_id"],
+)
+data class InputStatsKeyEntity(
+    @ColumnInfo(name = "day")
+    val day: String,
+    @ColumnInfo(name = "key_id")
+    val keyId: String,
+    @ColumnInfo(name = "count")
+    val count: Long,
+)
+
+@Entity(tableName = "stats_code_daily")
+data class InputStatsCodeEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "day")
+    val day: String,
+    @ColumnInfo(name = "coding_keys")
+    val codingKeys: Long,
+    @ColumnInfo(name = "coding_chars")
+    val codingChars: Long,
+)
+
+@Entity(tableName = "stats_speed_daily")
+data class InputStatsSpeedEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "day")
+    val day: String,
+    @ColumnInfo(name = "peak_speed")
+    val peakSpeed: Long,
+    @ColumnInfo(name = "key_presses")
+    val keyPresses: Long,
+    @ColumnInfo(name = "key_active_ms")
+    val keyActiveMs: Long,
+)

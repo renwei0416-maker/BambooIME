@@ -307,11 +307,19 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
             append(" · ")
             append(currentSchema.ifEmpty { "未选方案" })
         }
-        val baseInstalled = SchemaPackStore.isInstalled(SchemaPackStore.BASE_ID)
-        val proInstalled = SchemaPackStore.isInstalled(SchemaPackStore.PRO_ID)
-        t9Tab?.let { styleTab(it, currentSchema == SCHEMA_T9, baseInstalled) }
-        baseTab?.let { styleTab(it, currentSchema == SCHEMA_BASE, baseInstalled) }
-        proTab?.let { styleTab(it, currentSchema == SCHEMA_PRO, proInstalled) }
+        // 标签是否可用与切换入口同源：只看包目录里有没有对应方案文件，不要求 manifest，
+        // 避免用户自己拷入的 Base/Pro 包出现“能切但标签仍显示未就绪”。
+        val baseDir = SchemaPackStore.dir(SchemaPackStore.BASE_ID)
+        val proDir = SchemaPackStore.dir(SchemaPackStore.PRO_ID)
+        t9Tab?.let {
+            styleTab(it, currentSchema == SCHEMA_T9, isPanelSchemaDeployed(baseDir, SCHEMA_T9))
+        }
+        baseTab?.let {
+            styleTab(it, currentSchema == SCHEMA_BASE, isPanelSchemaDeployed(baseDir, SCHEMA_BASE))
+        }
+        proTab?.let {
+            styleTab(it, currentSchema == SCHEMA_PRO, isPanelSchemaDeployed(proDir, SCHEMA_PRO))
+        }
 
         runCatching { PracticePrefs.init(context) }
         box.removeAllViews()
@@ -584,7 +592,8 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
      * （Base ↔ Pro）才走 `switchPackage` 重启一次引擎。这里不部署、不覆盖方案列表、
      * 也不做任何方案快照恢复。
      * 编码方式/键盘形态/辅助码一律不写：那些归「输入方案配置向导」，这里只切当前用哪个方案。
-     * 包没装或包里没有目标 `<schema>.schema.yaml` 时只提示「未部署该方案」，不写盘不重启。
+     * 包目录里没有目标 `<schema>.schema.yaml` 时只提示「未部署该方案」，不写盘不重启；
+     * 是否有应用安装器写入的 `pkg-manifest.json` 不影响切换资格。
      *
      * 「自动切换布局」开启时，切到 Base/Pro 主方案后键盘仍是现在用的布局类别，所以先按全局
      * 当前布局把目标方案的转写对齐（见 [WanxiangLayoutSync.prepareLayoutForSchemaSwitch]）：
@@ -601,10 +610,7 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
             return
         }
         val pkg = panelSchemaPackage(schema)
-        if (
-            pkg == null ||
-            !isPanelSchemaDeployed(SchemaPackStore.isInstalled(pkg), SchemaPackStore.dir(pkg), schema)
-        ) {
+        if (pkg == null || !isPanelSchemaDeployed(SchemaPackStore.dir(pkg), schema)) {
             toast(SCHEMA_NOT_DEPLOYED_TOAST)
             return
         }
@@ -643,7 +649,9 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                         targetSchemaId = schema,
                         samePackage = !crossPackage,
                     )
-                // postRimeJob 只投递不挂起：join 等它（含切完后的布局部署）结束，再释放占用标记。
+                // postRimeJob 在 rime-main 线程执行，只切方案；布局部署要等它结束再到外面做：
+                // 共享部署锁持有者可能正在等 rime-main，不能反过来在 rime-main 里等这把锁。
+                var switched = false
                 val job = ime.postRimeJob {
                     var ok = true
                     try {
@@ -664,25 +672,26 @@ class KeyPanelWindow : BoardWindow.BarBoardWindow() {
                         ok = false
                         Timber.w(e, "key panel: switch schema failed")
                     }
-                    if (ok && layoutFlow == SchemaSwitchLayoutFlow.DEPLOY_AFTER_SWITCH) {
-                        val deployed =
-                            runCatching {
-                                WanxiangLayoutSync.deployAfterSchemaSwitch(pkg, schema)
-                            }.onFailure {
-                                Timber.w(it, "key panel: layout deploy after schema switch failed")
-                            }.getOrDefault(false)
-                        if (!deployed) {
-                            Timber.w(
-                                "key panel: layout for schema %s was not deployed after switching",
-                                schema,
-                            )
-                        }
-                    }
-                    mainHandler.post {
-                        if (ok) rebuild() else toast(SCHEMA_SWITCH_FAILED_TOAST)
-                    }
+                    switched = ok
                 }
                 job.join()
+                if (switched && layoutFlow == SchemaSwitchLayoutFlow.DEPLOY_AFTER_SWITCH) {
+                    val deployed =
+                        runCatching {
+                            WanxiangLayoutSync.deployAfterSchemaSwitch(pkg, schema)
+                        }.onFailure {
+                            Timber.w(it, "key panel: layout deploy after schema switch failed")
+                        }.getOrDefault(false)
+                    if (!deployed) {
+                        Timber.w(
+                            "key panel: layout for schema %s was not deployed after switching",
+                            schema,
+                        )
+                    }
+                }
+                mainHandler.post {
+                    if (switched) rebuild() else toast(SCHEMA_SWITCH_FAILED_TOAST)
+                }
             } finally {
                 WanxiangLayoutSync.endPanelSwitch()
             }

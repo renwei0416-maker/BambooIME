@@ -5,6 +5,7 @@
 
 package com.osfans.trime.actions.bamboo
 
+import com.osfans.trime.data.stats.InputStatsRepository
 import com.osfans.trime.ime.core.TrimeInputMethodService
 import timber.log.Timber
 
@@ -47,6 +48,8 @@ object VoiceAi {
             VoiceComposing.endSession(sessionToken, ic)
             return false
         }
+        // Every in-app voice engine ends here, so count them as one unsegmented total.
+        InputStatsRepository.recordVoice(source)
         val commitSource = VoiceAiPrefs.commitSource
 
         if (commitSource) {
@@ -79,10 +82,9 @@ object VoiceAi {
     private suspend fun dispatch(
         service: TrimeInputMethodService,
         source: String,
-    ): Boolean =
-        runCatching { BambooActions.dispatchVoiceText(service, source) }
-            .getOrElse { e ->
-                Timber.w(e, "voice ai: dispatch failed")
-                false
-            }
+    ): Boolean = runCatching { BambooActions.dispatchVoiceText(service, source) }
+        .getOrElse { e ->
+            Timber.w(e, "voice ai: dispatch failed")
+            false
+        }
 }

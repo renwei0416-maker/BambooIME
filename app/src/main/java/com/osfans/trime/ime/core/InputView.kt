@@ -74,6 +74,7 @@ import com.osfans.trime.ime.keyboard.KeyboardWindow
 import com.osfans.trime.ime.popup.PopupDelegate
 import com.osfans.trime.ime.symbol.LiquidWindow
 import com.osfans.trime.ime.window.BoardWindowManager
+import com.osfans.trime.ui.common.DeployStatusBanner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.kodein.di.instance
@@ -750,6 +751,9 @@ class InputView(
                 visibility = View.GONE
             }
 
+        val deployStatusBanner =
+            DeployStatusBanner(context).also { it.bind(service.lifecycleScope) }
+
         keyboardView =
             constraintLayout {
                 id = View.generateViewId()
@@ -807,6 +811,14 @@ class InputView(
                         topToTop = windowManager.view.id
                         bottomToBottom = windowManager.view.id
                         startToEndOf(windowManager.view)
+                    },
+                )
+                add(
+                    deployStatusBanner,
+                    lParams(wrapContent, wrapContent) {
+                        topOfParent()
+                        centerHorizontally()
+                        topMargin = dp(8)
                     },
                 )
             }
@@ -1198,8 +1210,8 @@ class InputView(
         if (WanxiangPrefs.hintState != WanxiangPrefs.HINT_NONE) return
         if (schemaHintHost.visibility == View.VISIBLE) return
         val hasPackage =
-            SchemaPackStore.isInstalled(SchemaPackStore.BASE_ID) ||
-                SchemaPackStore.isInstalled(SchemaPackStore.PRO_ID)
+            SchemaPackStore.isUsable(SchemaPackStore.BASE_ID) ||
+                SchemaPackStore.isUsable(SchemaPackStore.PRO_ID)
         SchemaHintCard.bind(
             host = schemaHintHost,
             hasPackage = hasPackage,

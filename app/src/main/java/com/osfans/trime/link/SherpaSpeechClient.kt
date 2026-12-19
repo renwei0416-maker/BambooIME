@@ -22,12 +22,13 @@ import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.QnnConfig
 import com.osfans.trime.R
-import com.osfans.trime.data.prefs.AppPrefs
-import com.osfans.trime.data.stats.InputStatsRepository
-import com.osfans.trime.data.stats.InputStatsVoiceSource
-import com.osfans.trime.ime.core.TrimeInputMethodService
 import com.osfans.trime.actions.bamboo.VoiceAi
 import com.osfans.trime.actions.bamboo.VoiceComposing
+import com.osfans.trime.data.prefs.AppPrefs
+import com.osfans.trime.data.prefs.MemoryPrefs
+import com.osfans.trime.ime.core.TrimeInputMethodService
+import com.osfans.trime.util.memory.IdleReclaimer
+import com.osfans.trime.util.memory.MemoryProbe
 import com.osfans.trime.util.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -36,9 +37,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.osfans.trime.util.memory.IdleReclaimer
-import com.osfans.trime.util.memory.MemoryProbe
-import com.osfans.trime.data.prefs.MemoryPrefs
 import timber.log.Timber
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
@@ -615,9 +613,6 @@ object SherpaSpeechClient {
 
                     val final = finalText
                     val stillCurrent = mySession == sessionSeq.get() && VoiceComposing.isActive(myToken)
-                    if (stillCurrent && !final.isNullOrBlank()) {
-                        InputStatsRepository.recordVoice(final, InputStatsVoiceSource.BUILTIN)
-                    }
                     withContext(Dispatchers.Main) {
                         val svc = serviceRef?.get()
                         if (stillCurrent && !final.isNullOrBlank()) {

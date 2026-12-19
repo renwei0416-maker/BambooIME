@@ -5,99 +5,70 @@
 
 package com.osfans.trime.ui.main.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
-import androidx.annotation.StringRes
+import android.view.ViewGroup
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.Preference
-import androidx.preference.PreferenceCategory
-import androidx.preference.PreferenceGroup
-import androidx.preference.PreferenceScreen
 import com.osfans.trime.R
+import com.osfans.trime.data.stats.InputStatsPeriodSummary
+import com.osfans.trime.data.stats.InputStatsRange
 import com.osfans.trime.data.stats.InputStatsRepository
 import com.osfans.trime.data.stats.InputStatsSnapshot
-import com.osfans.trime.data.stats.InputStatsTotals
-import com.osfans.trime.ui.common.BambooCategoryPreference
-import com.osfans.trime.ui.common.PaddingPreferenceFragment
+import com.osfans.trime.ui.common.SettingsTokens
+import com.osfans.trime.ui.common.SettingsTokensResolver
 import com.osfans.trime.ui.common.confirmDialog
-import com.osfans.trime.util.formatDateTime
+import com.osfans.trime.ui.main.settings.stats.InputStatsDashboardView
+import com.osfans.trime.ui.main.settings.stats.InputStatsShareCard
+import com.osfans.trime.util.getUriForFile
 import com.osfans.trime.util.toast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
-import java.util.Locale
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
-class InputStatsFragment : PaddingPreferenceFragment() {
-    private val numberFormat = NumberFormat.getIntegerInstance()
+/**
+ * Input report entry point. The report is native views + Canvas; no Compose
+ * runtime is pulled into this settings screen.
+ */
+class InputStatsFragment : Fragment() {
+    private var selectedRange = InputStatsRange.LAST_7_DAYS
+    private var latestSnapshot: InputStatsSnapshot? = null
+    private var dashboard: InputStatsDashboardView? = null
+    private var tokens: SettingsTokens? = null
 
-    private var keyboardTotalPref: Preference? = null
-    private var keyboardTodayPref: Preference? = null
-    private var keyboardSpeedPref: Preference? = null
-    private var activeDaysPref: Preference? = null
-    private val bucketPrefs = mutableMapOf<Int, Preference>()
-    private var voiceBuiltinPref: Preference? = null
-    private var voiceAidlPref: Preference? = null
-    private lateinit var schemaCategory: PreferenceCategory
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        selectedRange = savedInstanceState
+            ?.getString(STATE_RANGE)
+            ?.let { name -> runCatching { InputStatsRange.valueOf(name) }.getOrNull() }
+            ?: InputStatsRange.LAST_7_DAYS
+        InputStatsRepository.flushAsync()
+    }
 
-    override fun onCreatePreferences(
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
         savedInstanceState: Bundle?,
-        rootKey: String?,
-    ) {
-        preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-            addBambooCategory(getString(R.string.stats_keyboard_category), "总输入量、今日输入、速度与活跃天数") {
-                isIconSpaceReserved = false
-                keyboardTotalPref = addStatPreference(R.string.stats_input_total)
-                keyboardTodayPref = addStatPreference(R.string.stats_today_input)
-                keyboardSpeedPref = addStatPreference(R.string.stats_speed)
-                activeDaysPref = addStatPreference(R.string.stats_active_days)
+    ): View {
+        val resolvedTokens = SettingsTokensResolver.resolve(requireContext()).also { tokens = it }
+        return InputStatsDashboardView(requireContext(), resolvedTokens).also { view ->
+            dashboard = view
+            view.setSelectedRange(selectedRange)
+            view.onRangeSelected = { range ->
+                selectedRange = range
+                renderLatest()
             }
-
-            addBambooCategory(getString(R.string.stats_length_category), "单字到五字以上各档的输入分布") {
-                isIconSpaceReserved = false
-                bucketPrefs[1] = addStatPreference(R.string.stats_bucket_single)
-                bucketPrefs[2] = addStatPreference(R.string.stats_bucket_two)
-                bucketPrefs[3] = addStatPreference(R.string.stats_bucket_three)
-                bucketPrefs[4] = addStatPreference(R.string.stats_bucket_four)
-                bucketPrefs[5] = addStatPreference(R.string.stats_bucket_more)
-            }
-
-            addBambooCategory(getString(R.string.stats_voice_category), "内置语音与 AIDL 语音的累计和今日统计") {
-                isIconSpaceReserved = false
-                voiceBuiltinPref = addStatPreference(R.string.stats_voice_builtin)
-                voiceAidlPref = addStatPreference(R.string.stats_voice_aidl)
-            }
-
-            schemaCategory =
-                BambooCategoryPreference(requireContext()).apply {
-                    layoutResource = R.layout.preference_bamboo_category
-                    setTitle(R.string.stats_schema_category)
-                    setSubtitle("各方案的使用次数、字数与最近使用时间")
-                    isIconSpaceReserved = false
-                    isPersistent = false
-                }
-            addPreference(schemaCategory)
-
-            addBambooCategory(getString(R.string.stats_data_category), "清空已记录的输入统计数据") {
-                isIconSpaceReserved = false
-                addPreference(
-                    Preference(requireContext()).apply {
-                        isIconSpaceReserved = false
-                        isSingleLineTitle = false
-                        setTitle(R.string.stats_clear)
-                        setSummary(R.string.stats_clear_summary)
-                        setOnPreferenceClickListener {
-                            requireContext().confirmDialog(
-                                title = R.string.stats_clear,
-                                message = R.string.stats_clear_confirm,
-                                onConfirm = {
-                                    InputStatsRepository.clear()
-                                    requireContext().toast(R.string.stats_cleared)
-                                },
-                            )
-                            true
-                        }
-                    },
-                )
-            }
+            view.onShareRequested = { snapshot, summary -> shareReport(snapshot, summary) }
+            view.onCopyRequested = { summary -> copySummary(summary) }
+            view.onClearRequested = { confirmClear() }
         }
     }
 
@@ -106,140 +77,115 @@ class InputStatsFragment : PaddingPreferenceFragment() {
         savedInstanceState: Bundle?,
     ) {
         super.onViewCreated(view, savedInstanceState)
-        InputStatsRepository.flushAsync()
         viewLifecycleOwner.lifecycleScope.launch {
             InputStatsRepository.observeSnapshot().collect { snapshot ->
+                latestSnapshot = snapshot
                 render(snapshot)
             }
         }
     }
 
-    private fun PreferenceGroup.addStatPreference(
-        @StringRes title: Int,
-    ): Preference = Preference(context).apply {
-        isIconSpaceReserved = false
-        isSelectable = false
-        isEnabled = false
-        setShouldDisableView(false)
-        isSingleLineTitle = false
-        setTitle(title)
-        setSummary(R.string.stats_empty_value)
-    }.also { addPreference(it) }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_RANGE, selectedRange.name)
+    }
+
+    override fun onDestroyView() {
+        dashboard = null
+        super.onDestroyView()
+    }
+
+    private fun renderLatest() {
+        latestSnapshot?.let(::render)
+    }
 
     private fun render(snapshot: InputStatsSnapshot) {
-        keyboardTotalPref?.summary = getString(
-            R.string.stats_input_total_summary,
-            formatNumber(snapshot.keyboard.chars),
-            formatNumber(snapshot.keyboard.entries),
-        )
-        keyboardTodayPref?.summary = getString(
-            R.string.stats_input_total_summary,
-            formatNumber(snapshot.keyboardToday.chars),
-            formatNumber(snapshot.keyboardToday.entries),
-        )
-        keyboardSpeedPref?.summary = snapshot.keyboardSpeedCharsPerMinute?.let { speed ->
-            getString(
-                R.string.stats_speed_value,
-                String.format(Locale.getDefault(), "%.1f", speed),
-            )
-        } ?: getString(R.string.stats_empty_value)
-        activeDaysPref?.summary = getString(
-            R.string.stats_days_value,
-            formatNumber(snapshot.activeDays.toLong()),
-        )
-
-        for (bucket in 1..5) {
-            val totals = snapshot.buckets[bucket] ?: InputStatsTotals()
-            bucketPrefs[bucket]?.summary = getString(
-                R.string.stats_bucket_summary,
-                formatNumber(totals.chars),
-                formatNumber(totals.entries),
-                formatPercent(totals.chars, snapshot.keyboard.chars),
-            )
-        }
-
-        voiceBuiltinPref?.summary = formatVoiceSummary(
-            totals = snapshot.voiceBuiltin,
-            today = snapshot.voiceBuiltinToday,
-        )
-        voiceAidlPref?.summary = formatVoiceSummary(
-            totals = snapshot.voiceAidl,
-            today = snapshot.voiceAidlToday,
-        )
-
-        renderSchemas(snapshot)
+        dashboard?.show(snapshot, snapshot.summary(selectedRange))
     }
 
-    private fun formatVoiceSummary(
-        totals: InputStatsTotals,
-        today: InputStatsTotals,
-    ): String = getString(
-        R.string.stats_voice_summary,
-        formatNumber(totals.entries),
-        formatNumber(totals.chars),
-        formatNumber(today.entries),
-        formatNumber(today.chars),
-    )
+    private fun shareReport(
+        snapshot: InputStatsSnapshot,
+        summary: InputStatsPeriodSummary,
+    ) {
+        val context = requireContext().applicationContext
+        val currentTokens = tokens ?: return
+        val text = InputStatsShareCard.buildText(snapshot, summary)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val bitmap = InputStatsShareCard.render(currentTokens, snapshot, summary)
+                    val directory = File(context.cacheDir, "stats")
+                    directory.mkdirs()
+                    directory.listFiles()
+                        ?.filter { it.isFile && it.name.startsWith(FILE_PREFIX) && it.name.endsWith(".png") }
+                        ?.forEach { it.delete() }
+                    val file = File(directory, "$FILE_PREFIX${System.currentTimeMillis()}.png")
+                    try {
+                        FileOutputStream(file).use { output ->
+                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                                "Unable to encode the input report"
+                            }
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                    file
+                }
+            }
+            if (!isAdded) return@launch
+            result.onSuccess { file -> launchShareChooser(file, text) }
+                .onFailure { context.toast("生成统计图失败，请稍后重试") }
+        }
+    }
 
-    private fun renderSchemas(snapshot: InputStatsSnapshot) {
-        schemaCategory.removeAll()
-        if (snapshot.schemas.isEmpty()) {
-            schemaCategory.addPreference(
-                Preference(requireContext()).apply {
-                    isIconSpaceReserved = false
-                    isSelectable = false
-                    isEnabled = false
-                    setShouldDisableView(false)
-                    isSingleLineTitle = false
-                    setTitle(R.string.stats_no_schema_data)
-                },
-            )
+    private fun launchShareChooser(
+        file: File,
+        text: String,
+    ) {
+        val context = requireContext()
+        val uri = context.getUriForFile(file)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, text)
+            putExtra(Intent.EXTRA_SUBJECT, "BambooIME 输入报告")
+            clipData = ClipData.newUri(context.contentResolver, "BambooIME 输入报告", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, "分享输入报告").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(chooser) }
+            .onFailure { context.toast("没有可用的分享应用") }
+    }
+
+    private fun copySummary(summary: InputStatsPeriodSummary) {
+        val snapshot = latestSnapshot ?: return
+        val context = requireContext()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (clipboard == null) {
+            context.toast("无法访问剪贴板")
             return
         }
-        snapshot.schemas.forEach { schema ->
-            schemaCategory.addPreference(
-                Preference(requireContext()).apply {
-                    isIconSpaceReserved = false
-                    isSelectable = false
-                    isEnabled = false
-                    setShouldDisableView(false)
-                    isSingleLineTitle = false
-                    title = schema.schemaName.ifBlank { schema.schemaId }
-                    summary = getString(
-                        R.string.stats_schema_summary,
-                        formatNumber(schema.entryCount),
-                        formatNumber(schema.charCount),
-                        formatDateTime(schema.lastUsedAt),
-                    )
-                },
-            )
-        }
+        val text = InputStatsShareCard.buildText(snapshot, summary)
+        clipboard.setPrimaryClip(ClipData.newPlainText("BambooIME 输入报告", text))
+        context.toast("统计摘要已复制")
     }
 
-    private fun formatNumber(value: Long): String = numberFormat.format(value)
-
-    private fun formatPercent(
-        part: Long,
-        total: Long,
-    ): String {
-        if (total <= 0L) return "0.00"
-        return String.format(Locale.getDefault(), "%.2f", part * 100.0 / total)
+    private fun confirmClear() {
+        val context = context ?: return
+        context.confirmDialog(
+            title = R.string.stats_clear,
+            message = R.string.stats_clear_confirm,
+            onConfirm = {
+                InputStatsRepository.clear()
+                if (isAdded) context.toast(R.string.stats_cleared)
+            },
+        )
     }
 
-    private fun PreferenceScreen.addBambooCategory(
-        title: String,
-        subtitle: String,
-        block: PreferenceCategory.() -> Unit,
-    ) {
-        val category =
-            BambooCategoryPreference(requireContext()).apply {
-                layoutResource = R.layout.preference_bamboo_category
-                isIconSpaceReserved = false
-                isPersistent = false
-                setTitle(title)
-                setSubtitle(subtitle)
-            }
-        addPreference(category)
-        category.block()
+    private companion object {
+        const val STATE_RANGE = "input_stats_range"
+        const val FILE_PREFIX = "bambooime-input-report-"
     }
 }

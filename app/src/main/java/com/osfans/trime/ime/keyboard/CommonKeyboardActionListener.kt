@@ -5,9 +5,6 @@
 
 package com.osfans.trime.ime.keyboard
 
-import com.osfans.trime.actions.wenquxing.WenquxingTips
-import com.osfans.trime.util.BambooLog
-
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
@@ -16,9 +13,15 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.osfans.trime.R
+import com.osfans.trime.actions.bamboo.AiPanelWindow
 import com.osfans.trime.actions.bamboo.BambooActions
-import com.osfans.trime.actions.practice.PracticeGate
 import com.osfans.trime.actions.bamboo.BambooTokens
+import com.osfans.trime.actions.bamboo.SymbolPanelWindow
+import com.osfans.trime.actions.handwriting.HandwritingWindow
+import com.osfans.trime.actions.ocr.OcrWindow
+import com.osfans.trime.actions.practice.PracticeGate
+import com.osfans.trime.actions.wanxiang.KeyPanelWindow
+import com.osfans.trime.actions.wenquxing.WenquxingTips
 import com.osfans.trime.core.KeyModifier
 import com.osfans.trime.core.KeyModifiers
 import com.osfans.trime.core.RimeApi
@@ -28,13 +31,9 @@ import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.daemon.RimeSession
 import com.osfans.trime.daemon.launchOnReady
 import com.osfans.trime.data.prefs.AppPrefs
+import com.osfans.trime.data.stats.InputStatsRepository
 import com.osfans.trime.data.theme.ColorManager
 import com.osfans.trime.data.theme.KeyActionManager
-import com.osfans.trime.actions.handwriting.HandwritingWindow
-import com.osfans.trime.actions.bamboo.AiPanelWindow
-import com.osfans.trime.actions.bamboo.SymbolPanelWindow
-import com.osfans.trime.actions.ocr.OcrWindow
-import com.osfans.trime.actions.wanxiang.KeyPanelWindow
 import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.ime.bar.InputBarDelegate
 import com.osfans.trime.ime.clipboard.ClipboardWindow
@@ -50,6 +49,7 @@ import com.osfans.trime.ui.main.settings.KeyboardPickerDialog
 import com.osfans.trime.ui.main.settings.SoundEffectPickerDialog
 import com.osfans.trime.ui.main.settings.ThemePickerDialog
 import com.osfans.trime.util.AppUtils
+import com.osfans.trime.util.BambooLog
 import com.osfans.trime.util.buildIntentFromAction
 import com.osfans.trime.util.buildIntentFromArgument
 import com.osfans.trime.util.customFormatDateTime
@@ -180,6 +180,16 @@ class CommonKeyboardActionListener {
             override fun onAction(action: KeyAction, key: Key?, behavior: KeyBehavior) {
                 // 切换/部署期间整块键盘不可用：任何按键动作（含面板入口 token）都不响应。
                 if (RimeDaemon.isInputLocked) return
+                val keyText = if (action.code == 0) {
+                    val currentKeyboard = KeyboardWindow.currentKeyboard
+                    action.getText(currentKeyboard).ifEmpty { action.commit }
+                } else {
+                    null
+                }
+                InputStatsRepository.recordKey(
+                    keyCode = action.code,
+                    keyText = keyText,
+                )
                 // 文曲星：命中诗词时，逗号/句号改成上屏对应的正文
                 // 虚拟键盘的标点键是「提交文本」型（code = 0），所以要按字符再认一次
                 val tipsResult =
@@ -195,11 +205,13 @@ class CommonKeyboardActionListener {
                         service.commitText(key.text)
                         return
                     }
+
                     WenquxingTips.KeyResult.Rotated -> {
                         // 只换了显示顺序，没有上屏：重绘一次编码行让新顺序可见
                         service.refreshCandidatesPreedit()
                         return
                     }
+
                     WenquxingTips.KeyResult.None -> Unit
                 }
 
@@ -525,7 +537,9 @@ class CommonKeyboardActionListener {
 
                     "RESTART_RIME" -> {
                         Timber.i("try to restart rime via command ...")
-                        RimeDaemon.restartRime()
+                        service.lifecycleScope.launch {
+                            RimeDaemon.restartRime()
+                        }
                     }
 
                     "SYNC_USER_DATA" -> {

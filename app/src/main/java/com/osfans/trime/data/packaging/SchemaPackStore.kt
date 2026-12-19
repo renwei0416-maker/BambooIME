@@ -62,7 +62,25 @@ object SchemaPackStore {
     /** 包目录：`Documents/BambooIME[Debug]/<pkgId>`。 */
     fun dir(pkgId: String = BASE_ID): File = File(DataManager.userDataBaseDir, pkgId)
 
+    /**
+     * 应用安装器是否管理过这个包（供下载、更新和包管理使用）。
+     *
+     * 不是方案能否切换的前提：用户自己拷入的包没有 manifest，面板按包内的方案源文件判断。
+     */
     fun isInstalled(pkgId: String = BASE_ID): Boolean = File(dir(pkgId), MANIFEST).isFile
+
+    /**
+     * 目录里是否已经有一份可部署的万象 Base / Pro 主方案。
+     *
+     * 这是使用能力的判据，不看下载器写的 manifest、也不看活动包是不是内置包 id：
+     * 用户手动拷进来的完整方案包同样可以配置、写 custom 和部署。
+     * 官方 `wanxiang_t9` 不算这里的 Base/Pro 主方案（它保持原样，不参与自动改写）。
+     */
+    fun hasSchemaFiles(dir: File): Boolean =
+        File(dir, "wanxiang.schema.yaml").isFile ||
+            File(dir, "wanxiang_pro.schema.yaml").isFile
+
+    fun isUsable(pkgId: String = BASE_ID): Boolean = hasSchemaFiles(dir(pkgId))
 
     fun isActive(pkgId: String = BASE_ID): Boolean = SchemaPackageManager.activePackageId == pkgId
 

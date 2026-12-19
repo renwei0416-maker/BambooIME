@@ -27,6 +27,11 @@ data class CompositionProto(
     val selEnd: Int = 0,
     val preedit: String? = null,
     val commitTextPreview: String? = null,
+    /** 万象 Pro 显示用：Lua 等过滤器改写前的原始键位 preedit。 */
+    val sourcePreedit: String? = null,
+    val sourceCursorPos: Int = 0,
+    val sourceSelStart: Int = 0,
+    val sourceSelEnd: Int = 0,
 ) {
     internal constructor(text: String) : this(
         text.length,

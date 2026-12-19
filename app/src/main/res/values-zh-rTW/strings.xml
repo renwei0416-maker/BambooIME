@@ -83,6 +83,9 @@
     <string name="clipboard_suggestion">顯示剪貼簿建議</string>
     <string name="clipboard_suggestion_timeout">剪貼簿項目逾時</string>
     <string name="deploy_finish">部署完成</string>
+    <string name="deploy_status_running">正在部署請稍等</string>
+    <string name="deploy_status_done">部署完成</string>
+    <string name="deploy_status_failed">部署失敗</string>
     <string name="open_source_licenses">開放源代碼軟體許可</string>
     <string name="system_default">系統預設</string>
     <string name="key_swipe_travel">觸發滑動手勢的最短距離</string>

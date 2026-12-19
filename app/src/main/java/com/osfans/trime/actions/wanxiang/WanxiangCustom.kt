@@ -8,7 +8,9 @@ package com.osfans.trime.actions.wanxiang
 import com.osfans.trime.actions.ids.IdsConfig
 import com.osfans.trime.actions.ids.idsConfigOrNull
 import com.osfans.trime.actions.correction.CorrectionManager
+import com.osfans.trime.data.packaging.CustomWriteLock
 import com.osfans.trime.data.packaging.CustomSignature
+import com.osfans.trime.data.packaging.PackageSchemaList
 import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.infer.NnlmModelPack
@@ -26,7 +28,10 @@ import java.util.Locale
  * 写法约定（2026-11 重写，解决"两个 patch 并存"）：
  *
  *  * 每个文件**永远只有一个顶层 `patch:`**。写盘前会自检，不满足就抛错、不落盘。
- *  * 有托管块 → 只替换块内；块外内容原样保留。
+ *  * 有托管块 → 只替换托管块；块外内容原样保留。
+ *  * 所有模块生成的内容都收在顶部托管块里；用户自己的 patch 子键统一放在块外底部，
+ *    两者之间由一行 [USER_SECTION] 注释分隔。用户区仍然缩进在同一个 `patch:` 下，
+ *    所以全文依旧只有一个顶层 `patch:`。
  *  * 没有托管块（旧版本留下的、或 librime 自己重写的）→ 先规范化：
  *    备份成 `*.bak-legacy-*`，把块外我们不管的键（用户加的）搬进新托管块，其余丢弃。
  *  * 我们管的键只有四个 + `schema_list`，见 [MANAGED_KEYS]。
@@ -46,15 +51,33 @@ object WanxiangCustom {
 
     private const val DEFAULT_CUSTOM = "default.custom.yaml"
 
-    /** 当前该往哪个包写：活动包是 Pro 就写 Pro，否则按 Base。 */
-    /** 当前活动包**如果**是我们的 Base/Pro 就返回它，否则 null（分项设置只在这种情况可写）。 */
+    /**
+     * 当前活动包里确实有万象 Base / Pro 主方案就返回它（按目录判断，不要求 manifest 或内置包 id）。
+     * 官方 `wanxiang_t9` 和别人的普通方案不算。
+     */
     fun currentPackage(): String? {
         val id = SchemaPackageManager.activePackageId
-        return if (id == SchemaPackStore.BASE_ID || id == SchemaPackStore.PRO_ID) id else null
+        if (id.isBlank()) return null
+        return id.takeIf { SchemaPackStore.hasSchemaFiles(SchemaPackStore.dir(it)) }
+    }
+
+    /**
+     * 找一个确实装着指定角色主方案的包：优先当前活动包，其次规范目录（wanxiang-base/pro）。
+     *
+     * 判据是目录里的 `wanxiang.schema.yaml` / `wanxiang_pro.schema.yaml`，不是
+     * `pkg-manifest.json`：用户手动拷入、没有下载器 manifest 的包也要能用。
+     */
+    fun packageForRole(pro: Boolean): String? {
+        val schemaFile = if (pro) "$SCHEMA_PRO_26.schema.yaml" else "$SCHEMA_BASE_26.schema.yaml"
+        fun hasRole(pkgId: String): Boolean = File(SchemaPackStore.dir(pkgId), schemaFile).isFile
+        val active = SchemaPackageManager.activePackageId
+        if (active.isNotBlank() && hasRole(active)) return active
+        val canonical = if (pro) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
+        return canonical.takeIf(::hasRole)
     }
 
     fun activePackage(): String =
-        if (SchemaPackStore.isActive(SchemaPackStore.PRO_ID)) {
+        currentPackage() ?: if (SchemaPackStore.isActive(SchemaPackStore.PRO_ID)) {
             SchemaPackStore.PRO_ID
         } else {
             SchemaPackStore.BASE_ID
@@ -68,7 +91,8 @@ object WanxiangCustom {
      */
     fun targetPackage(): String {
         val wantsAux = WanxiangPrefs.aux != WanxiangPrefs.AUX_NONE
-        return if (wantsAux) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
+        val canonical = if (wantsAux) SchemaPackStore.PRO_ID else SchemaPackStore.BASE_ID
+        return packageForRole(wantsAux) ?: canonical
     }
 
     /**
@@ -77,9 +101,20 @@ object WanxiangCustom {
      * 26/18/14/9 键都由同一主方案的 `speller/algebra` 派生（Base `wanxiang`、Pro `wanxiang_pro`），
      * 所以布局不再决定方案 id；官方 `wanxiang_t9` 只在胶囊切到它时作为 live schema 单独处理。
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun schemaOf(pkgId: String, layout: Int): String =
-        if (pkgId == SchemaPackStore.PRO_ID) SCHEMA_PRO_26 else SCHEMA_BASE_26
+    fun schemaOf(pkgId: String, layout: Int): String {
+        // 纯逻辑测试里没有 Android 的 DataManager，读不到目录时按规范包 id 兜底。
+        // 真机上仍以目录里的主方案文件为准，手动拷入的 Pro 不要求目录叫内置 id。
+        val dir = runCatching { SchemaPackStore.dir(pkgId) }.getOrNull()
+        if (dir != null) {
+            if (File(dir, "$SCHEMA_PRO_26.schema.yaml").isFile) return SCHEMA_PRO_26
+            if (File(dir, "$SCHEMA_BASE_26.schema.yaml").isFile) return SCHEMA_BASE_26
+        }
+        return if (pkgId == SchemaPackStore.PRO_ID) SCHEMA_PRO_26 else SCHEMA_BASE_26
+    }
+
+    /** 目录里有 Pro 主方案就按 Pro 处理；不要求目录名是内置的 wanxiang-pro。 */
+    internal fun schemaIdInDir(dir: File): String =
+        if (File(dir, "$SCHEMA_PRO_26.schema.yaml").isFile) SCHEMA_PRO_26 else SCHEMA_BASE_26
 
     /** 方案 id → 它自己的 custom 文件名；目录仍由 pkgId 决定。 */
     fun customFileName(schemaId: String): String = WanxiangPatch.customFileName(schemaId)
@@ -100,21 +135,28 @@ object WanxiangCustom {
     fun isConfigured(pkgId: String = activePackage()): Boolean {
         val dir = SchemaPackStore.dir(pkgId)
         if (!dir.isDirectory) return false
-        val schemas = if (pkgId == SchemaPackStore.PRO_ID) {
-            listOf(SCHEMA_PRO_26)
-        } else {
-            listOf(SCHEMA_BASE_26, SCHEMA_BASE_T9)
-        }
+        val schemas = listOf(SCHEMA_BASE_26, SCHEMA_BASE_T9, SCHEMA_PRO_26)
+            .filter { File(dir, "$it.schema.yaml").isFile }
         return schemas.any { File(dir, customFileName(it)).isFile }
     }
 
-    /** 包里装的是不是 Pro（决定辅助码能不能写）。 */
-    fun isPro(pkgId: String): Boolean = pkgId == SchemaPackStore.PRO_ID
+    /** 目录里装的是不是 Pro（决定辅助码能不能写）；不依赖目录名是否叫内置 id。 */
+    fun isPro(pkgId: String): Boolean {
+        val dir = runCatching { SchemaPackStore.dir(pkgId) }.getOrNull()
+        if (dir != null) {
+            if (File(dir, "$SCHEMA_PRO_26.schema.yaml").isFile) return true
+            if (File(dir, "$SCHEMA_BASE_26.schema.yaml").isFile) return false
+        }
+        return pkgId == SchemaPackStore.PRO_ID
+    }
 
     private const val BEGIN = "# >>> BambooIME managed（这一段由「万象拼音」设置页生成，手改会被覆盖）"
     private const val END = "# <<< BambooIME managed"
 
     private const val HEADER = "# 由 BambooIME「万象拼音」设置页生成；块外内容会保留，块内每次重写。"
+
+    /** 托管块与用户自定义区之间的唯一分隔注释；用户区放在 END 之后，仍缩进在同一个 patch: 下。 */
+    private const val USER_SECTION = "# ── 以下是你自己的自定义 patch（BambooIME 不会改动） ──"
 
     private const val SEC_ALGEBRA = "  # ── 编码方式（双拼 / 辅助码 / 键位） ──"
     private const val SEC_CANDIDATE = "  # ── 候选窗 ──"
@@ -122,6 +164,9 @@ object WanxiangCustom {
     private const val SEC_IDS = "  # ── IDS 部件反查 ──"
     private const val SEC_NNLM = "  # ── 长句重排（NNLM） ──"
     private const val NNLM_SENTENCE_CUTOFF = 0.2
+    private val OWN_SECTION_COMMENTS = setOf(SEC_ALGEBRA, SEC_CANDIDATE, SEC_ADVANCED, SEC_IDS, SEC_NNLM)
+        .map { it.trim() }
+        .toSet()
 
     /** 开长句重排时一并写入的整句截断阈值；条数读设置页的 N（translator/max_sentences）。关掉时这两行会被删掉，回到引擎默认的 1 条。 */
 
@@ -129,8 +174,6 @@ object WanxiangCustom {
     private val MANAGED_KEYS =
         setOf(
             "speller/algebra",
-            "speller/algebra/+",
-            "speller/algebra/0+",
             "speller/initials",
             "menu/page_size",
             "translator/enable_user_dict",
@@ -149,11 +192,39 @@ object WanxiangCustom {
             "nnlm/count",
             "nnlm/margin",
             "nnlm/margin_long",
-            "filters/+",
             "translator/max_sentences",
             "translator/sentence_cutoff_threshold",
             "nnlm/model_kind",
+            "ids_reverse",
+            "engine/processors/@before 0",
+            "engine/segmentors/@before 0",
+            "engine/filters/@before 0",
+            "engine/translators/@after last",
         ) + WanxiangSchemaDefaults.QUICK_SYMBOL_LETTERS.map { "quick_symbol_text/symkey/$it" }
+
+    /**
+     * 多个模块共用的 `/+` 列表键。WanxiangCustom 不能把整段当作自有键丢掉，只清自己的项，
+     * 其余模块的项在 [normalize] 时并回托管块里的同名列表。
+     */
+    private val SHARED_LIST_KEYS =
+        setOf(
+            "engine/translators/+",
+            "engine/filters/+",
+            "filters/+",
+            "speller/algebra/+",
+            "speller/algebra/0+",
+        )
+
+    /** 上述共用列表里属于 WanxiangCustom 自己的项。speller 的常量在文件靠后声明，按需取避免初始化顺序问题。 */
+    private fun ownSharedListItems(key: String): Set<String> =
+        when (key) {
+            "engine/translators/+" -> setOf("- ids_reverse_translator")
+            "engine/filters/+" -> setOf("- lua_filter@*bamboo_nnlm")
+            "filters/+" -> setOf("- nnlm_filter@nnlm")
+            "speller/algebra/+" -> t9AlgebraRules().map { "- $it" }.toSet()
+            "speller/algebra/0+" -> setOf("- $T9_INPUT_METHOD_MARKER")
+            else -> emptySet()
+        }
 
     /** 按包 + 布局决定用哪个方案。 */
     fun activeSchema(pkgId: String, layout: Int): String = schemaOf(pkgId, layout)
@@ -468,7 +539,7 @@ object WanxiangCustom {
             IDS_ENGINE_LINES.forEach { appendLine(it) }
             appendIdsSection(ids) { appendLine(it) }
         }
-        val nnlm = nnlmLines(ids != null)
+        val nnlm = nnlmLines()
         if (nnlm.isNotEmpty()) {
             appendLine(SEC_NNLM)
             nnlm.forEach { appendLine(it) }
@@ -494,11 +565,8 @@ object WanxiangCustom {
     fun detectedSchemaId(): String? {
         val live = com.osfans.trime.daemon.RimeDaemon.currentSchemaId
         if (live.isNotBlank() && live != ".default") return live
-        return when (SchemaPackageManager.activePackageId) {
-            SchemaPackStore.BASE_ID -> SCHEMA_BASE_26
-            SchemaPackStore.PRO_ID -> SCHEMA_PRO_26
-            else -> null
-        }
+        val pkg = currentPackage() ?: return null
+        return schemaOf(pkg, WanxiangPrefs.layout)
     }
 
     /** 六种判定里只留五种：Base 26 / Base 九键 / Pro / 别人的方案 / 没配置。 */
@@ -506,21 +574,22 @@ object WanxiangCustom {
 
     fun currentScope(): Scope {
         val schema = detectedSchemaId() ?: return Scope.NONE
+        val pkg = currentPackage() ?: return Scope.FOREIGN
+        val dir = SchemaPackStore.dir(pkg)
+        val hasBase = File(dir, "$SCHEMA_BASE_26.schema.yaml").isFile
+        val hasT9 = File(dir, "$SCHEMA_BASE_T9.schema.yaml").isFile
+        val hasPro = File(dir, "$SCHEMA_PRO_26.schema.yaml").isFile
         return when {
-            SchemaPackageManager.activePackageId == SchemaPackStore.BASE_ID && schema == SCHEMA_BASE_26 ->
-                Scope.BASE_26
-            SchemaPackageManager.activePackageId == SchemaPackStore.BASE_ID && schema == SCHEMA_BASE_T9 ->
-                Scope.BASE_9
-            SchemaPackageManager.activePackageId == SchemaPackStore.PRO_ID && schema == SCHEMA_PRO_26 ->
-                Scope.PRO_26
+            schema == SCHEMA_BASE_26 && hasBase -> Scope.BASE_26
+            schema == SCHEMA_BASE_T9 && hasT9 -> Scope.BASE_9
+            schema == SCHEMA_PRO_26 && hasPro -> Scope.PRO_26
             else -> Scope.FOREIGN
         }
     }
 
     /** 这个作用域改哪份 custom；null = 不归我们管，不写。 */
     fun scopeTarget(): String? = when (currentScope()) {
-        Scope.BASE_26, Scope.BASE_9 -> SchemaPackStore.BASE_ID
-        Scope.PRO_26 -> SchemaPackStore.PRO_ID
+        Scope.BASE_26, Scope.BASE_9, Scope.PRO_26 -> currentPackage()
         else -> null
     }
 
@@ -544,25 +613,30 @@ object WanxiangCustom {
      * 挂进 `engine` 的四行。
      *
      * processors / segmentors / filters 是**有序链**，必须排在 ascii-composer、recognizer 之前，
-     * 才能在 `I` / `O` 起头时先被拦下来；translators 是并行合并候选、顺序只影响排序，所以用 `+` 追加
-     * —— 与插件作者 `examples/attach.patch.yaml` 的写法一致。
+     * 才能在 `I` / `O` 起头时先被拦下来，所以用 `@before 0`。
+     * translators 是并行合并候选、顺序只影响排序，用列表锚点 `@after last` 追加到末尾
+     * —— 与插件作者 `examples/attach.patch.yaml` 里 `+` 的追加语义一致，但不写 `/+`：
+     *
+     * 但 **不能用 `/+` 追加**：custom 的 `patch:` 里只要同时有 `__include`（如用户自己引入的
+     * renwei 配置），librime 在合并 include 时会用 MergeTree 把整张 patch map 写回，期间
+     * `StripOperator` 会把字面键 `engine/translators/+` 改成普通键 `engine/translators`，
+     * 随后 PatchLiteral 把它当普通赋值，整张 translators 列表只剩我们的这一项。
+     * 用不带 `/+` 的列表锚点 `@after last` 插到末尾，include 合并不会改写它。
      */
-    private val IDS_ENGINE_LINES = listOf(
+    internal val IDS_ENGINE_LINES = listOf(
         "  engine/processors/@before 0: ids_reverse_processor",
         "  engine/segmentors/@before 0: ids_reverse_segmentor",
-        // translators 是**列表**，`/+` 只接受列表追加；写成标量会让 librime 打
-        // "trying to append string to non scalar" 并让整个 patch 失败（部署中断）。
-        "  engine/translators/+:",
-        "    - ids_reverse_translator",
+        // 不要改回 `engine/translators/+`：见上方 KDoc，custom 里有 __include 时会被吞成覆盖。
+        "  engine/translators/@after last: ids_reverse_translator",
         "  engine/filters/@before 0: ids_reverse_filter",
     )
 
-    private val IDS_ENGINE_PREFIXES = listOf(
-        "engine/processors/@before 0:",
-        "engine/segmentors/@before 0:",
-        "engine/translators/+:",
-        "- ids_reverse_translator",
-        "engine/filters/@before 0:",
+    /** IDS 自己写出的标量/列表项；清理时只认这些值，不按整条 engine 路径误删别人的模块。 */
+    private val IDS_OWN_LINES = setOf(
+        "engine/processors/@before 0: ids_reverse_processor",
+        "engine/segmentors/@before 0: ids_reverse_segmentor",
+        "engine/translators/@after last: ids_reverse_translator",
+        "engine/filters/@before 0: ids_reverse_filter",
     )
 
     /**
@@ -642,6 +716,39 @@ object WanxiangCustom {
         lines.subList(start, end).clear()
     }
 
+    /**
+     * 只从某个 `/+` 列表里删除指定的一条自有项；列表里若还有别人的项就保留列表，
+     * 空了才一并删掉列表键。绝不按整条 `engine/filters/+` 路径清空合作模块的追加项。
+     */
+    private fun MutableList<String>.removeOwnListItems(key: String, item: String) {
+        var i = 0
+        while (i < size) {
+            val t = get(i).trimStart()
+            val colon = t.indexOf(':')
+            val candidate = if (colon >= 0) t.substring(0, colon).trim().trim('"', '\'') else ""
+            if (candidate != key) {
+                i++
+                continue
+            }
+            val indent = get(i).length - t.length
+            var j = i + 1
+            var removed = false
+            while (j < size) {
+                val child = get(j)
+                val childTrim = child.trimStart()
+                if (childTrim.isNotEmpty() && child.length - childTrim.length <= indent) break
+                if (child.trim() == item) {
+                    removeAt(j)
+                    removed = true
+                } else {
+                    j++
+                }
+            }
+            val remains = (i + 1 until j).any { get(it).isNotBlank() }
+            if (!remains) removeAt(i) else if (removed) i++ else i++
+        }
+    }
+
     /** 长句重排只在「开关打开 + 模型已安装」时才写进 custom，否则引擎加载空 filter 白跑。 */
     private fun nnlmActive(): Boolean =
         NnlmModelPack.enabled(appContext) && NnlmModelPack.anyInstalled(appContext)
@@ -653,7 +760,7 @@ object WanxiangCustom {
      * 这样就不用去数 uniquifier 的下标，Base/Pro/IDS/九键全走同一套。
      * 再放开引擎的整句条数（`script_translator` 默认只造 1 条，重排就无从排起）。
      */
-    private fun nnlmLines(hasIds: Boolean): List<String> = if (!nnlmActive()) {
+    private fun nnlmLines(): List<String> = if (!nnlmActive()) {
         emptyList()
     } else {
         // 固定追加到 filters 末尾（uniquifier 之后）：只改顺序，与去重顺序无关。
@@ -685,26 +792,19 @@ object WanxiangCustom {
     private fun MutableList<String>.dropNnlmLines() {
         removeAll { line ->
             val t = line.trimStart()
-            t.startsWith("engine/filters/+:") ||
-                t.startsWith("\"engine/filters/+\":") ||
-                t.startsWith("engine/filters/@before ") ||
-                t.startsWith("\"engine/filters/@before ") ||
-                t.contains("bamboo_nnlm") ||
-                t.contains("nnlm_filter@nnlm") ||
-                t.startsWith("filters/+:") ||
-                t.startsWith("\"filters/+\":") ||
-                t.startsWith("translator/max_sentences:") ||
+            t.startsWith("translator/max_sentences:") ||
                 t.startsWith("translator/sentence_cutoff_threshold:") ||
-                t.startsWith("nnlm/enabled:") ||
-                t.startsWith("nnlm/debug_log:") ||
-                t.startsWith("nnlm/min_chars:") ||
-                t.startsWith("nnlm/count:") ||
-                t.startsWith("nnlm/margin:") ||
-                t.startsWith("nnlm/margin_long:") ||
-                t.startsWith("nnlm/model_kind:") ||
-                t.startsWith("- nnlm_filter@nnlm") ||
-                t.startsWith("# ── ")
+                t.startsWith("nnlm/")
         }
+        removeAll { line ->
+            val t = line.trim()
+            // 旧版曾用 @before 写 NNLM；只删值明确属于 NNLM 的那条。
+            t.startsWith("engine/filters/@before ") && t.contains("bamboo_nnlm") ||
+                t.startsWith("\"engine/filters/@before ") && t.contains("bamboo_nnlm") ||
+                t == "- nnlm_filter@nnlm"
+        }
+        removeOwnListItems("engine/filters/+", "- lua_filter@*bamboo_nnlm")
+        removeOwnListItems("filters/+", "- nnlm_filter@nnlm")
     }
 
     // ------------------------------------------------------------ 合并写入
@@ -778,16 +878,21 @@ object WanxiangCustom {
 
         lines.removeAll { it.trimStart().startsWith("- wanxiang_algebra:/模糊音_") }
         lines.removeAll { it.trimStart().startsWith("speller/initials:") }
-        // `speller/algebra/+` 里的九键公式是生成物，每次合并都按当前布局重建，避免 9→26 后残留。
-        removeSection(lines, "speller/algebra/+")
-        removeSection(lines, "speller/algebra/0+")
+        // `speller/algebra/+` 里的九键公式是生成物，每次合并都按当前布局重建，避免 9→26 后残留；
+        // 这个 `/+` 也可能有别的模块追加项，所以只摘自己的公式，不能整段删掉。
+        t9AlgebraRules().forEach { lines.removeOwnListItems("speller/algebra/+", "- $it") }
+        lines.removeOwnListItems("speller/algebra/0+", "- $T9_INPUT_METHOD_MARKER")
         if (schemaId == SCHEMA_BASE_T9) {
             removeSection(lines, "speller/algebra")
         }
-        // 部件反查：先整段清掉再按开关插回，避免反复「应用」堆叠出重复行。
-        lines.removeAll { line -> IDS_ENGINE_PREFIXES.any { line.trimStart().startsWith(it) } }
+        // 部件反查 / NNLM：只清理自己拥有的行、值和注释，不动其他模块的 engine patch。
+        lines.removeAll { it.trim() in IDS_OWN_LINES }
+        // 旧版 IDS 把 translators 写在共用 `/+` 列表里；升级后顺手清掉自己的那一项。
+        // 列表里若还有别的模块的项就保留，绝不整段删掉。
+        lines.removeOwnListItems("engine/translators/+", "- ids_reverse_translator")
         removeSection(lines, "ids_reverse")
         lines.dropNnlmLines()
+        lines.removeAll { it.trim() in OWN_SECTION_COMMENTS }
 
         val wanted = WanxiangPatch.fuzzyAlgebraNodes(schemaId, v.fuzzy)
             .map { "      - $it" }
@@ -843,7 +948,7 @@ object WanxiangCustom {
             lines.addAll(at, added)
         }
 
-        val nnlm = nnlmLines(ids != null)
+        val nnlm = nnlmLines()
         if (nnlm.isNotEmpty()) {
             val end = lines.indexOfFirst { it.trim() == END }
             val at = if (end >= 0) end else lines.size
@@ -878,6 +983,9 @@ object WanxiangCustom {
         if (ids != null) commentBeforeAny(listOf("engine/processors/@before 0: ids_reverse_processor"), SEC_IDS)
         if (nnlm.isNotEmpty()) commentBeforeAny(listOf("nnlm/enabled:"), SEC_NNLM)
 
+        // 外部模块的共用列表项被保留在旧托管块里，而 IDS/NNLM 又会生成自己的同名列表；
+        // 合并成一个 YAML 键，重复应用也不会越写越多。
+        lines.coalesceSharedListSections()
         return lines.joinToString("\n")
     }
 
@@ -891,7 +999,8 @@ object WanxiangCustom {
         schemaId: String,
         settings: WanxiangSchemaSettings,
         ids: IdsConfig? = idsConfigOrNull(),
-    ): Boolean = runCatching {
+    ): Boolean = CustomWriteLock.withLock {
+        runCatching {
         val dir = SchemaPackStore.dir(pkgId)
         if (!dir.isDirectory) {
             Timber.w("wanxiang: applySettings skipped, %s not installed", pkgId)
@@ -926,9 +1035,10 @@ object WanxiangCustom {
         }
         WanxiangPrefs.markApplied(schemaId, v)
         true
-    }.getOrElse {
-        Timber.w(it, "wanxiang: applySettings failed")
-        false
+        }.getOrElse {
+            Timber.w(it, "wanxiang: applySettings failed")
+            false
+        }
     }
 
     @Deprecated("Use applySettings(pkgId, schemaId, settings, ids)")
@@ -1009,12 +1119,15 @@ object WanxiangCustom {
 
     /**
      * 没有（或残缺）托管块时的规范化：保留块外非 patch 内容 + 用户自定义的 patch 子键，
-     * 丢掉旧 patch 里我们管的键，最后拼成「一个托管块」。
+     * 丢掉旧 patch 里我们管的键，最后拼成「顶部一个托管块 + 底部用户区」。
      *
      * 另外处理旧解析把**顶格注释**误当成 patch 段结束留下的两类历史遗留：
      *  - 没有托管块的旧文件：注释后面的子键不会再被截断成"块外内容"，
      *    而是按普通用户子键收进托管块（见 [stripPatchBlocks]）；
      *  - 已经写坏的文件（有托管块，但 `patch:` 外面漂着一段缩进的行）：见 [orphanPatchBody]。
+     *
+     * 旧布局把用户子键和托管键一起塞在 BEGIN/END 里；新布局把用户子键挪到 END 之后、
+     * [USER_SECTION] 之下。托管块里只留下各模块生成的内容，二者互不穿插。
      */
     internal fun normalize(
         old: String,
@@ -1022,7 +1135,8 @@ object WanxiangCustom {
     ): String {
         // 拼音纠错模块的块就写在 `patch:` 正下方（落在托管标记区间里）；先把它整块抽出来，
         // 稍后原样插回托管块内。否则一次切换布局/改设置就会把用户的拼音纠错配置悄悄丢掉。
-        val (oldWithoutCorrection, correction) = extractCorrectionBlock(old)
+        val (oldWithoutCorrection, oldCorrection) = extractCorrectionBlock(old)
+        val (newWithoutCorrection, newCorrection) = extractCorrectionBlock(block)
         var outside = oldWithoutCorrection
         val b = oldWithoutCorrection.indexOf(BEGIN)
         val e = oldWithoutCorrection.indexOf(END)
@@ -1035,17 +1149,38 @@ object WanxiangCustom {
             regionExtras = stripPatchBlocks(region).second
             outside = oldWithoutCorrection.substring(0, b) + "\n" + oldWithoutCorrection.substring(e + END.length)
         }
+        // 新布局的用户区在 END 之后：先按分隔注释摘出来，否则会被 orphanPatchBody 当成旧缺陷孤儿。
+        val userSection = extractUserSection(outside)
+        if (userSection != null) outside = userSection.text
         // 从块外剥掉所有顶层 patch 段，同时收集用户自定义子键
         val (rest, extras) = stripPatchBlocks(outside)
         // 块外漂着的缩进孤儿（旧缺陷写坏的文件）→ 重新缩进后按同一套子键分类收回托管块
         val orphan = if (marked) orphanPatchBody(rest) else null
         val rescued = orphan?.let { stripPatchBlocks("patch:\n" + reindentOrphan(it)).second }.orEmpty()
-        // applySettings 传进来的 block 本就是旧托管块（已含用户子键）→ 已经在 block 里的不重复注入
-        val allExtras = (listOfNotNull(correction) + regionExtras + extras + rescued).filter { extra ->
-            val trimmed = extra.trimEnd()
-            trimmed.isNotEmpty() && !block.contains(trimmed)
+        // applySettings 传进来的 block 可能是旧布局的托管块（用户子键还夹在里面）；
+        // 先拆出纯托管块，用户子键稍后和块外收集到的用户内容一起去底部。
+        val (managedBase, blockUserExtras) = splitBlockUserExtras(newWithoutCorrection)
+        var mergedBlock = managedBase
+        // 纠错块是模块生成的内容，始终留在顶部托管块里（紧跟在 patch: 之后）。
+        listOfNotNull(newCorrection, oldCorrection)
+            .map { it.trimEnd() }
+            .distinct()
+            .forEach { if (!mergedBlock.contains(it)) mergedBlock = insertCorrection(mergedBlock, it) }
+
+        // 共用列表要按“项”合并而不是整块追加：IDS、NNLM、纠错等模块可能各写同一个 `/+`。
+        val plainExtras = mutableListOf<String>()
+        val candidates = blockUserExtras + regionExtras + extras + userSection?.extras.orEmpty() + rescued
+        for (raw in candidates) {
+            val trimmed = raw.trimEnd()
+            if (trimmed.isEmpty()) continue
+            val sharedKey = sharedListKeyOf(trimmed)
+            if (sharedKey != null) {
+                val cleaned = cleanSharedListBlock(trimmed, sharedKey) ?: continue
+                mergedBlock = mergeSharedListBlock(mergedBlock, cleaned, sharedKey)
+            } else if (!mergedBlock.contains(trimmed) && plainExtras.none { it == trimmed }) {
+                plainExtras += trimmed
+            }
         }
-        val merged = if (allExtras.isEmpty()) block else insertExtras(block, allExtras)
         val head = if (orphan != null) "" else rest.trim()
         return buildString {
             if (head.isNotEmpty()) {
@@ -1055,8 +1190,115 @@ object WanxiangCustom {
                 appendLine(HEADER)
                 appendLine()
             }
-            appendLine(merged)
+            appendLine(mergedBlock)
+            if (plainExtras.isNotEmpty()) {
+                appendLine()
+                appendLine(USER_SECTION)
+                plainExtras.forEach { appendLine(it) }
+            }
         }
+    }
+
+    /** END 之后的用户区（见 [USER_SECTION]）：去掉分隔注释后的全文 + 用户 patch 子键原文块。 */
+    private data class ExtractedUserSection(val text: String, val extras: List<String>)
+
+    /**
+     * 从块外文本里摘出底部用户区：分隔注释之后的缩进子键按 `patch:` 子键解析，
+     * 剩余仍顶格的旧块外内容留在 [ExtractedUserSection.text] 里继续走原有流程。
+     */
+    private fun extractUserSection(text: String): ExtractedUserSection? {
+        val lines = text.lines()
+        val marker = lines.indexOfFirst { it.trim() == USER_SECTION }
+        if (marker < 0) return null
+        val before = lines.subList(0, marker).joinToString("\n")
+        val tail = lines.subList(marker + 1, lines.size).joinToString("\n")
+        val (rest, extras) = stripPatchBlocks("patch:\n$tail")
+        val leftover = rest.trim()
+        val remaining = when {
+            leftover.isEmpty() -> before
+            before.isBlank() -> leftover
+            else -> before.trimEnd('\n') + "\n" + leftover
+        }
+        return ExtractedUserSection(remaining, extras)
+    }
+
+    /**
+     * 把 block 拆成「纯托管块」和「用户子键原文块」。
+     *
+     * 旧布局里 applySettings 会把用户子键一起带出来；新布局要求托管块只留模块内容。
+     * 共用 `/+` 列表属于模块内容，留在托管块里；只有不在 [MANAGED_KEYS] / [SHARED_LIST_KEYS]
+     * 里的顶层子键才是用户内容。用户写在托管键前面的普通注释也一起归到用户区，避免丢失。
+     */
+    private fun splitBlockUserExtras(block: String): Pair<String, List<String>> {
+        val lines = block.lines()
+        val begin = lines.indexOfFirst { it == BEGIN }
+        val end = lines.indexOfFirst { it == END }
+        if (begin < 0 || end <= begin) return block to emptyList()
+        val patchLine = (begin + 1 until end).firstOrNull { lines[it].trim() == "patch:" } ?: return block to emptyList()
+        val kept = mutableListOf<String>()
+        val extras = mutableListOf<String>()
+        val pending = mutableListOf<String>()
+        var childIndent = -1
+        var currentGroup = mutableListOf<String>()
+        var currentIsUser = false
+
+        fun finishGroup() {
+            if (currentGroup.isEmpty()) return
+            if (currentIsUser) {
+                extras += currentGroup.joinToString("\n").trimEnd()
+            } else {
+                kept += currentGroup
+            }
+            currentGroup = mutableListOf()
+            currentIsUser = false
+        }
+
+        for (i in patchLine + 1 until end) {
+            val line = lines[i]
+            val trimmed = line.trimStart()
+            if (trimmed.isEmpty() || trimmed == USER_SECTION) continue
+            if (trimmed.startsWith("#")) {
+                pending += line
+                continue
+            }
+            val indent = line.length - trimmed.length
+            if (childIndent < 0) childIndent = indent
+            if (indent == childIndent) {
+                finishGroup()
+                val key = sectionKeyOf(line)
+                val isSystem = key != null && (key in MANAGED_KEYS || key in SHARED_LIST_KEYS)
+                if (isSystem) {
+                    currentGroup += pending
+                    pending.clear()
+                    currentGroup += line
+                    currentIsUser = false
+                } else {
+                    currentGroup += pending
+                    pending.clear()
+                    currentGroup += line
+                    currentIsUser = true
+                }
+            } else {
+                if (pending.isNotEmpty()) {
+                    currentGroup += pending
+                    pending.clear()
+                }
+                currentGroup += line
+            }
+        }
+        finishGroup()
+        if (pending.isNotEmpty()) extras += pending.joinToString("\n").trimEnd()
+        val rebuilt = lines.subList(begin, patchLine + 1) + kept + lines[end]
+        return rebuilt.joinToString("\n") to extras
+    }
+
+    /** 把纠错模块块紧跟到 `patch:` 之后；纠错块是模块内容，不属于底部用户区。 */
+    private fun insertCorrection(block: String, correction: String): String {
+        val lines = block.lines().toMutableList()
+        val patchLine = lines.indexOfFirst { it.trim() == "patch:" }
+        if (patchLine < 0) return block
+        lines.addAll(patchLine + 1, correction.lines())
+        return lines.joinToString("\n")
     }
 
     /** 去掉所有 `^patch:` 段，返回（剩余文本, 未托管的子键原文块）。 */
@@ -1075,7 +1317,7 @@ object WanxiangCustom {
         fun flush() {
             val key = currentKey
             if (key != null && currentBlock.isNotEmpty() && key !in MANAGED_KEYS) {
-                extras += currentBlock
+                extras.add(currentBlock.joinToString("\n"))
             }
             currentKey = null
             currentBlock = mutableListOf()
@@ -1083,7 +1325,9 @@ object WanxiangCustom {
 
         fun flushPending() {
             if (pending.isNotEmpty()) {
-                extras += pending.toList()
+                // 分组注释由 WanxiangCustom 自己按当前状态重建；旧注释不能再当用户内容搬回去。
+                val kept = pending.filterNot { it.trim() in OWN_SECTION_COMMENTS }
+                if (kept.isNotEmpty()) extras.add(kept.joinToString("\n"))
                 pending.clear()
             }
         }
@@ -1124,10 +1368,10 @@ object WanxiangCustom {
                     if (pending.isNotEmpty()) {
                         if (key !in MANAGED_KEYS) {
                             // 用户子键前面的注释跟着用户块走（保留在托管块里）
-                            currentBlock.addAll(pending)
+                            currentBlock.addAll(pending.filterNot { it.trim() in OWN_SECTION_COMMENTS })
                         } else {
-                            // 托管键前面的注释（比如旧版自动生成的分组注释）不保留
-                            extras.addAll(pending)
+                            // 自动生成的分组注释丢弃；用户写在托管键前的普通注释仍保留下来。
+                            extras += pending.filterNot { it.trim() in OWN_SECTION_COMMENTS }
                         }
                         pending.clear()
                     }
@@ -1211,8 +1455,19 @@ object WanxiangCustom {
         val b = withoutCorrection.indexOf(BEGIN)
         val e = withoutCorrection.indexOf(END)
         if (b < 0 || e <= b) return false
-        val outside = withoutCorrection.substring(0, b) + "\n" + withoutCorrection.substring(e + END.length)
+        var outside = withoutCorrection.substring(0, b) + "\n" + withoutCorrection.substring(e + END.length)
+        // 新布局的用户区（END 之后的分隔注释 + 子键）是合法内容，不是旧缺陷留下的孤儿。
+        extractUserSection(outside)?.let { outside = it.text }
         return orphanPatchBody(stripPatchBlocks(outside).first) != null
+    }
+
+    /** 旧布局把用户子键夹在 BEGIN/END 里的托管块中；启动自检时据此一次性迁到新的底部用户区。 */
+    private fun hasInlineUserExtras(text: String): Boolean {
+        if (!hasMarkers(text)) return false
+        val (withoutCorrection, _) = extractCorrectionBlock(text)
+        val block = blockOf(withoutCorrection)
+        if (block.isEmpty()) return false
+        return splitBlockUserExtras(block).second.isNotEmpty()
     }
 
     /** 把用户自定义子键插到托管块里 `# <<< BambooIME managed` 之前。 */
@@ -1224,6 +1479,122 @@ object WanxiangCustom {
         if (idx < 0) return block
         val injected = extras.joinToString("\n") { it.trimEnd() }
         return block.substring(0, idx) + injected + "\n" + block.substring(idx)
+    }
+
+    /** 一个 YAML 映射键（不含列表项和注释）；只识别 `key: value` 形式。 */
+    private fun sectionKeyOf(line: String): String? {
+        val t = line.trimStart()
+        if (t.isEmpty() || t.startsWith("#") || t.startsWith("-")) return null
+        val colon = t.indexOf(':')
+        if (colon < 0) return null
+        return t.substring(0, colon).trim().trim('"', '\'')
+    }
+
+    /** 这个补丁块是不是由多个模块共用的 `/+` 列表。 */
+    private fun sharedListKeyOf(block: String): String? {
+        val first = block.lineSequence().map { it.trimStart() }
+            .firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return null
+        return sectionKeyOf(first)?.takeIf { it in SHARED_LIST_KEYS }
+    }
+
+    /**
+     * 去掉共用列表里 WanxiangCustom 自己的项；别人的项原样保留。没有剩余项时返回 null（整块可丢）。
+     */
+    private fun cleanSharedListBlock(block: String, key: String): String? {
+        val own = ownSharedListItems(key)
+        val lines = block.lines().filterNot { it.trim() in own }
+        val first = lines.indexOfFirst { it.isNotBlank() && !it.trimStart().startsWith("#") }
+        if (first < 0) return null
+        val inline = lines[first].substringAfter(':', "").trim()
+        if (inline.isEmpty() && lines.none { it.trimStart().startsWith("-") }) return null
+        return lines.joinToString("\n").trimEnd()
+    }
+
+    /** 把清洗后的共用列表项并进托管块同名列表；没有同名列表才整块插入。 */
+    private fun mergeSharedListBlock(block: String, extra: String, key: String): String {
+        val blockLines = block.lines().toMutableList()
+        val start = blockLines.indexOfFirst {
+            val t = it.trimStart()
+            !t.startsWith("-") && sectionKeyOf(it) == key
+        }
+        if (start < 0) return insertExtras(block, listOf(extra))
+
+        val headerIndent = blockLines[start].length - blockLines[start].trimStart().length
+        var end = start + 1
+        while (end < blockLines.size) {
+            val line = blockLines[end]
+            val t = line.trimStart()
+            if (t.isNotEmpty() && line.length - t.length <= headerIndent) break
+            end++
+        }
+        val existing = blockLines.subList(start + 1, end).map { it.trim() }.toMutableSet()
+        val extraLines = extra.lines()
+        val extraHeader = extraLines.indexOfFirst { it.isNotBlank() && !it.trimStart().startsWith("#") }
+        val extraIndent = extraLines[extraHeader].length - extraLines[extraHeader].trimStart().length
+        val shift = headerIndent - extraIndent
+        val additions = mutableListOf<String>()
+        for (line in extraLines.drop(extraHeader + 1)) {
+            if (line.isBlank()) continue
+            val adjusted = when {
+                shift > 0 -> " ".repeat(shift) + line
+                shift < 0 -> line.drop(minOf(-shift, line.length - line.trimStart().length))
+                else -> line
+            }
+            if (adjusted.trim() !in existing) {
+                existing += adjusted.trim()
+                additions += adjusted
+            }
+        }
+        if (additions.isEmpty()) return block
+        blockLines.addAll(end, additions)
+        return blockLines.joinToString("\n")
+    }
+
+    /** 同一个共用 `/+` 在块里出现多次时并成一段（保留首段位置、去重列表项）。 */
+    private fun MutableList<String>.coalesceSharedListSections() {
+        for (key in SHARED_LIST_KEYS) {
+            var i = 1
+            while (i < size) {
+                if (!isListHeader(get(i), key)) {
+                    i++
+                    continue
+                }
+                val first = indexOfFirst { isListHeader(it, key) }
+                if (first < 0 || first == i) {
+                    i++
+                    continue
+                }
+                val firstEnd = sectionEnd(first)
+                val secondEnd = sectionEnd(i)
+                val seen = (first + 1 until firstEnd).map { get(it).trim() }.toMutableSet()
+                val additions = mutableListOf<String>()
+                for (k in i + 1 until secondEnd) {
+                    val line = get(k)
+                    if (line.isNotBlank() && line.trim() !in seen) {
+                        seen += line.trim()
+                        additions += line
+                    }
+                }
+                subList(i, secondEnd).clear()
+                subList(firstEnd, firstEnd).clear()
+                addAll(firstEnd, additions)
+            }
+        }
+    }
+
+    private fun isListHeader(line: String, key: String): Boolean =
+        !line.trimStart().startsWith("-") && sectionKeyOf(line) == key
+
+    private fun MutableList<String>.sectionEnd(start: Int): Int {
+        val indent = get(start).length - get(start).trimStart().length
+        var end = start + 1
+        while (end < size) {
+            val line = get(end)
+            val t = line.trimStart()
+            if (t.isNotEmpty() && line.length - t.length <= indent) break
+            end++
+        }
+        return end
     }
 
     private fun countTopLevelPatches(text: String): Int =
@@ -1254,49 +1625,46 @@ object WanxiangCustom {
         dir: File,
         pkgId: String = SchemaPackStore.BASE_ID,
     ) {
-        runCatching {
-            dir.mkdirs()
-            val schemaId = schemaOf(pkgId, WanxiangPrefs.LAYOUT_26)
-            val main = File(dir, customFileName(schemaId))
-            if (!main.exists()) {
-                val nodes = if (schemaId == SCHEMA_BASE_T9) {
-                    emptyList()
-                } else {
-                    algebraNodes(
-                        pkgId = pkgId,
-                        fuzzy = emptySet(),
-                        encode = WanxiangPrefs.ENCODE_QUANPIN,
-                        scheme = WanxiangPrefs.SCHEMES.first(),
-                        aux = WanxiangPrefs.AUX_NONE,
-                        layout = WanxiangPrefs.LAYOUT_26,
+        CustomWriteLock.withLock {
+            runCatching {
+                dir.mkdirs()
+                val schemaId = schemaOf(pkgId, WanxiangPrefs.LAYOUT_26)
+                val main = File(dir, customFileName(schemaId))
+                if (!main.exists()) {
+                    val nodes = if (schemaId == SCHEMA_BASE_T9) {
+                        emptyList()
+                    } else {
+                        algebraNodes(
+                            pkgId = pkgId,
+                            fuzzy = emptySet(),
+                            encode = WanxiangPrefs.ENCODE_QUANPIN,
+                            scheme = WanxiangPrefs.SCHEMES.first(),
+                            aux = WanxiangPrefs.AUX_NONE,
+                            layout = WanxiangPrefs.LAYOUT_26,
+                        )
+                    }
+                    writeManaged(
+                        main,
+                        renderCustomBlock(
+                            schemaId = schemaId,
+                            pkgId = pkgId,
+                            nodes = nodes,
+                            settings = WanxiangSchemaDefaults.defaults(schemaId),
+                            ids = null,
+                        ),
                     )
                 }
-                writeManaged(
-                    main,
-                    renderCustomBlock(
-                        schemaId = schemaId,
-                        pkgId = pkgId,
-                        nodes = nodes,
-                        settings = WanxiangSchemaDefaults.defaults(schemaId),
-                        ids = null,
-                    ),
-                )
-            }
-            val defaultsFile = File(dir, DEFAULT_CUSTOM)
-            if (!defaultsFile.exists()) {
-                writeManaged(defaultsFile, renderSchemaListBlock(schemaOf(pkgId, WanxiangPrefs.LAYOUT_26)))
-            }
-        }.onFailure { Timber.w(it, "wanxiang: writeInitialConfigIfMissing failed") }
+                val defaultsFile = File(dir, DEFAULT_CUSTOM)
+                if (!defaultsFile.exists()) {
+                    writeManaged(defaultsFile, renderSchemaListBlock(schemaOf(pkgId, WanxiangPrefs.LAYOUT_26)))
+                }
+            }.onFailure { Timber.w(it, "wanxiang: writeInitialConfigIfMissing failed") }
+        }
     }
 
-    /** 生成 `schema_list`（只放 [enabledSchemas] 里的那一个）。 */
+    /** 把当前方案补进 `schema_list`，保留同包中已经启用的其他万象方案。 */
     private fun writeSchemaList(pkgId: String): Boolean {
-        val file = File(SchemaPackStore.dir(pkgId), DEFAULT_CUSTOM)
-        return runCatching {
-            writeManaged(file, renderSchemaListBlock(schemaOf(pkgId, WanxiangPrefs.layout)))
-            true
-        }.onFailure { Timber.w(it, "wanxiang: write $DEFAULT_CUSTOM failed") }
-            .getOrDefault(false)
+        return PackageSchemaList.ensure(pkgId, schemaOf(pkgId, WanxiangPrefs.layout))
     }
 
     /**
@@ -1304,8 +1672,8 @@ object WanxiangCustom {
      *
      * 只写当前布局对应的那份 custom；默认设置不落盘（块为空时删掉文件）。
      */
-    fun writeAll(pkgId: String = activePackage()): Boolean {
-        if (!SchemaPackStore.isInstalled(pkgId)) return false
+    fun writeAll(pkgId: String = activePackage()): Boolean = CustomWriteLock.withLock {
+        if (!SchemaPackStore.isUsable(pkgId)) return false
         val schemaId = schemaOf(pkgId, WanxiangPrefs.layout)
         val settings = WanxiangPrefs.settingsFor(schemaId)
         val t9 = needsT9Initials(schemaId, WanxiangPrefs.layout)
@@ -1332,7 +1700,7 @@ object WanxiangCustom {
         if (ok) {
             WanxiangPrefs.markApplied(schemaId, settings)
         }
-        return ok
+        ok
     }
 
     /**
@@ -1342,7 +1710,7 @@ object WanxiangCustom {
      * [schemaId] 决定，不按目录名判断。与 [writeAll] 不同，这里不改 `default.custom.yaml`
      * 的 `schema_list`。
      */
-    fun writeLayoutInDir(dir: File, schemaId: String): Boolean {
+    fun writeLayoutInDir(dir: File, schemaId: String): Boolean = CustomWriteLock.withLock {
         if (!dir.isDirectory) return false
         val settings = WanxiangPrefs.settingsFor(schemaId)
         val t9 = needsT9Initials(schemaId, WanxiangPrefs.layout)
@@ -1367,30 +1735,29 @@ object WanxiangCustom {
             .isSuccess
 
         if (ok) WanxiangPrefs.markApplied(schemaId, settings)
-        return ok
+        ok
     }
 
     /**
-     * 启动时自检：每个方案的 custom（以及 default.custom）出现多个 `patch:`，
-     * 或托管块外漂着旧缺陷留下的缩进孤儿时就地归一化。
+             * 启动时自检：每个方案的 custom（以及 default.custom）出现多个 `patch:`、
+             * 托管块外漂着旧缺陷留下的缩进孤儿，或仍是「用户子键夹在托管块里」的旧布局时，
+             * 就地归一化到「顶部模块区 + 底部用户区」。
      *
      * @return 是否真的修过
      */
     fun repairIfNeeded(): Boolean {
         var fixed = false
-        listOf(SchemaPackStore.BASE_ID, SchemaPackStore.PRO_ID)
-            .filter { SchemaPackStore.isInstalled(it) }
+        listOf(SchemaPackStore.BASE_ID, SchemaPackStore.PRO_ID, SchemaPackageManager.activePackageId)
+            .filter { it.isNotBlank() && SchemaPackStore.isUsable(it) }
+            .distinct()
             .forEach { pkgId ->
                 val dir = SchemaPackStore.dir(pkgId)
-                val schemas = if (pkgId == SchemaPackStore.PRO_ID) {
-                    listOf(SCHEMA_PRO_26)
-                } else {
-                    listOf(SCHEMA_BASE_26, SCHEMA_BASE_T9)
-                }
+                val schemas = listOf(SCHEMA_BASE_26, SCHEMA_BASE_T9, SCHEMA_PRO_26)
+                    .filter { File(dir, "$it.schema.yaml").isFile }
                 schemas.forEach { schemaId ->
                     val f = File(dir, customFileName(schemaId))
                     if (needsRepair(f)) {
-                        Timber.w("wanxiang: %s/%s 发现重复 patch: 或孤儿内容，开始归一化", pkgId, schemaId)
+                        Timber.w("wanxiang: %s/%s 发现重复 patch:、孤儿内容或旧布局用户内容，开始归一化", pkgId, schemaId)
                         if (applySettings(pkgId, schemaId, WanxiangPrefs.settingsFor(schemaId))) {
                             fixed = true
                         }
@@ -1402,11 +1769,13 @@ object WanxiangCustom {
         return fixed
     }
 
-    /** 启动自检判据：顶层 `patch:` 多于一个，或块外漂着旧缺陷写出的缩进孤儿（见 [orphanPatchBody]）。 */
+    /** 启动自检判据：重复 `patch:`、块外缩进孤儿（见 [orphanPatchBody]），或旧布局内嵌的用户子键。 */
+    internal fun needsRepairText(text: String): Boolean =
+        countTopLevelPatches(text) > 1 || hasOrphanOutside(text) || hasInlineUserExtras(text)
+
     private fun needsRepair(file: File): Boolean = runCatching {
         if (!file.isFile) return@runCatching false
-        val text = file.readText()
-        countTopLevelPatches(text) > 1 || hasOrphanOutside(text)
+        needsRepairText(file.readText())
     }.getOrDefault(false)
 
     /** 当前生效方案的简要摘要（预览页用）。 */
@@ -1432,7 +1801,7 @@ object WanxiangCustom {
         append("候选数：").append(
             WanxiangPrefs.settingsFor(activeSchema(activePackage(), WanxiangPrefs.layout)).pageSize,
         ).append('\n')
-        append("方案包：").append(if (isPro(activePackage())) "Pro（下载）" else "Base（内置）")
+        append("方案包：").append(if (isPro(activePackage())) "Pro" else "Base")
             .append('\n')
         append("启用方案：").append(activeSchema(activePackage(), WanxiangPrefs.layout))
     }

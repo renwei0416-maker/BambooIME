@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.forEach
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.fragment.NavHostFragment
@@ -95,6 +96,7 @@ class MainActivity : AppCompatActivity() {
             .isAppearanceLightStatusBars = false
 
         setContentView(binding.root)
+        binding.deployStatusBanner.bind(lifecycleScope)
         // 设置界面跟随键盘主题配色：窗口底色、状态栏图标、工具栏
         val palette = SettingsPaletteResolver.resolve(this)
         SettingsStyler.applyWindow(this, palette)

@@ -51,3 +51,17 @@
 -keepclasseswithmembernames class com.osfans.trime.actions.handwriting.HandwritingNative { native <methods>; }
 # SnakeYAML references java.beans for JavaBean introspection only; these classes do not exist on Android.
 -dontwarn java.beans.**
+
+# 正式包只保留 WARN/ERROR。让 R8 把 Timber 的 VERBOSE/DEBUG/INFO 调用连同
+# 参数字符串构造一起移除，避免调试日志继续占用正式包的方法数和运行时开销。
+-assumenosideeffects class timber.log.Timber {
+    public static void v(...);
+    public static void d(...);
+    public static void i(...);
+}
+# R8 会把 Timber 的静态入口内联到 Forest 的实例方法，二者都要标记为无副作用。
+-assumenosideeffects class timber.log.Timber$Forest {
+    public void v(...);
+    public void d(...);
+    public void i(...);
+}

@@ -113,13 +113,18 @@ class TrimeApplication : Application() {
             } else {
                 Timber.plant(
                     object : Timber.Tree() {
+                        override fun isLoggable(
+                            tag: String?,
+                            priority: Int,
+                        ): Boolean = priority >= Log.WARN
+
                         override fun log(
                             priority: Int,
                             tag: String?,
                             message: String,
                             t: Throwable?,
                         ) {
-                            // 正式包只保留警告与错误，调试用的 INFO 流水一律不输出。
+                            // 正式包只保留警告与错误；DEBUG/INFO 调用由 R8 去掉，这里再兜底过滤。
                             if (priority < Log.WARN) return
                             // 正式包里不输出开发期的诊断流水（下载测速、词库安装等）。
                             if (message.startsWith("glossary:") ||
@@ -141,8 +146,10 @@ class TrimeApplication : Application() {
                     },
                 )
             }
-            // 主线程心跳看门狗：主线程卡住超过阈值时把堆栈落到 logs/watchdog-*.txt（只读诊断）。
-            MainThreadWatchdog.start()
+            // 主线程心跳看门狗是调试诊断：正式包不启线程、不写 watchdog 日志。
+            if (BuildConfig.BAMBOO_LOG_TO_FILE) {
+                MainThreadWatchdog.start()
+            }
             val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(applicationContext)
             val appPrefs = AppPrefs.initDefault(sharedPreferences)
             // 上次数据目录迁移若中途中断，按 journal 收尾（以已写入的 pref 为准）。

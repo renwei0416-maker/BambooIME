@@ -28,15 +28,18 @@ import com.osfans.trime.util.readText
 import com.osfans.trime.util.subprocess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import splitties.systemservices.notificationManager
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 
 /**
  * Manage the singleton instance of [Rime]
@@ -57,9 +60,21 @@ object RimeDaemon {
 
     private val rimeImpl by lazy { object : RimeApi by realRime {} }
 
-    private val sessions = mutableMapOf<String, RimeSession>()
+    private val sessions = ConcurrentHashMap<String, RimeSession>()
 
-    private val lock = ReentrantLock()
+    /**
+     * 引擎生命周期控制线程：所有 startup / finalize / restart / 部署都在这里排队，
+     * 主线程只投递任务，不再等待引擎锁。
+     */
+    private val controlDispatcher =
+        Executors
+            .newSingleThreadExecutor { runnable ->
+                Thread(runnable, "rime-control").apply { isDaemon = true }
+            }.asCoroutineDispatcher()
+    private val controlScope = CoroutineScope(SupervisorJob() + controlDispatcher)
+
+    /** 部署期间暂时没有会话也不能停引擎；结束后由 [leaseEngine] 归还。 */
+    private val engineLeases = AtomicInteger(0)
 
     /** restartRime 正在执行（含 rime-main 内的 finalize + startup 等待期间）。 */
     private val restartInProgress = AtomicBoolean(false)
@@ -86,7 +101,7 @@ object RimeDaemon {
         get() = switchInProgress.get() || restartInProgress.get() || Rime.isDeploying
 
     private fun establish(name: String) = object : RimeSession {
-        private inline fun <T> ensureEstablished(block: () -> T) = if (name in sessions) {
+        private inline fun <T> ensureEstablished(block: () -> T) = if (sessions.containsKey(name)) {
             block()
         } else {
             throw IllegalStateException("Session $name is not established")
@@ -114,25 +129,66 @@ object RimeDaemon {
             get() = realRime.lifecycle.lifecycleScope
     }
 
-    fun createSession(name: String): RimeSession = lock.withLock {
-        if (name in sessions) {
-            return@withLock sessions.getValue(name)
-        }
-        if (realRime.lifecycle.currentState == RimeLifecycle.State.STOPPED) {
-            realRime.startup()
-        }
+    fun createSession(name: String): RimeSession {
+        sessions[name]?.let { return it }
         val session = establish(name)
-        sessions[name] = session
-        return@withLock session
+        val existing = sessions.putIfAbsent(name, session)
+        if (existing != null) return existing
+        scheduleReconcile()
+        return session
     }
 
-    fun destroySession(name: String): Unit = lock.withLock {
-        if (name !in sessions) {
+    fun destroySession(name: String) {
+        if (sessions.remove(name) != null) {
+            scheduleReconcile()
+        }
+    }
+
+    /**
+     * 在引擎控制线程上补做「有会话/有租约 -> 启动，二者都没有 -> 停止」的状态转换。
+     *
+     * 会话的增删不阻塞主线程；若启动尚未完成就已经没有会话，等 READY 后再停，避免在
+     * STARTING 状态下调用 finalize 被忽略而留下空跑的引擎。
+     */
+    private suspend fun reconcileEngine() {
+        if (sessions.isNotEmpty() || engineLeases.get() > 0) {
+            if (realRime.lifecycle.currentState == RimeLifecycle.State.STOPPED) {
+                realRime.startup()
+            }
             return
         }
-        sessions -= name
-        if (sessions.isEmpty()) {
-            realRime.finalize()
+        when (realRime.lifecycle.currentState) {
+            RimeLifecycle.State.READY -> realRime.finalize()
+            RimeLifecycle.State.STARTING -> {
+                realRime.lifecycle.whenReady {
+                    if (sessions.isEmpty() && engineLeases.get() == 0 &&
+                        realRime.lifecycle.currentState == RimeLifecycle.State.READY
+                    ) {
+                        realRime.finalize()
+                    }
+                }
+            }
+            RimeLifecycle.State.STOPPING, RimeLifecycle.State.STOPPED -> Unit
+        }
+    }
+
+    private fun scheduleReconcile() {
+        controlScope.launch { reconcileEngine() }
+    }
+
+    /**
+     * 部署/重载期间占住引擎，防止最后一个会话刚好销毁时把引擎 finalize 掉。
+     * 必须在 IO/工作线程调用；关闭时若已无会话会把引擎停掉。
+     */
+    fun acquireEngineLease(): AutoCloseable {
+        engineLeases.incrementAndGet()
+        scheduleReconcile()
+        val released = AtomicBoolean(false)
+        return AutoCloseable {
+            if (released.compareAndSet(false, true)) {
+                engineLeases.decrementAndGet()
+                scheduleReconcile()
+            }
         }
     }
 
@@ -230,7 +286,12 @@ object RimeDaemon {
      *
      * @param silent 不弹「正在重新启动 Rime / 部署中」通知（自动布局同步用）
      */
-    fun restartRime(fullCheck: Boolean = false, silent: Boolean = false) = lock.withLock {
+    suspend fun restartRime(fullCheck: Boolean = false, silent: Boolean = false): Boolean =
+        withContext(controlDispatcher) {
+            restartRimeOnControl(fullCheck, silent)
+        }
+
+    private fun restartRimeOnControl(fullCheck: Boolean, silent: Boolean): Boolean {
         restartInProgress.set(true)
         try {
             val id = restartId++
@@ -267,7 +328,7 @@ object RimeDaemon {
                 realRime.finalize()
                 realRime.startup()
             }
-            ok
+            return ok
         } finally {
             restartInProgress.set(false)
         }
@@ -279,15 +340,16 @@ object RimeDaemon {
      * 在 rime-main 线程内串行执行、与 [restartRime] 共用 [lock]，不发通知也不发 DeployMessage；
      * 前提不满足或失败返回 false，调用方回退 [restartRime]。
      */
-    fun deploySchemaAndReload(schemaFile: String, schemaId: String): Boolean = lock.withLock {
-        if (!realRime.isReady) return false
-        restartInProgress.set(true)
-        try {
-            runBlocking { realRime.deploySchemaAndReload(schemaFile, schemaId) }
-        } finally {
-            restartInProgress.set(false)
+    suspend fun deploySchemaAndReload(schemaFile: String, schemaId: String): Boolean =
+        withContext(controlDispatcher) {
+            if (!realRime.isReady) return@withContext false
+            restartInProgress.set(true)
+            try {
+                runBlocking { realRime.deploySchemaAndReload(schemaFile, schemaId) }
+            } finally {
+                restartInProgress.set(false)
+            }
         }
-    }
 
     private suspend fun handleRimeMessage(it: RimeMessage<*>) {
         if (it is RimeMessage.CommitTextMessage) {

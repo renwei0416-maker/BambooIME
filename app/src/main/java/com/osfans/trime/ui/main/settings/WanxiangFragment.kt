@@ -25,6 +25,7 @@ import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceScreen
 import androidx.preference.PreferenceViewHolder
 import com.osfans.trime.R
+import com.osfans.trime.actions.SchemaRedeploy
 import com.osfans.trime.actions.wanxiang.WanxiangCustom
 import com.osfans.trime.actions.wanxiang.WanxiangPrefs
 import com.osfans.trime.actions.wanxiang.WanxiangSchemaDefaults
@@ -134,7 +135,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
                         WanxiangCustom.Scope.BASE_9,
                         WanxiangCustom.Scope.PRO_26,
                         -> "当前生效：${scopeLabel(scope)}"
-                        WanxiangCustom.Scope.FOREIGN -> "当前生效：不是内置方案"
+                        WanxiangCustom.Scope.FOREIGN -> "当前生效：不是万象 Base / Pro 方案"
                         WanxiangCustom.Scope.NONE -> "还没配置"
                     },
                     summary = when (scope) {
@@ -703,15 +704,13 @@ class WanxiangFragment : PaddingPreferenceFragment() {
     // ---------------------------------------------------------------- 方案设置
 
     /**
-     * 能不能改：两个包一个都没装才拦人。
+     * 能不能改：当前活动目录里没有可用的万象 Base / Pro 主方案才拦人。
      *
      * 这里不判断「当前活动包」—— 落盘目标是 `WanxiangCustom.scopeTarget()`，
      * 由当前作用于的方案决定；「应用并部署」时再按目标解包 / 切包。
      */
     private fun ensureWritable(): Boolean {
-        val anyInstalled = SchemaPackStore.isInstalled(SchemaPackStore.BASE_ID) ||
-            SchemaPackStore.isInstalled(SchemaPackStore.PRO_ID)
-        if (!anyInstalled) {
+        if (WanxiangCustom.currentPackage() == null) {
             goWizard()
             return false
         }
@@ -783,7 +782,7 @@ class WanxiangFragment : PaddingPreferenceFragment() {
     private fun scopeBlockedReason(scope: WanxiangCustom.Scope): String = when (scope) {
         WanxiangCustom.Scope.BASE_9 -> "九键方案不支持模糊音、快速符号或以词定字"
         WanxiangCustom.Scope.FOREIGN ->
-            "您使用的不是内置的 Base 方案以及万象 Pro 方案。不对您自己的方案提供修改。"
+            "当前不是带万象 Base / Pro 主方案的目录，不自动修改别的方案。"
         WanxiangCustom.Scope.NONE -> "请先在「输入方案配置向导」里配置你的输入方案"
         else -> "当前方案不支持"
     }
@@ -1017,36 +1016,36 @@ class WanxiangFragment : PaddingPreferenceFragment() {
             return
         }
         lifecycleScope.launch {
-            // 目标是 Base 而没解包：直接解（67 MB，几秒），解完再配。
-            if (target == SchemaPackStore.BASE_ID && !SchemaPackStore.isInstalled(SchemaPackStore.BASE_ID)) {
-                toast("正在释放内置方案包…")
-                val copied = withContext(Dispatchers.IO) { SchemaPackStore.ensureBaseCopied(requireContext()) }
-                if (!copied) {
-                    toast("释放内置包失败：检查 Documents 目录是否可写")
-                    return@launch
-                }
-            }
-
-            // 目标是 Pro 而没装：不能替用户下载，提示去下载。
-            if (target == SchemaPackStore.PRO_ID && !SchemaPackStore.isInstalled(SchemaPackStore.PRO_ID)) {
-                toast("还没装 Pro 词库：先去「方案包与下载」装一个带辅助码的")
+            if (!SchemaPackStore.isUsable(target)) {
+                toast("目标目录里没有可用的万象主方案")
                 return@launch
             }
 
             toast("正在写入配置…")
-            val ok = withContext(Dispatchers.IO) {
-                WanxiangCustom.applySettings(
-                    pkgId = target,
+            val outcome =
+                SchemaRedeploy.applyAndRedeploy(
+                    targetPackageId = target,
                     schemaId = schemaId,
-                    settings = WanxiangPrefs.settingsFor(schemaId),
-                )
+                    schemaFile = File(SchemaPackStore.dir(target), "$schemaId.schema.yaml"),
+                    fallbackSilent = false,
+                ) {
+                    val ok = WanxiangCustom.applySettings(
+                        pkgId = target,
+                        schemaId = schemaId,
+                        settings = WanxiangPrefs.settingsFor(schemaId),
+                    )
+                    if (ok) SchemaPackageManager.setActivePackageId(target)
+                    ok
+                }
+            when (outcome) {
+                SchemaRedeploy.Outcome.WRITE_FAILED -> {
+                    toast("写入失败：检查 Documents 目录是否可写")
+                    return@launch
+                }
+                SchemaRedeploy.Outcome.TARGETED, SchemaRedeploy.Outcome.RESTARTED ->
+                    toast("已写入并重新部署")
+                SchemaRedeploy.Outcome.FAILED -> toast("已写入，但部署失败或超时")
             }
-            if (!ok) {
-                toast("写入失败：检查 Documents 目录是否可写")
-                return@launch
-            }
-            toast("正在部署，请稍候…")
-            deployToOurPackage(target, fullCheck = false)
             refresh()
         }
     }

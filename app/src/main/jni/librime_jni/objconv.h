@@ -86,7 +86,11 @@ inline jobject rimeCompositionToJObject(JNIEnv* env,
       composition.preedit ? *JString(env, *composition.preedit) : nullptr,
       composition.commitTextPreview
           ? *JString(env, *composition.commitTextPreview)
-          : nullptr);
+          : nullptr,
+      composition.sourcePreedit ? *JString(env, *composition.sourcePreedit)
+                                : nullptr,
+      composition.sourceCursorPos, composition.sourceSelStart,
+      composition.sourceSelEnd);
 }
 
 inline jobject rimeMenuToJObject(JNIEnv* env, const MenuProto& menu) {

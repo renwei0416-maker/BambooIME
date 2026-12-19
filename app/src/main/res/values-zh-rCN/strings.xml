@@ -61,6 +61,9 @@
     <string name="clipboard_suggestion">显示剪贴板提示</string>
     <string name="clipboard_suggestion_timeout">剪贴板提示超时</string>
     <string name="deploy_finish">部署完成</string>
+    <string name="deploy_status_running">正在部署请稍等</string>
+    <string name="deploy_status_done">部署完成</string>
+    <string name="deploy_status_failed">部署失败</string>
     <string name="system_default">系统默认</string>
     <string name="key_swipe_travel">触发按键滑动手势的距离</string>
     <string name="trime_app_slogan">击响中文之韵</string>

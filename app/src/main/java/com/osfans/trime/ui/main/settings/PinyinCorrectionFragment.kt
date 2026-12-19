@@ -242,15 +242,9 @@ class PinyinCorrectionFragment : PaddingPreferenceFragment() {
 
     private fun applyNow() {
         val ctx = requireContext()
-        val result = CorrectionManager.apply(ctx)
-        Toast.makeText(ctx, result.message, Toast.LENGTH_LONG).show()
-        if (!result.ok) return
         lifecycleScope.launch {
-            runCatching { RimeDaemon.restartRime(false) }
-                .onFailure {
-                    Toast.makeText(ctx, "部署失败：${it.message}", Toast.LENGTH_LONG).show()
-                }
-            Toast.makeText(ctx, "已重新部署，回键盘试试", Toast.LENGTH_SHORT).show()
+            val result = CorrectionManager.applyAndDeploy(ctx)
+            Toast.makeText(ctx, result.message, Toast.LENGTH_LONG).show()
         }
     }
 }

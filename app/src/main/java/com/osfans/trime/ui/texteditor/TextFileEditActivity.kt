@@ -301,7 +301,9 @@ class TextFileEditActivity : AppCompatActivity() {
             icon = getDrawable(R.drawable.ic_baseline_refresh_reversed_24)
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             setOnMenuItemClickListener {
-                RimeDaemon.restartRime(fullCheck = true)
+                lifecycleScope.launch {
+                    RimeDaemon.restartRime(fullCheck = true)
+                }
                 true
             }
         }

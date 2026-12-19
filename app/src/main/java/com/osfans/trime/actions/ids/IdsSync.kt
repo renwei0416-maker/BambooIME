@@ -5,14 +5,15 @@
 
 package com.osfans.trime.actions.ids
 
+import com.osfans.trime.actions.SchemaRedeploy
 import com.osfans.trime.actions.wanxiang.WanxiangCustom
 import com.osfans.trime.actions.wanxiang.WanxiangPrefs
 import com.osfans.trime.data.packaging.SchemaPackageManager
-import com.osfans.trime.daemon.RimeDaemon
+import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.link.IdsDataManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import timber.log.Timber
+import java.io.File
 
 /**
  * 把「部件反查」的开关状态同步进万象方案，然后部署。
@@ -23,6 +24,9 @@ import timber.log.Timber
  *
  * 规则只有一条：[IdsPrefs.enabled] 且数据已安装 → 写入 ids 段；否则摘掉 ids 段。
  * 写完必须读回校验，不一致就用最近一份备份回滚，且不部署。
+ *
+ * 写盘与部署整段在 [SchemaRedeploy] 的共享锁内完成：写完先激活目标包，当前方案与目标一致时
+ * 定向重载，不满足或失败才回退完整重启。这样和其它模块同时「应用」时不会交错覆盖 custom。
  */
 object IdsSync {
     /** [ids] 表示这次写完后的状态是「有 IDS」还是「没有 IDS」。 */
@@ -41,31 +45,53 @@ object IdsSync {
 
         val schemaId = WanxiangCustom.currentSchemaForWrite()
             ?: return@withContext Outcome(false, false, "当前方案不是万象方案")
-        val written = WanxiangCustom.applySettings(
-            pkgId = target,
-            schemaId = schemaId,
-            settings = WanxiangPrefs.settingsFor(schemaId),
-            ids = if (wantIds) idsConfigOrNull() else null,
-        )
-        if (!written) {
-            return@withContext Outcome(false, wantIds, "写入失败：检查 Documents 目录是否可写")
-        }
+        val schemaFile = File(SchemaPackStore.dir(target), "$schemaId.schema.yaml")
+        var failure: Outcome? = null
+        val redeployed =
+            SchemaRedeploy.applyAndRedeploy(
+                targetPackageId = target,
+                schemaId = schemaId,
+                schemaFile = schemaFile,
+                fallbackSilent = false,
+            ) {
+                val written = WanxiangCustom.applySettings(
+                    pkgId = target,
+                    schemaId = schemaId,
+                    settings = WanxiangPrefs.settingsFor(schemaId),
+                    ids = if (wantIds) idsConfigOrNull() else null,
+                )
+                if (!written) {
+                    failure = Outcome(false, wantIds, "写入失败：检查 Documents 目录是否可写")
+                    return@applyAndRedeploy false
+                }
 
-        val file = WanxiangCustom.customFile(target, schemaId)
-        val text = if (file.isFile) runCatching { file.readText() }.getOrDefault("") else ""
-        val hasIds = text.contains("ids_reverse")
-        if (hasIds != wantIds) {
-            WanxiangCustom.restoreLatestBackup(target, schemaId)
-            return@withContext Outcome(
-                false,
-                hasIds,
-                if (wantIds) "写入后没找到 ids_reverse，已回滚" else "摘除后仍有 ids_reverse，已回滚",
-            )
+                val file = WanxiangCustom.customFile(target, schemaId)
+                val text = if (file.isFile) runCatching { file.readText() }.getOrDefault("") else ""
+                val hasIds = text.contains("ids_reverse")
+                if (hasIds != wantIds) {
+                    WanxiangCustom.restoreLatestBackup(target, schemaId)
+                    failure = Outcome(
+                        false,
+                        hasIds,
+                        if (wantIds) "写入后没找到 ids_reverse，已回滚" else "摘除后仍有 ids_reverse，已回滚",
+                    )
+                    return@applyAndRedeploy false
+                }
+                SchemaPackageManager.setActivePackageId(target)
+                true
+            }
+        failure?.let { return@withContext it }
+        when (redeployed) {
+            SchemaRedeploy.Outcome.WRITE_FAILED ->
+                Outcome(false, wantIds, "写入失败：检查 Documents 目录是否可写")
+            SchemaRedeploy.Outcome.TARGETED, SchemaRedeploy.Outcome.RESTARTED ->
+                Outcome(true, wantIds, if (wantIds) "已写入并部署" else "已摘除并部署")
+            SchemaRedeploy.Outcome.FAILED ->
+                Outcome(
+                    false,
+                    wantIds,
+                    if (wantIds) "已写入，但部署失败或超时" else "已摘除，但部署失败或超时",
+                )
         }
-
-        SchemaPackageManager.setActivePackageId(target)
-        runCatching { RimeDaemon.restartRime(fullCheck = false) }
-            .onFailure { Timber.w(it, "ids: deploy failed") }
-        Outcome(true, wantIds, if (wantIds) "已写入并部署" else "已摘除并部署")
     }
 }

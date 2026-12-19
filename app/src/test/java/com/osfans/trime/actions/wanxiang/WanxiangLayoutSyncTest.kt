@@ -4,9 +4,12 @@
 
 package com.osfans.trime.actions.wanxiang
 
+import com.osfans.trime.actions.canUseTargetedDeploy
 import com.osfans.trime.data.packaging.SchemaPackStore
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import java.io.File
+import java.nio.file.Files
 
 /**
  * 键位转写同步的纯逻辑：方案 id 不再随 9 键变化、9jian 节点齐全、能从 custom 读回实际布局。
@@ -25,6 +28,17 @@ class WanxiangLayoutSyncTest :
             ).forEach { layout ->
                 WanxiangCustom.schemaOf(SchemaPackStore.BASE_ID, layout) shouldBe WanxiangCustom.SCHEMA_BASE_26
                 WanxiangCustom.schemaOf(SchemaPackStore.PRO_ID, layout) shouldBe WanxiangCustom.SCHEMA_PRO_26
+            }
+        }
+
+        "手动拷入的目录按目录里的主方案文件识别，不依赖内置包 id" {
+            val dir = Files.createTempDirectory("wanxiang-manual-pkg-").toFile()
+            try {
+                WanxiangCustom.schemaIdInDir(dir) shouldBe WanxiangCustom.SCHEMA_BASE_26
+                File(dir, "${WanxiangCustom.SCHEMA_PRO_26}.schema.yaml").writeText("")
+                WanxiangCustom.schemaIdInDir(dir) shouldBe WanxiangCustom.SCHEMA_PRO_26
+            } finally {
+                dir.deleteRecursively()
             }
         }
 
@@ -525,29 +539,33 @@ class WanxiangLayoutSyncTest :
             }
         }
 
-        "面板只在包已装且包目录里存在同名源文件时放行切换" {
+        "面板只按包目录里是否存在同名源文件放行切换，不要求安装器 manifest" {
             val dir = java.nio.file.Files.createTempDirectory("bamboo-panel-schema").toFile()
             try {
-                val installed = true
+                // 只有应用安装器写的 manifest，没有同名方案源文件：不放行
+                java.io.File(dir, "pkg-manifest.json").writeText("{}")
+                isPanelSchemaDeployed(dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
 
-                // 包已装但目录里没有同名 schema 源文件：不放行
-                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
-
-                // 名字必须精确：只有 wanxiang.schema.yaml 不会让 wanxiang_t9 可用
+                // 名字必须精确：只有 wanxiang.schema.yaml 不会让 wanxiang_t9 / Pro 可用
                 java.io.File(dir, "wanxiang.schema.yaml").writeText("schema:\n  schema_id: wanxiang\n")
-                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_BASE_26) shouldBe true
-                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
-                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_PRO_26) shouldBe false
+                isPanelSchemaDeployed(dir, WanxiangCustom.SCHEMA_BASE_26) shouldBe true
+                isPanelSchemaDeployed(dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
+                isPanelSchemaDeployed(dir, WanxiangCustom.SCHEMA_PRO_26) shouldBe false
 
                 java.io.File(dir, "wanxiang_t9.schema.yaml").writeText("schema:\n  schema_id: wanxiang_t9\n")
-                isPanelSchemaDeployed(installed, dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe true
+                isPanelSchemaDeployed(dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe true
 
-                // 包没装（没有 pkg-manifest.json）时即使目录里残留源文件也不放行
-                isPanelSchemaDeployed(false, dir, WanxiangCustom.SCHEMA_BASE_T9) shouldBe false
+                // 用户自己拷贝的包没有 pkg-manifest.json，只要有同名源文件就放行
+                val manual = java.io.File(dir, SchemaPackStore.PRO_ID).apply { mkdirs() }
+                java.io.File(manual, "wanxiang_pro.schema.yaml").apply {
+                    writeText("schema:\n  schema_id: wanxiang_pro\n")
+                    isFile shouldBe true
+                }
+                java.io.File(manual, "pkg-manifest.json").isFile shouldBe false
+                isPanelSchemaDeployed(manual, WanxiangCustom.SCHEMA_PRO_26) shouldBe true
 
                 // 包目录不存在时也不放行
                 isPanelSchemaDeployed(
-                    installed,
                     java.io.File(dir, "no-such-package"),
                     WanxiangCustom.SCHEMA_BASE_26,
                 ) shouldBe false

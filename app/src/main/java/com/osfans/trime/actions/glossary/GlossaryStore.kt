@@ -10,6 +10,7 @@ import com.osfans.trime.BuildConfig
 import com.osfans.trime.TrimeApplication
 import java.io.File
 import java.io.InputStream
+import timber.log.Timber
 
 /**
  * 已安装词库包的集合：扫描 App 私有目录 `files` 下的 `glossary` 子目录（只认 `.bge`），多包合并查询。
@@ -92,7 +93,7 @@ object GlossaryStore {
             probe.close()
             if (tmp.renameTo(target)) {
                 marker.writeText("1")
-                Log.i(TAG, "installed bundled pack: $BUNDLED_EN")
+                Timber.i(TAG, "installed bundled pack: $BUNDLED_EN")
             } else {
                 tmp.delete()
                 Log.w(TAG, "cannot rename bundled pack")
@@ -112,12 +113,12 @@ object GlossaryStore {
                 when {
                     p == null -> Log.w(TAG, "skip broken pack: ${f.name}")
                     // 一次只学一门语言：别的语言的包先不打开（换语言时 reload）
-                    p.lang != want -> Log.i(TAG, "skip ${f.name} (lang=${p.lang})")
+                    p.lang != want -> Timber.i(TAG, "skip ${f.name} (lang=${p.lang})")
                     else -> packs.add(p)
                 }
             }
             loaded = true
-            Log.i(TAG, "loaded ${packs.size} pack(s), entries=${packs.sumOf { it.entryCount }}")
+            Timber.i(TAG, "loaded ${packs.size} pack(s), entries=${packs.sumOf { it.entryCount }}")
         }
     }
 
@@ -217,7 +218,7 @@ object GlossaryStore {
             }
             val lang = runCatching { GlossaryPack.open(target)?.use { it.lang } }.getOrNull()
             if (lang != null) rememberLang(target, lang)
-            Log.i(TAG, "installed ${target.name} (lang=$lang)")
+            Timber.i(TAG, "installed ${target.name} (lang=$lang)")
             reload()
             null
         }.getOrElse {
