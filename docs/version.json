@@ -1,12 +1,12 @@
 {
   "versionName": "4.2.3",
-  "versionCode": 2026122001,
+  "versionCode": 2026122002,
   "publishedAt": "2026-12-20",
   "notes": "实体键盘输入的按键与编码键计入输入统计，热力图、速度与平均码长同步更新；升级后平均码长重新累计，其他历史统计保留。设置页「外观」中的「深色模式」更名为「配色模式」，默认配色改为深色。配套主题包 themes-4.2.3.zip（内容与 themes-4.2.2.zip 相同）。",
   "apk": {
     "name": "com.bambooime-4.2.3-arm64-v8a-release.apk",
-    "size": 95938138,
-    "sha256": "9ed815506df40a15ced5a65eab69111c4302af29d0f781cff8a367bcad69e7d9",
+    "size": 95938134,
+    "sha256": "151838a906689272b18092294ae4e383429f8fbd3cfa4392b9f56d64a5d87890",
     "urls": [
       "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.2.3/com.bambooime-4.2.3-arm64-v8a-release.apk",
       "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.2.3/com.bambooime-4.2.3-arm64-v8a-release.apk"
