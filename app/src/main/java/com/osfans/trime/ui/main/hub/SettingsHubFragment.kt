@@ -13,34 +13,33 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewGroup.MarginLayoutParams
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.util.TypedValue
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AlertDialog
 import androidx.annotation.DrawableRes
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
-import androidx.navigation.fragment.findNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.fragment.findNavController
 import com.osfans.trime.BuildConfig
+import com.osfans.trime.R
 import com.osfans.trime.actions.bamboo.BambooPrefs
 import com.osfans.trime.actions.wanxiang.WanxiangPrefs
-import com.osfans.trime.R
 import com.osfans.trime.data.packaging.SchemaPackageManager
+import com.osfans.trime.data.prefs.AppearancePrefs
 import com.osfans.trime.data.scheme.SchemeUpdateChecker
 import com.osfans.trime.data.scheme.SchemeUpdateStatus
-import com.osfans.trime.data.prefs.AppearancePrefs
 import com.osfans.trime.data.theme.BambooThemeSeed
 import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.ui.common.SettingsDimens
@@ -58,8 +57,8 @@ import com.osfans.trime.util.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 import timber.log.Timber
+import kotlin.math.roundToInt
 
 /**
  * 设置首页（P0 外壳）。
@@ -350,7 +349,10 @@ class SettingsHubFragment : Fragment() {
         val context = requireContext()
         val cell = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         cell.addView(labelView("主题", 11.5f, tokens.textSecondary))
-        val valueRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val valueRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         valueRow.addView(labelView(themeName(), 13.5f, tokens.textPrimary, bold = true))
         valueRow.addView(colorDots(), withStartMargin(dp(8f)))
         cell.addView(valueRow, withTopMargin(dp(2f)))
@@ -400,7 +402,10 @@ class SettingsHubFragment : Fragment() {
 
     private fun colorDots(): View {
         val context = requireContext()
-        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val schemes = runCatching { ThemeManager.activeTheme.colorSchemes }.getOrDefault(emptyList())
         val selectedScheme = runCatching { ThemeManager.prefs.normalModeColor.getValue() }.getOrNull()
         if (schemes.isEmpty()) {
@@ -640,7 +645,7 @@ class SettingsHubFragment : Fragment() {
         switchRow(
             card,
             "跟随键盘主题配色",
-            "开＝取键盘主题配色；关＝按下面的深色模式取石墨配色",
+            "开＝取键盘主题配色；关＝按下面的配色模式取石墨配色",
             AppearancePrefs.followTheme,
             divider = false,
         ) { on ->
@@ -649,7 +654,7 @@ class SettingsHubFragment : Fragment() {
         }
         rowEntry(
             card,
-            HubEntry("深色模式", modeSummary(), R.drawable.ic_baseline_tune_24, onClick = { chooseForceMode() }),
+            HubEntry("配色模式", modeSummary(), R.drawable.ic_baseline_tune_24, onClick = { chooseForceMode() }),
             divider = true,
         )
         rowEntry(
@@ -679,16 +684,15 @@ class SettingsHubFragment : Fragment() {
     private fun leadSection(
         title: String,
         card: View,
-    ): View =
-        LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(
-                labelView(title, SettingsType.CATEGORY_SP, tokens.textSecondary).apply {
-                    setPadding(dp(4f), dp(20f), dp(4f), dp(8f))
-                },
-            )
-            addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
+    ): View = LinearLayout(requireContext()).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(
+            labelView(title, SettingsType.CATEGORY_SP, tokens.textSecondary).apply {
+                setPadding(dp(4f), dp(20f), dp(4f), dp(8f))
+            },
+        )
+        addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
 
     private fun switchRow(
         card: LinearLayout,
@@ -729,7 +733,7 @@ class SettingsHubFragment : Fragment() {
         val labels = arrayOf("跟随系统", "浅色", "深色")
         AlertDialog
             .Builder(requireContext())
-            .setTitle("深色模式")
+            .setTitle("配色模式")
             .setSingleChoiceItems(labels, AppearancePrefs.forceMode.coerceIn(0, 2)) { dialog, which ->
                 AppearancePrefs.forceMode = which
                 dialog.dismiss()
@@ -766,14 +770,13 @@ class SettingsHubFragment : Fragment() {
 
     // ---------------------------------------------------------------- builders
 
-    private fun scrollHost(): ScrollView =
-        ScrollView(requireContext()).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            clipToPadding = false
-            setPadding(dp(SettingsDimens.SIDE_DP), dp(2f), dp(SettingsDimens.SIDE_DP), dp(28f))
-        }
+    private fun scrollHost(): ScrollView = ScrollView(requireContext()).apply {
+        isFillViewport = true
+        isVerticalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        clipToPadding = false
+        setPadding(dp(SettingsDimens.SIDE_DP), dp(2f), dp(SettingsDimens.SIDE_DP), dp(28f))
+    }
 
     private fun section(
         container: LinearLayout,
@@ -827,95 +830,85 @@ class SettingsHubFragment : Fragment() {
         sizeSp: Float,
         color: Int,
         bold: Boolean = false,
-    ): TextView =
-        TextView(requireContext()).apply {
-            this.text = text
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sizeSp)
-            setTextColor(color)
-            includeFontPadding = false
-            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-            isSingleLine = sizeSp <= 13f
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
+    ): TextView = TextView(requireContext()).apply {
+        this.text = text
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        setTextColor(color)
+        includeFontPadding = false
+        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        isSingleLine = sizeSp <= 13f
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
 
     private fun chip(
         text: String,
         background: Int = tokens.chip,
-    ): TextView =
-        labelView(text, 11f, tokens.textSecondary).apply {
-            this.background = rounded(background, dp(999f))
-            setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
-            isSingleLine = true
-        }
+    ): TextView = labelView(text, 11f, tokens.textSecondary).apply {
+        this.background = rounded(background, dp(999f))
+        setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
+        isSingleLine = true
+    }
 
     private fun iconView(
         @DrawableRes icon: Int,
         sizeDp: Float,
         tint: Int,
-    ): ImageView =
-        ImageView(requireContext()).apply {
-            setImageResource(icon)
-            imageTintList = ColorStateList.valueOf(tint)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
-        }
+    ): ImageView = ImageView(requireContext()).apply {
+        setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(tint)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+    }
 
-    private fun chevron(): ImageView =
-        ImageView(requireContext()).apply {
-            setImageResource(R.drawable.ic_baseline_keyboard_arrow_right_24)
-            imageTintList = ColorStateList.valueOf(tokens.textSecondary)
-            alpha = 0.55f
-            layoutParams = LinearLayout.LayoutParams(dp(16f), dp(16f))
-        }
+    private fun chevron(): ImageView = ImageView(requireContext()).apply {
+        setImageResource(R.drawable.ic_baseline_keyboard_arrow_right_24)
+        imageTintList = ColorStateList.valueOf(tokens.textSecondary)
+        alpha = 0.55f
+        layoutParams = LinearLayout.LayoutParams(dp(16f), dp(16f))
+    }
 
-    private fun hairline(): View =
-        View(requireContext()).apply {
-            setBackgroundColor(tokens.divider)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f))
-        }
+    private fun hairline(): View = View(requireContext()).apply {
+        setBackgroundColor(tokens.divider)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f))
+    }
 
-    private fun insetHairline(): View =
-        View(requireContext()).apply {
-            setBackgroundColor(tokens.divider)
-            layoutParams =
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)).apply {
-                    marginStart = dp(SettingsDimens.ROW_PADDING_H_DP + SettingsDimens.ICON_SIZE_DP + 12f)
-                }
-        }
+    private fun insetHairline(): View = View(requireContext()).apply {
+        setBackgroundColor(tokens.divider)
+        layoutParams =
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)).apply {
+                marginStart = dp(SettingsDimens.ROW_PADDING_H_DP + SettingsDimens.ICON_SIZE_DP + 12f)
+            }
+    }
 
-    private fun withTopMargin(px: Int): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = px
-        }
+    private fun withTopMargin(px: Int): LinearLayout.LayoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = px
+    }
 
-    private fun withStartMargin(px: Int): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = px
-        }
+    private fun withStartMargin(px: Int): LinearLayout.LayoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        marginStart = px
+    }
 
     private fun rounded(
         color: Int,
         radiusPx: Int,
-    ): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(color)
-            cornerRadius = radiusPx.toFloat()
-        }
+    ): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        setColor(color)
+        cornerRadius = radiusPx.toFloat()
+    }
 
     private fun ripple(
         color: Int,
         radiusPx: Int,
-    ): RippleDrawable =
-        RippleDrawable(
-            ColorStateList.valueOf(blend(color, tokens.textPrimary, 0.08f)),
-            rounded(color, radiusPx),
-            GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(Color.WHITE)
-                cornerRadius = radiusPx.toFloat()
-            },
-        )
+    ): RippleDrawable = RippleDrawable(
+        ColorStateList.valueOf(blend(color, tokens.textPrimary, 0.08f)),
+        rounded(color, radiusPx),
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(Color.WHITE)
+            cornerRadius = radiusPx.toFloat()
+        },
+    )
 
     private fun blend(
         base: Int,
@@ -1003,15 +996,14 @@ class SettingsHubFragment : Fragment() {
 
     private fun packageId(): String = runCatching { SchemaPackageManager.activePackageId }.getOrDefault("base")
 
-    private fun themeName(): String =
-        runCatching {
-            val selected = ThemeManager.prefs.selectedTheme.getValue()
-            ThemeManager.getAllThemes().firstOrNull { it.configId == selected }?.name ?: selected
-        }.getOrDefault("默认主题")
+    private fun themeName(): String = runCatching {
+        val selected = ThemeManager.prefs.selectedTheme.getValue()
+        ThemeManager.getAllThemes().firstOrNull { it.configId == selected }?.name ?: selected
+    }.getOrDefault("默认主题")
 
     private fun modeSummary(): String {
         if (runCatching { AppearancePrefs.followTheme }.getOrDefault(false)) return "跟随键盘主题"
-        return when (runCatching { AppearancePrefs.forceMode }.getOrDefault(0)) {
+        return when (runCatching { AppearancePrefs.forceMode }.getOrDefault(AppearancePrefs.MODE_DARK)) {
             AppearancePrefs.MODE_LIGHT -> "浅色"
             AppearancePrefs.MODE_DARK -> "深色"
             else -> "跟随系统"
@@ -1056,115 +1048,111 @@ class SettingsHubFragment : Fragment() {
 
     // ---------------------------------------------------------------- content data
 
-    private fun keyboardGroups(): List<HubGroup> =
-        listOf(
-            HubGroup(
-                "布局",
-                listOf(
-                    HubEntry("虚拟键盘", "键盘布局与候选栏", R.drawable.ic_baseline_keyboard_24, NavigationRoute.VirtualKeyboard),
-                    HubEntry("常规", "输入习惯与默认配置", R.drawable.ic_baseline_tune_24, NavigationRoute.General),
-                    HubEntry("候选窗口", "候选数量与排序", R.drawable.ic_baseline_list_alt_24, NavigationRoute.CandidatesWindow),
-                    HubEntry("候选重排", "n-gram 候选排序", R.drawable.ic_baseline_view_comfy_24, NavigationRoute.Nnlm),
-                    HubEntry("成对符号自动补全", "自动补全另一半括号", R.drawable.ic_baseline_regex_24, NavigationRoute.AutoPair),
-                    HubEntry("自动标点", "空格与换行的标点行为", R.drawable.ic_baseline_text_fields_24, NavigationRoute.AutoPunctPage),
-                    HubEntry("自定义短语", "快捷输入与联想", R.drawable.ic_baseline_snippet_folder_24, NavigationRoute.Phrase),
-                    HubEntry("输入增强", "组合与上屏的细节调整", R.drawable.ic_baseline_star_24, NavigationRoute.InputEnhance),
-                ),
+    private fun keyboardGroups(): List<HubGroup> = listOf(
+        HubGroup(
+            "布局",
+            listOf(
+                HubEntry("虚拟键盘", "键盘布局与候选栏", R.drawable.ic_baseline_keyboard_24, NavigationRoute.VirtualKeyboard),
+                HubEntry("常规", "输入习惯与默认配置", R.drawable.ic_baseline_tune_24, NavigationRoute.General),
+                HubEntry("候选窗口", "候选数量与排序", R.drawable.ic_baseline_list_alt_24, NavigationRoute.CandidatesWindow),
+                HubEntry("候选重排", "n-gram 候选排序", R.drawable.ic_baseline_view_comfy_24, NavigationRoute.Nnlm),
+                HubEntry("成对符号自动补全", "自动补全另一半括号", R.drawable.ic_baseline_regex_24, NavigationRoute.AutoPair),
+                HubEntry("自动标点", "空格与换行的标点行为", R.drawable.ic_baseline_text_fields_24, NavigationRoute.AutoPunctPage),
+                HubEntry("自定义短语", "快捷输入与联想", R.drawable.ic_baseline_snippet_folder_24, NavigationRoute.Phrase),
+                HubEntry("输入增强", "组合与上屏的细节调整", R.drawable.ic_baseline_star_24, NavigationRoute.InputEnhance),
             ),
-            HubGroup(
-                "声音与设备",
-                listOf(
-                    HubEntry("语音输入", "语音识别与接口", R.drawable.ic_baseline_mic_24, NavigationRoute.VoiceInput),
-                    HubEntry("外接键盘", "硬件键盘映射", R.drawable.ic_baseline_keyboard_tab_24, NavigationRoute.HardwareKeyboard),
-                    HubEntry("输入统计", "输入速度与字数", R.drawable.ic_baseline_bar_chart_24, NavigationRoute.InputStats),
-                ),
+        ),
+        HubGroup(
+            "声音与设备",
+            listOf(
+                HubEntry("语音输入", "语音识别与接口", R.drawable.ic_baseline_mic_24, NavigationRoute.VoiceInput),
+                HubEntry("外接键盘", "硬件键盘映射", R.drawable.ic_baseline_keyboard_tab_24, NavigationRoute.HardwareKeyboard),
+                HubEntry("输入统计", "输入速度与字数", R.drawable.ic_baseline_bar_chart_24, NavigationRoute.InputStats),
             ),
-            HubGroup(
-                "其它",
-                listOf(
-                    HubEntry("剪贴板", "历史记录与候选", R.drawable.ic_baseline_content_paste_24, NavigationRoute.Clipboard),
-                    HubEntry("手写", "手写识别", R.drawable.ic_baseline_edit_24, NavigationRoute.Handwriting),
-                    HubEntry("拍照识字", "OCR 识别", R.drawable.ic_baseline_image_24, NavigationRoute.OcrSettings),
-                    HubEntry("截图", "截图与取色", R.drawable.ic_baseline_photo_camera_24, NavigationRoute.ShotSettings),
-                ),
+        ),
+        HubGroup(
+            "其它",
+            listOf(
+                HubEntry("剪贴板", "历史记录与候选", R.drawable.ic_baseline_content_paste_24, NavigationRoute.Clipboard),
+                HubEntry("手写", "手写识别", R.drawable.ic_baseline_edit_24, NavigationRoute.Handwriting),
+                HubEntry("拍照识字", "OCR 识别", R.drawable.ic_baseline_image_24, NavigationRoute.OcrSettings),
+                HubEntry("截图", "截图与取色", R.drawable.ic_baseline_photo_camera_24, NavigationRoute.ShotSettings),
             ),
-        )
+        ),
+    )
 
-    private fun appearanceGroups(): List<HubGroup> =
-        listOf(
-            HubGroup(
-                "主题",
-                listOf(
-                    HubEntry("键盘样式", "${themeName()} · ${modeSummary()}", R.drawable.ic_baseline_color_lens_24, NavigationRoute.Theme),
-                    HubEntry("主题编辑", "配色与外观细节", R.drawable.ic_baseline_edit_24, NavigationRoute.ThemeStyle),
-                ),
+    private fun appearanceGroups(): List<HubGroup> = listOf(
+        HubGroup(
+            "主题",
+            listOf(
+                HubEntry("键盘样式", "${themeName()} · ${modeSummary()}", R.drawable.ic_baseline_color_lens_24, NavigationRoute.Theme),
+                HubEntry("主题编辑", "配色与外观细节", R.drawable.ic_baseline_edit_24, NavigationRoute.ThemeStyle),
             ),
-        )
+        ),
+    )
 
-    private fun extensionGroups(): List<HubGroup> =
-        listOf(
-            HubGroup(
-                "AI 与输入辅助",
-                listOf(
-                    HubEntry("AI 助手", "服务、模式与提示词", R.drawable.ic_baseline_star_24, NavigationRoute.BambooAi),
-                    HubEntry("回退", "触发码与单次删除字数", R.drawable.ic_baseline_undo_24, NavigationRoute.BambooAction),
-                    HubEntry("外语学习", "生词本与复习", R.drawable.ic_baseline_language_24, NavigationRoute.Glossary),
-                    HubEntry("打字练习", "跟打与键位练习", R.drawable.ic_baseline_keyboard_24, NavigationRoute.Practice),
-                    HubEntry("文曲星", "词典查询", R.drawable.ic_baseline_book_24, NavigationRoute.Wenquxing),
-                    HubEntry("语音发 AI", "语音转写后发送", R.drawable.ic_baseline_mic_24, NavigationRoute.VoiceAi),
-                    HubEntry("部件反查", "按部件查字", R.drawable.ic_baseline_search_24, NavigationRoute.IdsReverse),
-                ),
+    private fun extensionGroups(): List<HubGroup> = listOf(
+        HubGroup(
+            "AI 与输入辅助",
+            listOf(
+                HubEntry("AI 助手", "服务、模式与提示词", R.drawable.ic_baseline_star_24, NavigationRoute.BambooAi),
+                HubEntry("回退", "触发码与单次删除字数", R.drawable.ic_baseline_undo_24, NavigationRoute.BambooAction),
+                HubEntry("外语学习", "生词本与复习", R.drawable.ic_baseline_language_24, NavigationRoute.Glossary),
+                HubEntry("打字练习", "跟打与键位练习", R.drawable.ic_baseline_keyboard_24, NavigationRoute.Practice),
+                HubEntry("文曲星", "词典查询", R.drawable.ic_baseline_book_24, NavigationRoute.Wenquxing),
+                HubEntry("语音发 AI", "语音转写后发送", R.drawable.ic_baseline_mic_24, NavigationRoute.VoiceAi),
+                HubEntry("部件反查", "按部件查字", R.drawable.ic_baseline_search_24, NavigationRoute.IdsReverse),
             ),
-            HubGroup(
-                "按键与面板",
-                listOf(
-                    HubEntry("按键动作调用", "自定义按键动作", R.drawable.ic_baseline_floating_toggle_24, NavigationRoute.BambooTokens),
-                    HubEntry("其它扩展功能设置", "侧栏与快捷面板", R.drawable.ic_baseline_view_comfy_24, NavigationRoute.PanelQuick),
-                ),
+        ),
+        HubGroup(
+            "按键与面板",
+            listOf(
+                HubEntry("按键动作调用", "自定义按键动作", R.drawable.ic_baseline_floating_toggle_24, NavigationRoute.BambooTokens),
+                HubEntry("其它扩展功能设置", "侧栏与快捷面板", R.drawable.ic_baseline_view_comfy_24, NavigationRoute.PanelQuick),
             ),
-        )
+        ),
+    )
 
-    private fun systemGroups(): List<HubGroup> =
-        listOf(
-            HubGroup(
-                "方案",
-                listOf(
-                    HubEntry("万象拼音", "方案包与键盘布局", R.drawable.ic_baseline_settings_24, NavigationRoute.Wanxiang),
-                    HubEntry("输入方案配置向导", "万象拼音 · 五笔、郑码，按步骤配置", R.drawable.ic_baseline_tune_24, NavigationRoute.WanxiangSetup),
-                    HubEntry("方案", "启用与切换输入方案", R.drawable.ic_baseline_file_document_outline_24, NavigationRoute.SchemaList),
-                    HubEntry("方案包下载", "下载 Base / Pro 方案包", R.drawable.ic_baseline_download_24, NavigationRoute.WanxiangDownload),
-                    HubEntry("方案包管理", "导入、切换与删除", R.drawable.ic_baseline_folder_24, NavigationRoute.PackageList),
-                    HubEntry("方案库", "检查更新与拉取", R.drawable.ic_baseline_folder_sync_24, NavigationRoute.SchemeTool),
-                    HubEntry("用户词典", "导入、启用与同步", R.drawable.ic_baseline_book_24, NavigationRoute.UserDict),
+    private fun systemGroups(): List<HubGroup> = listOf(
+        HubGroup(
+            "方案",
+            listOf(
+                HubEntry("万象拼音", "方案包与键盘布局", R.drawable.ic_baseline_settings_24, NavigationRoute.Wanxiang),
+                HubEntry("输入方案配置向导", "万象拼音 · 五笔、郑码，按步骤配置", R.drawable.ic_baseline_tune_24, NavigationRoute.WanxiangSetup),
+                HubEntry("方案", "启用与切换输入方案", R.drawable.ic_baseline_file_document_outline_24, NavigationRoute.SchemaList),
+                HubEntry("方案包下载", "下载 Base / Pro 方案包", R.drawable.ic_baseline_download_24, NavigationRoute.WanxiangDownload),
+                HubEntry("方案包管理", "导入、切换与删除", R.drawable.ic_baseline_folder_24, NavigationRoute.PackageList),
+                HubEntry("方案库", "检查更新与拉取", R.drawable.ic_baseline_folder_sync_24, NavigationRoute.SchemeTool),
+                HubEntry("用户词典", "导入、启用与同步", R.drawable.ic_baseline_book_24, NavigationRoute.UserDict),
+            ),
+        ),
+        HubGroup(
+            "同步与更新",
+            listOf(
+                HubEntry("配置与同步", "导出、导入与 WebDAV", R.drawable.ic_baseline_share_24, NavigationRoute.Profile),
+                HubEntry("数据迁移", "内部存储与外部目录整体搬移", R.drawable.ic_baseline_folder_sync_24, NavigationRoute.DataMigration),
+                HubEntry("更新", "检查新版本", R.drawable.ic_baseline_refresh_reversed_24, NavigationRoute.Update),
+                HubEntry("自定义更新", "自定义更新任务", R.drawable.ic_baseline_sync_24, NavigationRoute.CustomTaskSettings),
+                HubEntry(
+                    "文本编辑器",
+                    "直接编辑配置文件",
+                    R.drawable.ic_baseline_file_document_edit_outline_24,
+                    onClick = {
+                        requireContext().startActivity(Intent(requireContext(), FileBrowserActivity::class.java))
+                    },
                 ),
             ),
-            HubGroup(
-                "同步与更新",
-                listOf(
-                    HubEntry("配置与同步", "导出、导入与 WebDAV", R.drawable.ic_baseline_share_24, NavigationRoute.Profile),
-                    HubEntry("数据迁移", "内部存储与外部目录整体搬移", R.drawable.ic_baseline_folder_sync_24, NavigationRoute.DataMigration),
-                    HubEntry("更新", "检查新版本", R.drawable.ic_baseline_refresh_reversed_24, NavigationRoute.Update),
-                    HubEntry("自定义更新", "自定义更新任务", R.drawable.ic_baseline_sync_24, NavigationRoute.CustomTaskSettings),
-                    HubEntry(
-                        "文本编辑器",
-                        "直接编辑配置文件",
-                        R.drawable.ic_baseline_file_document_edit_outline_24,
-                        onClick = {
-                            requireContext().startActivity(Intent(requireContext(), FileBrowserActivity::class.java))
-                        },
-                    ),
-                ),
+        ),
+        HubGroup(
+            "关于",
+            listOf(
+                HubEntry("关于", "版本与项目信息", R.drawable.ic_bamboo_24, NavigationRoute.About),
+                HubEntry("开发者选项", "调试与诊断", R.drawable.ic_baseline_outline_bug_report_24, NavigationRoute.Developer),
+                HubEntry("开源许可", "第三方许可", R.drawable.ic_baseline_file_document_outline_24, NavigationRoute.License),
+                HubEntry("高级", "高级设置", R.drawable.ic_baseline_tune_24, NavigationRoute.Advanced),
             ),
-            HubGroup(
-                "关于",
-                listOf(
-                    HubEntry("关于", "版本与项目信息", R.drawable.ic_bamboo_24, NavigationRoute.About),
-                    HubEntry("开发者选项", "调试与诊断", R.drawable.ic_baseline_outline_bug_report_24, NavigationRoute.Developer),
-                    HubEntry("开源许可", "第三方许可", R.drawable.ic_baseline_file_document_outline_24, NavigationRoute.License),
-                    HubEntry("高级", "高级设置", R.drawable.ic_baseline_tune_24, NavigationRoute.Advanced),
-                ),
-            ),
-        )
+        ),
+    )
 
     companion object {
         private const val KEY_TAB = "hub_tab"

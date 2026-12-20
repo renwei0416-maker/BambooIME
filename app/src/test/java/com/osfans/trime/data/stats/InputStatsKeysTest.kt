@@ -51,6 +51,56 @@ class InputStatsKeysTest :
             InputStatsKeys.classify(0, "BambooAiSend") shouldNotBe InputStatsKeys.KeySample("a", true)
         }
 
+        "classifies physical typing keys without losing shifted punctuation" {
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_A, 'a'.code, 0) shouldBe InputStatsKeys.KeySample("a", true)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_A, 'A'.code, KeyEvent.META_SHIFT_ON) shouldBe
+                InputStatsKeys.KeySample("a", true)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_1, '1'.code, 0) shouldBe InputStatsKeys.KeySample("1", true)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_1, '!'.code, KeyEvent.META_SHIFT_ON) shouldBe
+                InputStatsKeys.KeySample("punct", false)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_SPACE, ' '.code, 0) shouldBe
+                InputStatsKeys.KeySample("space", false)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_DEL, 0, 0) shouldBe
+                InputStatsKeys.KeySample("backspace", false)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_ENTER, 0, 0) shouldBe
+                InputStatsKeys.KeySample("enter", false)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0) shouldBe
+                InputStatsKeys.KeySample("shift", false)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_COMMA, ','.code, 0) shouldBe
+                InputStatsKeys.KeySample("comma", false)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_DPAD_LEFT, 0, 0) shouldBe
+                InputStatsKeys.KeySample("punct", false)
+        }
+
+        "excludes command shortcuts and candidate-selection digits from code input" {
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_A, 'a'.code, KeyEvent.META_CTRL_ON) shouldBe
+                InputStatsKeys.KeySample("a", false)
+            InputStatsKeys.classifyHardware(KeyEvent.KEYCODE_A, 'a'.code, KeyEvent.META_ALT_ON) shouldBe
+                InputStatsKeys.KeySample("a", false)
+            InputStatsKeys.isHardwareCodeInput('a'.code, hasCommandModifier = false, selectingCandidate = false) shouldBe
+                true
+            InputStatsKeys.isHardwareCodeInput('A'.code, hasCommandModifier = false, selectingCandidate = false) shouldBe
+                true
+            InputStatsKeys.isHardwareCodeInput('1'.code, hasCommandModifier = false, selectingCandidate = false) shouldBe
+                true
+            InputStatsKeys.isHardwareCodeInput('1'.code, hasCommandModifier = false, selectingCandidate = true) shouldBe
+                false
+            InputStatsKeys.isHardwareCodeInput('!'.code, hasCommandModifier = false, selectingCandidate = false) shouldBe
+                false
+            InputStatsKeys.isHardwareCodeInput('a'.code, hasCommandModifier = true, selectingCandidate = false) shouldBe
+                false
+        }
+
+        "recognizes candidate-selection digits from the menu state" {
+            InputStatsKeys.isCandidateSelectionDigit('1'.code, candidateCount = 5, selectKeys = "12345") shouldBe true
+            InputStatsKeys.isCandidateSelectionDigit('6'.code, candidateCount = 5, selectKeys = "12345") shouldBe false
+            InputStatsKeys.isCandidateSelectionDigit('1'.code, candidateCount = 0, selectKeys = "12345") shouldBe false
+            InputStatsKeys.isCandidateSelectionDigit('1'.code, candidateCount = 5, selectKeys = "") shouldBe false
+            InputStatsKeys.isCandidateSelectionDigit('1'.code, candidateCount = 5, selectKeys = null) shouldBe false
+            InputStatsKeys.isCandidateSelectionDigit(' '.code, candidateCount = 5, selectKeys = " 12345") shouldBe false
+            InputStatsKeys.isCandidateSelectionDigit('a'.code, candidateCount = 5, selectKeys = "abcde") shouldBe false
+        }
+
         "shows displayed key percentages with one decimal place" {
             InputStatsKeys.percentText(1, 33) shouldBe "3.0"
             InputStatsKeys.percentText(2, 33) shouldBe "6.1"

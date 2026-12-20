@@ -130,6 +130,79 @@ object InputStatsKeys {
         }
     }
 
-    /** Effective key presses outside the canonical heatmap (other printable punctuation). */
+    /**
+     * Classifies a physical key-down. [unicodeChar] is preferred over [keyCode]
+     * so shifted punctuation (for example Shift+1 producing `!`) is not mistaken
+     * for a coding digit. Command shortcuts still count as key activity, but not
+     * as code-length input.
+     */
+    fun classifyHardware(
+        keyCode: Int,
+        unicodeChar: Int,
+        metaState: Int,
+    ): KeySample? {
+        val text = unicodeChar
+            .takeIf { it in Char.MIN_VALUE.code..Char.MAX_VALUE.code && !Character.isISOControl(it) }
+            ?.toChar()
+            ?.toString()
+        val sample = if (text != null) {
+            classifyText(text) ?: KeySample(OTHER_KEY_ID, isCodeKey = false)
+        } else {
+            classify(keyCode, null) ?: classifyHardwareNavigation(keyCode) ?: return null
+        }
+        if (sample.isCodeKey && hasCommandModifier(metaState)) {
+            return sample.copy(isCodeKey = false)
+        }
+        return sample
+    }
+
+    /**
+     * Whether a physical key value sent to Rime is a code-length key. Candidate
+     * selection digits are deliberately excluded, while T9/style schemas that
+     * consume digits as input still count them.
+     */
+    fun isHardwareCodeInput(
+        rimeValue: Int,
+        hasCommandModifier: Boolean,
+        selectingCandidate: Boolean,
+    ): Boolean {
+        if (hasCommandModifier) return false
+        val char = rimeValue.takeIf { it in Char.MIN_VALUE.code..Char.MAX_VALUE.code }?.toChar() ?: return false
+        return when (char) {
+            in 'a'..'z', in 'A'..'Z' -> true
+            in '0'..'9' -> !selectingCandidate
+            else -> false
+        }
+    }
+
+    /** A digit selects a candidate only when the current menu both has candidates and exposes it as a select key. */
+    fun isCandidateSelectionDigit(
+        rimeValue: Int,
+        candidateCount: Int,
+        selectKeys: String?,
+    ): Boolean {
+        if (candidateCount <= 0 || rimeValue !in '0'.code..'9'.code) return false
+        return selectKeys?.contains(rimeValue.toChar()) == true
+    }
+
+    private fun hasCommandModifier(metaState: Int): Boolean = metaState and (KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON or KeyEvent.META_META_ON) != 0
+
+    private fun classifyHardwareNavigation(keyCode: Int): KeySample? = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_UP,
+        KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_MOVE_HOME,
+        KeyEvent.KEYCODE_MOVE_END,
+        KeyEvent.KEYCODE_PAGE_UP,
+        KeyEvent.KEYCODE_PAGE_DOWN,
+        KeyEvent.KEYCODE_INSERT,
+        KeyEvent.KEYCODE_ESCAPE,
+        -> KeySample(OTHER_KEY_ID, isCodeKey = false)
+
+        else -> null
+    }
+
+    /** Effective key presses outside the canonical heatmap (other punctuation/navigation keys). */
     private const val OTHER_KEY_ID = "punct"
 }

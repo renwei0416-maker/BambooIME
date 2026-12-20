@@ -8,15 +8,15 @@ package com.osfans.trime.core
 import com.osfans.trime.BuildConfig
 import com.osfans.trime.actions.glossary.GlossaryDecorator
 import com.osfans.trime.actions.phrase.PhraseDecorator
-import com.osfans.trime.actions.phrase.PhrasePrefs
-import com.osfans.trime.data.base.DataManager
 import com.osfans.trime.actions.wanxiang.WanxiangCustom
 import com.osfans.trime.actions.wanxiang.WanxiangPrefs
-import com.osfans.trime.data.packaging.SchemaPackStore
+import com.osfans.trime.data.base.DataManager
 import com.osfans.trime.data.opencc.OpenCCDictManager
 import com.osfans.trime.data.packaging.PackageStateManager
 import com.osfans.trime.data.packaging.SchemaPackageManager
 import com.osfans.trime.data.prefs.AppPrefs
+import com.osfans.trime.data.stats.InputStatsKeys
+import com.osfans.trime.data.stats.InputStatsRepository
 import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.ime.core.InlinePreeditMode
 import com.osfans.trime.util.appContext
@@ -524,6 +524,7 @@ class Rime :
         lastAsciiTipsText = asciiTipsText
         // 自定义短语：数字键/空格/回车在交给 rime 之前先看是不是在选短语。
         if (handlePhraseKey(value)) return true
+        if (!isVirtual) recordHardwareCodingKey(value, modifiers)
         val handled = processRimeKey(value, modifiers)
         emitResponseFast()
         if (!handled) {
@@ -533,6 +534,37 @@ class Rime :
             )
         }
         return handled
+    }
+
+    private fun recordHardwareCodingKey(value: Int, modifiers: Int) {
+        val keyModifiers = KeyModifiers.of(modifiers)
+        if (keyModifiers.release) return
+        val hasCommandModifier = keyModifiers.ctrl || keyModifiers.alt || keyModifiers.meta
+        val selectingCandidate =
+            if (hasCommandModifier) {
+                false
+            } else {
+                isCandidateSelectionDigit(value)
+            }
+        if (
+            InputStatsKeys.isHardwareCodeInput(
+                rimeValue = value,
+                hasCommandModifier = hasCommandModifier,
+                selectingCandidate = selectingCandidate,
+            )
+        ) {
+            InputStatsRepository.recordCodingKey()
+        }
+    }
+
+    private fun isCandidateSelectionDigit(value: Int): Boolean {
+        if (value !in '0'.code..'9'.code) return false
+        val menu = getRimeContext().menu
+        return InputStatsKeys.isCandidateSelectionDigit(
+            rimeValue = value,
+            candidateCount = menu.candidates.size,
+            selectKeys = menu.selectKeys,
+        )
     }
 
     private fun emitResponseFast() {
@@ -564,9 +596,8 @@ class Rime :
      * 不能用 `take(count)`：Kotlin 的 `take` 按 UTF-16 码元计，扩展平面汉字（如 U+26B99）
      * 在 Kotlin 里占两个 char，`take(2)` 只会取到它的第一个代理项，形成半个字符。
      */
-    private fun String.takeCodePoints(count: Int): String =
-        offsetByCodePoints(0, count.coerceAtMost(codePointCount(0, length)))
-            .let { end -> substring(0, end) }
+    private fun String.takeCodePoints(count: Int): String = offsetByCodePoints(0, count.coerceAtMost(codePointCount(0, length)))
+        .let { end -> substring(0, end) }
 
     private fun computeAsciiTips(status: StatusProto): String = if (status.isAsciiMode) {
         "En"

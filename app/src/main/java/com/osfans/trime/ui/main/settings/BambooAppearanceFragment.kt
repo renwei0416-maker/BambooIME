@@ -5,14 +5,11 @@
 
 package com.osfans.trime.ui.main.settings
 
-import android.content.DialogInterface
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.preference.PreferenceScreen
 import com.osfans.trime.data.prefs.AppearancePrefs
 import com.osfans.trime.ui.common.BambooDialogs
@@ -53,7 +50,7 @@ class BambooAppearanceFragment : BambooActionBaseFragment() {
                 requireActivity().recreate()
             }
             addValue(
-                "配色",
+                "配色模式",
                 describeMode(),
                 if (AppearancePrefs.followTheme) {
                     "跟随键盘主题时深浅由主题决定，关掉上一项才可改"
@@ -77,7 +74,7 @@ class BambooAppearanceFragment : BambooActionBaseFragment() {
         val plan =
             linkedMapOf(
                 "跟随键盘主题配色" to ("关" to { AppearancePrefs.followTheme = false }),
-                "配色" to ("深色" to { AppearancePrefs.forceMode = AppearancePrefs.MODE_DARK }),
+                "配色模式" to ("深色" to { AppearancePrefs.forceMode = AppearancePrefs.MODE_DARK }),
             )
         screen.attachRestores(plan)
         screen.addRestoreAll(plan, "只重置本页：跟随开关与配色；其他设置不受影响。")
@@ -88,12 +85,11 @@ class BambooAppearanceFragment : BambooActionBaseFragment() {
         requireActivity().recreate()
     }
 
-    private fun describeMode(): String =
-        when (AppearancePrefs.forceMode) {
-            AppearancePrefs.MODE_LIGHT -> "浅色"
-            AppearancePrefs.MODE_DARK -> "深色（默认）"
-            else -> "跟随系统"
-        }
+    private fun describeMode(): String = when (AppearancePrefs.forceMode) {
+        AppearancePrefs.MODE_LIGHT -> "浅色"
+        AppearancePrefs.MODE_DARK -> "深色（默认）"
+        else -> "跟随系统"
+    }
 
     private fun chooseMode() {
         val modes =
@@ -104,7 +100,7 @@ class BambooAppearanceFragment : BambooActionBaseFragment() {
             )
         val labels = modes.map { it.second }
         val checked = modes.indexOfFirst { it.first == AppearancePrefs.forceMode }.coerceAtLeast(0)
-        BambooDialogs.choose(requireContext(), "配色", labels, checked) { which ->
+        BambooDialogs.choose(requireContext(), "配色模式", labels, checked) { which ->
             AppearancePrefs.forceMode = modes[which].first
             requireActivity().recreate()
         }

@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         InputStatsCodeEntity::class,
         InputStatsSpeedEntity::class,
     ],
-    version = 4,
+    version = 5,
 )
 abstract class InputStatsDatabase : RoomDatabase() {
     abstract fun inputStatsDao(): InputStatsDao
@@ -76,13 +76,25 @@ abstract class InputStatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 4.2.2 counted virtual coding keys but missed physical-key input, so old
+         * code-length rows have an unusably low numerator. A historical row cannot
+         * be split into physical/virtual keys, so reset only code-length usage once;
+         * word/schema/key history is kept.
+         */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DELETE FROM stats_code_daily")
+            }
+        }
+
         @Volatile
         private var instance: InputStatsDatabase? = null
 
         fun get(context: Context): InputStatsDatabase = instance ?: synchronized(this) {
             instance ?: Room
                 .databaseBuilder(context.applicationContext, InputStatsDatabase::class.java, DATABASE_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration(true)
                 .build()
                 .also { instance = it }

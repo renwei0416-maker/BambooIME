@@ -1,25 +1,25 @@
 {
-  "versionName": "4.2.2",
+  "versionName": "4.2.3",
   "versionCode": 2026122001,
   "publishedAt": "2026-12-20",
-  "notes": "新增输入统计仪表盘、QWERTY 按键热力图、分享图片与文字报告，新增最高速度、击键速度、平均码长；所有应用内语音输入统一计入语音总计，热力图按键占比保留一位小数。修复万象拼音 Pro 在 14 / 18 / 9 键双拼布局下辅助码显示与退格问题；支持识别手动拷贝、缺少包描述文件的万象 Base / Pro 方案包；修复万象自定义配置在切换布局或修改设置后失效，以及 IDS 反查与自定义方案同时使用时翻译器被覆盖的问题；万象配置写入与部署统一串行，部署移至后台并显示状态提示，定向部署失败自动回退。配套主题包 themes-4.2.2.zip（内容与 themes-4.2.1.zip 相同）。",
+  "notes": "实体键盘输入的按键与编码键计入输入统计，热力图、速度与平均码长同步更新；升级后平均码长重新累计，其他历史统计保留。设置页「外观」中的「深色模式」更名为「配色模式」，默认配色改为深色。配套主题包 themes-4.2.3.zip（内容与 themes-4.2.2.zip 相同）。",
   "apk": {
-    "name": "com.bambooime-4.2.2-arm64-v8a-release.apk",
-    "size": 95937306,
-    "sha256": "21871deb1921fc55d5fb5c7ad1c42b9e23ae9ffdcc28b3830120129d231ad2af",
+    "name": "com.bambooime-4.2.3-arm64-v8a-release.apk",
+    "size": 95938138,
+    "sha256": "9ed815506df40a15ced5a65eab69111c4302af29d0f781cff8a367bcad69e7d9",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.2.2/com.bambooime-4.2.2-arm64-v8a-release.apk",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.2.2/com.bambooime-4.2.2-arm64-v8a-release.apk"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.2.3/com.bambooime-4.2.3-arm64-v8a-release.apk",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.2.3/com.bambooime-4.2.3-arm64-v8a-release.apk"
     ]
   },
   "themes": {
-    "version": "4.2.2",
-    "name": "themes-4.2.2.zip",
+    "version": "4.2.3",
+    "name": "themes-4.2.3.zip",
     "size": 20257199,
-    "sha256": "6eac06be2ce41d4abfd6c281d9311afcdc8d21277b7089b6f76a3c4b44c6ca73",
+    "sha256": "abeb8b73f5ceb87bc60e89153cd1ec4c4881c7728aad9b14c6d0da32277067ef",
     "urls": [
-      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.2.2/themes-4.2.2.zip",
-      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.2.2/themes-4.2.2.zip"
+      "https://cnb.cool/renwei.co/BambooIME/-/releases/download/v4.2.3/themes-4.2.3.zip",
+      "https://github.com/renwei0416-maker/BambooIME/releases/download/v4.2.3/themes-4.2.3.zip"
     ]
   },
   "nnlm": {
@@ -31,5 +31,5 @@
       "https://github.com/renwei0416-maker/BambooIME/releases/download/nnlm-model-2026-11/nnlm.bin"
     ]
   },
-  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.2.2"
+  "notesUrl": "https://github.com/renwei0416-maker/BambooIME/releases/tag/v4.2.3"
 }

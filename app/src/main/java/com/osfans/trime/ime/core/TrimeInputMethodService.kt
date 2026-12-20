@@ -44,11 +44,13 @@ import androidx.lifecycle.lifecycleScope
 import com.osfans.trime.R
 import com.osfans.trime.actions.bamboo.AutoPair
 import com.osfans.trime.actions.bamboo.BambooActions
+import com.osfans.trime.actions.bamboo.VoiceComposing
+import com.osfans.trime.actions.ocr.OcrCard
 import com.osfans.trime.actions.wenquxing.WenquxingStore
 import com.osfans.trime.actions.wenquxing.WenquxingTips
-import com.osfans.trime.actions.ocr.OcrCard
 import com.osfans.trime.core.KeyModifiers
 import com.osfans.trime.core.KeyValue
+import com.osfans.trime.core.NnlmContext
 import com.osfans.trime.core.RimeApi
 import com.osfans.trime.core.RimeKeyMapping
 import com.osfans.trime.core.RimeMessage
@@ -56,8 +58,6 @@ import com.osfans.trime.daemon.RimeDaemon
 import com.osfans.trime.daemon.RimeSession
 import com.osfans.trime.daemon.launchOnReady
 import com.osfans.trime.data.prefs.AppPrefs
-import com.osfans.trime.core.NnlmContext
-import com.osfans.trime.infer.NnlmModelPack
 import com.osfans.trime.data.prefs.PreferenceDelegate
 import com.osfans.trime.data.prefs.PreferenceDelegateProvider
 import com.osfans.trime.data.stats.InputStatsRepository
@@ -70,7 +70,7 @@ import com.osfans.trime.ime.composition.TargetTextSnapshot
 import com.osfans.trime.ime.hardware.HardwareStatusBar
 import com.osfans.trime.ime.keyboard.InputFeedbackManager
 import com.osfans.trime.ime.keyboard.KeyboardWindow
-import com.osfans.trime.actions.bamboo.VoiceComposing
+import com.osfans.trime.infer.NnlmModelPack
 import com.osfans.trime.link.AsrkbSpeechClient
 import com.osfans.trime.link.DoubaoFreeSpeechClient
 import com.osfans.trime.link.DoubaoSpeechClient
@@ -136,6 +136,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         runCatching { candidatesView?.refreshPreedit() }
             .onFailure { android.util.Log.w("wenquxing", "refresh candidates preedit failed", it) }
     }
+
     /** 外接键盘的浮动状态条，只在硬件键盘连接时存在。 */
     private var hardwareStatusBar: HardwareStatusBar? = null
     private val navBarManager = NavigationBarManager()
@@ -149,6 +150,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
         }
         updateHardwareStatusBar(useVirtualKeyboard)
     }
+
     /**
      * 硬件键盘连接时浮出状态条，断开时收起。
      *
@@ -894,14 +896,13 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
      * 读不到、或者当前是「一段选区」而不是单一光标时返回 -1 —— 这种情况下调用方不做补全，
      * 因为没法保证光标能停到正确的位置，宁可不补也不要把光标放到别处。
      */
-    private fun absoluteCaret(ic: InputConnection): Int =
-        runCatching {
-            val req = ExtractedTextRequest().apply { token = 0 }
-            val et = ic.getExtractedText(req, 0) ?: return@runCatching -1
-            if (et.selectionStart < 0 || et.selectionStart != et.selectionEnd) return@runCatching -1
-            // 坐标口径与 clearTextSelection/移到下一段那两处保持一致
-            et.startOffset + et.selectionStart
-        }.getOrDefault(-1)
+    private fun absoluteCaret(ic: InputConnection): Int = runCatching {
+        val req = ExtractedTextRequest().apply { token = 0 }
+        val et = ic.getExtractedText(req, 0) ?: return@runCatching -1
+        if (et.selectionStart < 0 || et.selectionStart != et.selectionEnd) return@runCatching -1
+        // 坐标口径与 clearTextSelection/移到下一段那两处保持一致
+        et.startOffset + et.selectionStart
+    }.getOrDefault(-1)
 
     /**
      * 成对符号补全用：把光标移到绝对位置 [absolute]。
@@ -1142,6 +1143,13 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
     ): Boolean {
         // 切换/部署期间物理按键一律不响应（返回键除外，仍交给系统）。
         if (RimeDaemon.isInputLocked && keyCode != KeyEvent.KEYCODE_BACK) return true
+        // 实体键盘不经过 CommonKeyboardActionListener，按键/码长统计在这里补记。
+        // 编码键由 Rime.processKeyInner 在确认真正进入引擎后补 count，避免选字数字误计。
+        InputStatsRepository.recordHardwareKey(
+            keyCode = keyCode,
+            unicodeChar = event.unicodeChar,
+            metaState = event.metaState,
+        )
         // 长句重排需要「光标前的真实上文」：每次按键前刷新一次（读不到就为空）
         runCatching { refreshNnlmContext() }
         if (onSearchKeyListener?.invoke(event) == true) return true
@@ -1165,9 +1173,11 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
                             postKeyJob { clearComposition() }
                             commitText(tipsKey.text)
                         }
+
                         WenquxingTips.KeyResult.Rotated -> {
                             refreshCandidatesPreedit()
                         }
+
                         WenquxingTips.KeyResult.None -> {
                             postKeyJob { processKey(shortcutKey, shortcutModifiers, isVirtual = false) }
                         }

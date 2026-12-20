@@ -38,14 +38,14 @@ object AppearancePrefs {
         return TrimeApplication.getInstance().getSharedPreferences(FILE, Context.MODE_PRIVATE).also { sp = it }
     }
 
-    /** 设置界面是否跟随键盘主题配色（默认开）。 */
+    /** 设置界面是否跟随键盘主题配色（默认关）。 */
     var followTheme: Boolean
-        get() = p().getBoolean(K_FOLLOW_THEME, true)
+        get() = p().getBoolean(K_FOLLOW_THEME, false)
         set(value) = p().edit().putBoolean(K_FOLLOW_THEME, value).apply()
 
-    /** 不跟随时强制使用的深浅：0 跟随系统、1 浅、2 深。 */
+    /** 不跟随时使用的配色模式：0 跟随系统、1 浅色、2 深色（默认）。 */
     var forceMode: Int
-        get() = p().getInt(K_FORCE_MODE, MODE_THEME).coerceIn(MODE_THEME, MODE_DARK)
+        get() = p().getInt(K_FORCE_MODE, MODE_DARK).coerceIn(MODE_THEME, MODE_DARK)
         set(value) = p().edit().putInt(K_FORCE_MODE, value.coerceIn(MODE_THEME, MODE_DARK)).apply()
 
     /** 新版设置页（固定配色 + 默认深色）的一次性迁移是否已执行。 */
@@ -56,6 +56,7 @@ object AppearancePrefs {
     /**
      * 3.9.x 迁移：老版本「跟随键盘主题配色」出厂就是开着的，而新版设置页默认不跟随主题
      * （只让强调色跟随）。如果不动它，老用户升级后看到的仍是"跟随主题"的效果，却找不到原因。
+     * 默认配色为深色；旧版未明确选择过配色模式（跟随系统）的用户也在此迁到深色。
      * 这里只在第一次进入新版设置界面时改一次，之后完全尊重用户的选择。
      */
     fun migrateTokensOnce() {

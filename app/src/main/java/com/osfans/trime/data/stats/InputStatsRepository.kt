@@ -125,6 +125,42 @@ object InputStatsRepository {
         if (shouldFlush) flushAsync()
     }
 
+    /**
+     * Records the key-activity part of a physical key-down. Coding keys are
+     * added separately by [recordCodingKey] only after the key reaches Rime and
+     * is known not to be a candidate-selection digit.
+     */
+    fun recordHardwareKey(
+        keyCode: Int,
+        unicodeChar: Int,
+        metaState: Int,
+    ) {
+        if (!isEnabled()) return
+        val sample = InputStatsKeys.classifyHardware(keyCode, unicodeChar, metaState) ?: return
+        val day = LocalDate.now().toString()
+        val keyAt = SystemClock.elapsedRealtime()
+        val shouldFlush = synchronized(lock) {
+            speedTracker.recordKey(sample, keyAt, day)?.let(::applySpeedDeltaLocked)
+            val key = KeyDaily(day, sample.id)
+            pendingKeys[key] = (pendingKeys[key] ?: 0L) + 1L
+            pendingRowCountLocked() >= MAX_PENDING_ROWS
+        }
+        scheduleFlush()
+        if (shouldFlush) flushAsync()
+    }
+
+    /** Counts one physical coding key accepted by Rime. */
+    fun recordCodingKey() {
+        if (!isEnabled()) return
+        val day = LocalDate.now().toString()
+        val shouldFlush = synchronized(lock) {
+            pendingCode.getOrPut(day) { CodeDelta() }.codingKeys += 1
+            pendingRowCountLocked() >= MAX_PENDING_ROWS
+        }
+        scheduleFlush()
+        if (shouldFlush) flushAsync()
+    }
+
     fun recordRimeCommit(
         text: String,
         schemaId: String,
