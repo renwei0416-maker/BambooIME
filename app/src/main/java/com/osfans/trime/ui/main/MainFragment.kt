@@ -13,15 +13,13 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceGroup
 import com.osfans.trime.R
-import com.osfans.trime.actions.wanxiang.WanxiangPrefs
-import com.osfans.trime.data.packaging.SchemaPackStore
 import com.osfans.trime.data.theme.BambooThemeSeed
 import com.osfans.trime.data.theme.ThemeManager
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
 import com.osfans.trime.ui.common.confirmDialog
 import com.osfans.trime.ui.texteditor.FileBrowserActivity
-import com.osfans.trime.util.addCategory
 import com.osfans.trime.util.addAccentChipPreference
+import com.osfans.trime.util.addCategory
 import com.osfans.trime.util.addPreference
 import com.osfans.trime.util.navigateWithAnim
 import com.osfans.trime.util.toast
@@ -56,8 +54,7 @@ class MainFragment : PaddingPreferenceFragment() {
     private fun wanxiangTitle(): String = "万象拼音"
 
     /** 首页入口说明：固定一句话，不随状态变化。 */
-    private fun wanxiangSummary(): String =
-        "不用自己的方案包、也不懂改 custom 的，直接进「输入方案配置向导」配置就好。"
+    private fun wanxiangSummary(): String = "不用自己的方案包、也不懂改 custom 的，直接进「输入方案配置向导」配置就好。"
 
     /**
      * 「释放内置主题」：把 5 套出厂主题（.lua + lib/<id>/）与内置字体无条件写回主题目录。
@@ -229,7 +226,7 @@ class MainFragment : PaddingPreferenceFragment() {
                 addPreference("其它扩展功能设置", "面板行为、键盘形态与零散开关", R.drawable.ic_baseline_tune_24) {
                     findNavController().navigateWithAnim(NavigationRoute.PanelQuick)
                 }
-                addPreference("外接键盘", "接硬件键盘时的浮动候选条（个数、横排/竖排）与状态条", R.drawable.ic_baseline_keyboard_24) {
+                addPreference("外接键盘", "接硬件键盘时的浮动候选条（字号）与状态条", R.drawable.ic_baseline_keyboard_24) {
                     findNavController().navigateWithAnim(NavigationRoute.HardwareKeyboard)
                 }
                 addPreference(

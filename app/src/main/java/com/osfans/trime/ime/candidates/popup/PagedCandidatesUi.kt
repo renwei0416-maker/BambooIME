@@ -158,7 +158,6 @@ class PagedCandidatesUi(
         layout: PopupCandidatesLayout,
         reversed: Boolean,
         numbering: Boolean = false,
-        limit: Int = Int.MAX_VALUE,
         textScale: Float = 1f,
     ) {
         this.menu = menu
@@ -194,8 +193,6 @@ class PagedCandidatesUi(
                 }
             }
         }
-        candidatesAdapter.submitList(
-            if (limit >= menu.candidates.size) menu.candidates.toList() else menu.candidates.take(limit),
-        )
+        candidatesAdapter.submitList(menu.candidates.toList())
     }
 }

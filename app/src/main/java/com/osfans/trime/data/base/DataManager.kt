@@ -88,15 +88,14 @@ object DataManager {
             return if (path == internal || path.startsWith(internal + File.separator)) defaultDataDir else candidate
         }
 
-    private fun canonicalPath(file: File): String =
-        runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+    private fun canonicalPath(file: File): String = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
 
     internal val externalFilesDir: File
         get() = appContext.getExternalFilesDir(null)!!
 
     val themesDir = File(externalFilesDir, "themes").also { it.mkdirs() }
 
-    val userThemesDir get() = File(userDataBaseDir, "themes").also { it.mkdirs() }
+    val userThemesDir get() = ThemeMediaMarker.ensure(File(userDataBaseDir, "themes"))
 
     val sharedDataDir
         get() = File(userDataBaseDir, "shared").also { it.mkdirs() }

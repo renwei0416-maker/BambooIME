@@ -19,10 +19,9 @@ object HardwareKeyboardPrefs {
 
     private var sp: SharedPreferences? = null
 
-    private fun p(): SharedPreferences =
-        sp ?: TrimeApplication.getInstance()
-            .getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .also { sp = it }
+    private fun p(): SharedPreferences = sp ?: TrimeApplication.getInstance()
+        .getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        .also { sp = it }
 
     /** 状态条总开关。 */
     var statusBarEnabled: Boolean
@@ -60,11 +59,6 @@ object HardwareKeyboardPrefs {
     var statusBarCollapsed: Boolean
         get() = p().getBoolean("status_bar_collapsed", false)
         set(value) = p().edit().putBoolean("status_bar_collapsed", value).apply()
-
-    /** 浮动候选条上最多显示几个候选。方案一次最多给 6 个，上限就定在 6。 */
-    var candidateCount: Int
-        get() = p().getInt("candidate_count", 4).coerceIn(1, 6)
-        set(value) = p().edit().putInt("candidate_count", value.coerceIn(1, 6)).apply()
 
     /** 候选字的字号，百分比；100 即与主题一致。 */
     var candidateTextScale: Int

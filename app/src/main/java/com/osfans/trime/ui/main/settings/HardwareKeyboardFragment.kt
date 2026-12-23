@@ -5,13 +5,12 @@
 
 package com.osfans.trime.ui.main.settings
 
-import com.osfans.trime.ui.common.BambooCategoryPreference
-
 import android.os.Bundle
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import com.osfans.trime.R
 import com.osfans.trime.data.prefs.HardwareKeyboardPrefs
+import com.osfans.trime.ui.common.BambooCategoryPreference
 import com.osfans.trime.ui.common.BambooSwitch
 import com.osfans.trime.ui.common.PaddingPreferenceFragment
 import com.osfans.trime.ui.common.addDelegateRestoreAll
@@ -40,18 +39,6 @@ class HardwareKeyboardFragment : PaddingPreferenceFragment() {
         )
 
         screen.addCategory("候选条", "接硬件键盘时浮在屏幕上，位置由「候选窗口 → 位置」决定")
-        screen.addSeek(
-            title = "候选个数",
-            subtitle = "候选条上最多显示几个；方案一次最多给 6 个，超出部分翻页可见",
-            min = 1,
-            max = 6,
-            step = 1,
-            default = 4,
-            current = HardwareKeyboardPrefs.candidateCount,
-            unit = " 个",
-            restorers = restorers,
-        ) { HardwareKeyboardPrefs.candidateCount = it }
-
         screen.addSeek(
             title = "候选字号",
             subtitle = "候选字的字号，100% 即与主题一致；调小后候选框会跟着变窄",

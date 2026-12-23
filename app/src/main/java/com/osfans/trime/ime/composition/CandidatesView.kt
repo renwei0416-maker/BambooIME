@@ -6,7 +6,6 @@
 package com.osfans.trime.ime.composition
 
 import android.annotation.SuppressLint
-import com.osfans.trime.util.BambooLog
 import android.graphics.RectF
 import android.os.Build
 import android.view.ViewGroup
@@ -35,6 +34,7 @@ import com.osfans.trime.ime.candidates.popup.PopupCandidatesLayout
 import com.osfans.trime.ime.core.BaseInputView
 import com.osfans.trime.ime.core.TouchEventReceiverWindow
 import com.osfans.trime.ime.core.TrimeInputMethodService
+import com.osfans.trime.util.BambooLog
 import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.above
 import splitties.views.dsl.constraintlayout.below
@@ -157,7 +157,7 @@ class CandidatesView(
         // 主线程只读运行时选项缓存（缓存未命中且引擎忙时返回默认值），不在 UI 线程同步等 rime-main。
         val isHorizontalLayout =
             RimeDaemon.runtimeOption("_linear") || RimeDaemon.runtimeOption("_horizontal")
-        // 接外接键盘时：候选补序号、按设置截断个数
+        // 接外接键盘时：候选补序号，字号按设置缩放
         val hardware = !service.inputDeviceManager.useVirtualKeyboard
         val candidateScale = if (hardware) HardwareKeyboardPrefs.candidateTextScale / 100f else 1f
         preeditUi.textScale = if (hardware) HardwareKeyboardPrefs.preeditTextScale / 100f else 1f
@@ -167,7 +167,6 @@ class CandidatesView(
             layout,
             isVerticalReversed,
             numbering = hardware,
-            limit = if (hardware) HardwareKeyboardPrefs.candidateCount else Int.MAX_VALUE,
             textScale = candidateScale,
         )
         if (evaluateVisibility()) {
