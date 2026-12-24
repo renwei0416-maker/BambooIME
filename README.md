@@ -1,4 +1,5 @@
 # 苍竹输入法 / BambooIME
+> **Windows 版仓库：** [https://github.com/renwei0416-maker/BambooIME-WIN](https://github.com/renwei0416-maker/BambooIME-WIN)
 
 Android 中文输入法。
 
